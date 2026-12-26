@@ -7,10 +7,10 @@ harnesses behind one contract. A caller works with the same session, turn,
 event, approval, and checkpoint concepts regardless of which harness adapter
 executes the work.
 
-> **Status: v0.1.x scaffold plus the first real harness adapter.** The core
-> contract, shared supervisor, deterministic `mock` adapter, **openJiuwen
-> ReActAgent adapter**, reference contract suite, and `hd` CLI are implemented.
-> Claude, Codex, DeepSeek Harness, and generic ACP adapters are next.
+> **Status: v0.1.x with two real harness adapters.** The core contract, shared
+> supervisor, deterministic `mock` adapter, **openJiuwen ReActAgent adapter**,
+> **Claude Agent SDK adapter**, packaged conformance suite, and `hd` CLI are
+> implemented. Codex, DeepSeek Harness, and generic ACP adapters are next.
 
 ```
 C:\workspace\openjiuwen-trc\harnessdeck
@@ -40,6 +40,12 @@ For the openJiuwen harness adapter, install its optional dependency:
 
 ```powershell
 python -m pip install -e ".[openjiuwen]"
+```
+
+For the Claude harness adapter, install its optional dependency:
+
+```powershell
+python -m pip install -e ".[claude]"
 ```
 
 ## Python API
@@ -89,7 +95,7 @@ async for envelope in session.turn_events(receipt.turn_id):
 |---|---|---|
 | `mock` | Built in, fully tested | Streaming, steer, abort, pause/resume, tool lifecycle, approvals, user input, checkpoint/resume, model selection |
 | `openjiuwen` | Implemented, integration-tested, live-tested | Real openJiuwen `ReActAgent`; streaming, usage, native + MCP tools (stdio and Streamable HTTP), tool lifecycle, steering, graceful abort, host approvals and user input, model/reasoning selection, local + remote skills, durable SQLite checkpoint/resume/delete, structured/safe errors |
-| `claude` | Planned | Claude Agent SDK adapter |
+| `claude` | Implemented, fake-SDK conformance-tested, live opt-in | Claude Agent SDK (`ClaudeSDKClient`); streamed text/reasoning, HostTool in-process MCP, portable MCP, approvals via `can_use_tool`, hooks, agents/skills/sandbox config, structured output/budgets config, session resume/fork/delete, model selection; steering/pause/force abort/user input not advertised |
 | `codex` | Planned | Codex app-server JSON-RPC / `openai-codex` adapter |
 | `deepseek` | Planned | DeepSeek Harness SDK adapter |
 | `acp` | Planned | Generic Agent Client Protocol adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers |
@@ -302,6 +308,13 @@ src/harnessdeck/
                              # checkpoint policy, turn results
     registry.py              # HarnessRegistry, entry-point discovery
   harnesses/                 # one package per harness
+    claude/
+      adapter.py, harness.py, connection.py, metadata.py, example_profile.py
+      config/                # ClaudeConfig + field parsers (config/fields/)
+      options/               # option builder, MCP/HostTool config, hooks, permissions
+      session/               # resume validation, session planning, deletion
+      streaming/             # message/stream mappers, result builder, turn runner, errors
+      support/               # lazy SDK loader, serialization, constants
     mock/
       adapter.py, harness.py, session_state.py, metadata.py
     openjiuwen/
@@ -321,6 +334,7 @@ docs/
   adr/0002-harness-adapter-naming.md
   harnesses/mock.md
   harnesses/openjiuwen.md
+  harnesses/claude.md
 tests/
   contract/    # packaged conformance suite against mock + mock-specific behavior tests
   unit/        # event codec, registry/runtime, CLI, config, checkpoint, lease, logging
@@ -343,7 +357,7 @@ The detailed, checkbox-driven backlog with acceptance criteria and a self-critiq
 lives in [`docs/plan.md`](docs/plan.md). Summary:
 
 1. Add JSON-RPC/HTTP transport and a multi-session runtime service.
-2. Add the remaining real harness adapters in this order: `claude`, `codex`,
+2. Add the remaining real harness adapters in this order: `codex`,
    `deepseek`.
 3. Add a generic ACP adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers.
 4. Extend the contract with session `fork`, `list`, `delete`, budgets, and

@@ -636,9 +636,9 @@ Test layout:
 - `tests/unit/openjiuwen/test_openjiuwen_*.py` - config validation/redaction,
   checkpoint path/store helpers, Runner lease, logging rewrites.
 
-The full offline suite passed on both openJiuwen `0.1.19` and `0.1.23.post1`
-(303 passed, 1 skipped live module) at the time of writing; both adapters run
-the same 28 packaged conformance checks.
+The full offline suite passes on both openJiuwen `0.1.19` and `0.1.23.post1`;
+mock, openJiuwen, and the Claude fake-SDK profile all run the same 28 packaged
+conformance checks.
 
 ### Live tests (opt-in)
 

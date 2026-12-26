@@ -108,12 +108,14 @@ class HarnessRegistry:
 def default_registry(*, load_entry_points: bool = True) -> HarnessRegistry:
     """Return a registry with HarnessDeck's built-in harness adapters."""
 
+    from ..harnesses.claude import ClaudeAdapter
     from ..harnesses.mock import MockAdapter
     from ..harnesses.openjiuwen import OpenJiuwenAdapter
 
     registry = HarnessRegistry()
     registry.register(MockAdapter())
     registry.register(OpenJiuwenAdapter())
+    registry.register(ClaudeAdapter())
     if load_entry_points:
         registry.load_entry_points()
     return registry

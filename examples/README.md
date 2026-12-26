@@ -1,14 +1,19 @@
 # HarnessDeck examples
 
 Every example is **harness-neutral** and grouped by capability. Each accepts
-`--harness mock` (default) or `--harness openjiuwen`; available harness names
-come from the runtime registry. Set `HARNESSDECK_EXAMPLE_HARNESS` to change the
-default. Mock needs no credentials; openJiuwen needs the optional extra and
-`OPENJIUWEN_*` credentials.
+`--harness mock` (default) or any registered real adapter (`openjiuwen`,
+`claude`); available harness names come from the runtime registry. Set
+`HARNESSDECK_EXAMPLE_HARNESS` to change the default. Mock needs no credentials;
+openJiuwen needs the optional extra and `OPENJIUWEN_*` credentials; Claude needs
+the optional extra and Claude Code auth or `ANTHROPIC_API_KEY`. Some examples
+skip automatically when the selected harness does not advertise a capability
+or supports the workflow.
 
 Run them from the repository root with the project virtual environment active.
 
-## openJiuwen prerequisites
+## Harness prerequisites
+
+### openJiuwen prerequisites
 
 Mock examples need no credentials beyond the base install. To run any example
 with `--harness openjiuwen` (or `HARNESSDECK_EXAMPLE_HARNESS=openjiuwen`):
@@ -47,6 +52,26 @@ This environment-variable requirement belongs to the example profile
 (`src/harnessdeck/harnesses/openjiuwen/example_profile.py`), not to the adapter:
 application code can pass `model_name`, `model_provider`, `api_key`, `api_base`,
 `verify_ssl`, and `models` directly in `Runtime.open(..., config={...})`.
+
+### Claude prerequisites
+
+1. Install the optional adapter dependency:
+
+   ```powershell
+   python -m pip install -e ".[claude]"
+   ```
+
+2. Authenticate Claude Code CLI (existing login) **or** set
+   `ANTHROPIC_API_KEY` in the environment. No API key is stored by the examples.
+3. Optional variables:
+   - `CLAUDE_MODEL` — model id; required by `model_control.py` and optional for
+     other Claude examples
+   - `CLAUDE_ALT_MODEL` — optional second model for `model_control.py` switching
+   - `CLAUDE_CONFIG_DIR` — isolated Claude config/session directory
+
+The `user_input` example is not supported on Claude because the adapter does not
+advertise `USER_INPUT`; `turn_control.py` only runs graceful abort (steer,
+pause/resume, and force abort are skipped).
 
 ## Layout
 
@@ -88,8 +113,8 @@ create `Runtime`, load a scenario, call `Runtime.open`, and stream output.
 | Host user input (`USER_INPUT`) | `interactions/user_input.py` |
 | `STEER`, `GRACEFUL_ABORT`, `FORCE_ABORT`, `PAUSE_RESUME` | `interactions/turn_control.py` (each section is skipped when the harness does not advertise that capability) |
 | MCP tools (`MCP_TOOLS`) | `mcp/mcp_tools.py` (only harnesses advertising the capability are offered) |
-| Local openJiuwen Agent Skills | Adapter extension via `config["skills"]`, documented in `docs/harnesses/openjiuwen.md`; there is no portable core skill contract yet, so no generic example |
-| `HOOKS`, `STRUCTURED_OUTPUT`, `BUDGETS` | No example: not implemented by `mock` or `openjiuwen` and not part of the current core contract |
+| Agent Skills | Adapter extension: openJiuwen `config["skills"]` / `config["remote_skills"]`, Claude `config["skills"]`; documented in the harness docs. No portable core skill contract yet, so no generic example |
+| `HOOKS`, `STRUCTURED_OUTPUT`, `BUDGETS` | Claude supports them via adapter config (`hooks`, `output_format`, `max_budget_usd`/`task_budget`), documented in `docs/harnesses/claude.md`; no generic example yet because there is no portable per-turn core contract and mock/openJiuwen do not implement them |
 
 ## Where harness differences live
 
@@ -99,6 +124,7 @@ Harness-specific setup is owned by each adapter in an optional
 ```text
 src/harnessdeck/harnesses/mock/example_profile.py
 src/harnessdeck/harnesses/openjiuwen/example_profile.py
+src/harnessdeck/harnesses/claude/example_profile.py
 ```
 
 `_shared.cli.load_scenario(runtime, harness, name, **options)` loads that module
@@ -144,10 +170,21 @@ python examples/interactions/approvals.py --harness openjiuwen
 python examples/interactions/user_input.py --harness openjiuwen
 python examples/interactions/turn_control.py --harness openjiuwen  # steer + abort; pause/force skipped
 python examples/mcp/mcp_tools.py                # auto-selects an MCP-capable harness
+
+# Real Claude (PowerShell; authenticate Claude Code CLI or set ANTHROPIC_API_KEY)
+python examples/basics/quickstart.py --harness claude
+python examples/basics/host_tools.py --harness claude
+$env:CLAUDE_MODEL = "claude-sonnet-5"           # needed by model_control.py
+$env:CLAUDE_ALT_MODEL = "claude-opus-5"         # optional switching target
+python examples/basics/model_control.py --harness claude
+python examples/basics/checkpoint_resume.py --harness claude
+python examples/interactions/approvals.py --harness claude
+python examples/interactions/turn_control.py --harness claude  # graceful abort only
+python examples/mcp/mcp_tools.py --harness claude
 ```
 
 The examples read openJiuwen credentials only from the environment and never
-print or persist the API key.
+print or persist API keys.
 
 ## Model control is configured, not discovered
 
@@ -163,10 +200,14 @@ one.
   With one model the example prints `only one model configured; skipping
   set_model demo` and keeps using it. With two it selects the alternate and
   submits the next turn with it.
+- Claude profile: requires `CLAUDE_MODEL` (sets `config["model"]`) and exposes
+  `[CLAUDE_MODEL]` or `[CLAUDE_MODEL, CLAUDE_ALT_MODEL]`; no offline catalog
+  query is performed.
 
 Switching reuses the configured provider, base URL, and API key and only changes
 the model name. The alternate id is not verified against the provider before
 switching; if the endpoint does not serve it, the next model call fails.
 
-See `docs/harnesses/openjiuwen.md` and `docs/harnesses/mock.md` for the full
-capability, configuration, approval, checkpoint, and MCP reference.
+See `docs/harnesses/openjiuwen.md`, `docs/harnesses/claude.md`, and
+`docs/harnesses/mock.md` for the full capability, configuration, approval,
+checkpoint, and MCP reference.

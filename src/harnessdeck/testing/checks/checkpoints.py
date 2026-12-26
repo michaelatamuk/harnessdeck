@@ -119,7 +119,10 @@ async def check_checkpoint_resume_and_validation(profile: ConformanceProfile) ->
         "checkpoint_read",
         agent_id=agent_id,
         host_session_id=host_session_id,
-        checkpoint=replace(checkpoint, native_session_id="missing-native-session"),
+        checkpoint=replace(
+            checkpoint,
+            native_session_id="00000000-0000-0000-0000-000000000000",
+        ),
         resume_policy=ResumePolicy.IF_AVAILABLE,
     )
     optional = unknown.adapter.create()

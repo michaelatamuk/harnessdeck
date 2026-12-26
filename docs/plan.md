@@ -280,31 +280,31 @@ Build under `src/harnessdeck/harnesses/claude/` with lazy `claude_agent_sdk` imp
 
 ### D1. Contract and config
 
-- [ ] Create `adapter.py` (`ClaudeAdapter`, `HarnessInfo`), `config.py`, `harness.py`, mapping/serialization modules.
-- [ ] Config: `cwd`, `settings` isolation, `setting_sources`, system prompt mode (append vs replace), model/fallback model, permission mode, max turns, allowed/disallowed tools, MCP servers, hooks, subagents, skills, sandbox settings, `cli_path`, `env`, `add_dirs`, checkpoint/session options.
-- [ ] Decide subscription vs API-key auth support and document constraints (Anthropic commercial terms; no third-party claude.ai login unless approved).
-- [ ] Validate all config keys with clear `ConfigurationError`; never pass secrets through events/checkpoints.
+- [x] Created `adapter.py` (`ClaudeAdapter`, `HarnessInfo`), `config/` package + field parsers, `harness.py`, `connection.py`, `options/` builder/MCP/permission/hook bridges, `session/` resume/plan/delete helpers, `streaming/` mappers/result builder/turn runner, `support/` lazy SDK loader/serialization/constants, `example_profile.py` (2026-12-26).
+- [x] Config: `cwd`, default-isolated `setting_sources=[]` + optional settings, system prompt append/replace, model/fallback/models, static effort/thinking, permission mode, max turns, allowed/disallowed tools, portable MCP servers, hooks, agents, skills, sandbox, `cli_path`, `env`, `add_dirs`, `max_budget_usd`/`task_budget`, `output_format`, session/resume/fork/continue/`claude_config_dir` (2026-12-26).
+- [x] Auth decision: rely on existing Claude Code CLI login or `ANTHROPIC_API_KEY`; adapter adds no browser/login flow and never stores/prints secrets; `env` and MCP headers are repr-hidden (2026-12-26).
+- [x] Unknown config keys/malformed values rejected with `ConfigurationError` before startup; secrets never enter events/checkpoints; 47 config unit tests pass without importing the SDK (2026-12-26).
 
 ### D2. Lifecycle and event mapping
 
-- [ ] Map `query()` / `ClaudeSDKClient` messages: system init (model/tools/commands), assistant text/thinking/tool_use, user tool_result, result message (success/error, usage, cost, stop reason), partial/stream events if enabled.
-- [ ] Map `TurnResult` and exact usage/cost fields; preserve structured output if requested.
-- [ ] Sessions: generated ID vs provided, `resume`, `continue`, `fork_session`, resume policy validation.
-- [ ] Permissions: `can_use_tool` → `ApprovalRequest`/`ApprovalResponse`; fail closed; permission mode and tool allow/deny mapping.
-- [ ] Hooks: map relevant hook callbacks to policy/observation without blocking event stream; redact hook data.
-- [ ] Steering: streaming-input mode if supported; otherwise capability not declared.
-- [ ] Abort: `ClaudeSDKClient.interrupt()` / cancellation; reconcile terminal event exactly once.
-- [ ] Model discovery/selection: map SDK/CLI model list and `set_model` where available.
-- [ ] Checkpoints: opaque session ID + fork/resume rules; do not combine with unsupported features.
+- [x] Mapped `ClaudeSDKClient` messages: system init (minimal RawEvent), assistant text/thinking/tool_use, user/assistant tool_result, result message (success/error, usage/cost, stop reason), `StreamEvent` partial text/reasoning deltas, unknown messages as RawEvent (2026-12-26).
+- [x] `TurnResult` maps usage tokens/cost micros/USD, metadata (model, subtype, session id, turns, stop/terminal reason, denials, effort), `structured_output` from `output_format` results (2026-12-26).
+- [x] Sessions: generated/provided UUID, `resume`, `continue_conversation`, `fork_session`, `get_session_info` validation for REQUIRE/IF_AVAILABLE, `delete_session` transcript deletion/fresh-id; checkpoint data stores model only (2026-12-26).
+- [x] Permissions: `can_use_tool` → host `ApprovalRequest`/`ApprovalResponse`; normalized `mcp__harnessdeck__*` tool names; fail closed without handler; permission mode and allow/deny lists forwarded; HostTools pre-approved unless `require_tool_approval=True` (2026-12-26).
+- [x] Hooks: `config["hooks"]` callbacks wrapped to emit redacted `RawEvent(name="hook")` observations after callback execution; no raw hook input/output in events (2026-12-26).
+- [x] Steering: not advertised (streaming input mode not used for mid-turn steering) (2026-12-26).
+- [x] Abort: `ClaudeSDKClient.interrupt()` with abort-event racing, bounded result grace, and single terminal `ABORTED` event; follow-up recovery tested (2026-12-26).
+- [x] Model controls: configured `models` discovery and `set_model(model=...)` via `client.set_model`; effort selection rejected; selected model restored from checkpoint; no provider catalog query (2026-12-26).
+- [x] Checkpoints: opaque Claude session UUID + resume/fork rules; delete makes old checkpoints stale; unsupported combinations (`continue_conversation` with resume, fork without resume) rejected (2026-12-26).
 
 ### D3. Tests and docs
 
-- [ ] Unit tests for config validation without importing the SDK.
-- [ ] Fake Claude CLI/SDK transport test if practical; otherwise mock at adapter SDK boundary plus live opt-in tests.
-- [ ] Live tests (opt-in env) for plain turn, tool call, follow-up, abort, resume/fork, approval allow/deny.
-- [ ] Settings isolation test (no accidental `~/.claude` reads in CI/deployed hosts).
-- [ ] Windows and Unix process tests.
-- [ ] Adapter docs with supported skills/subagents/MCP/hook fields, limitations, and auth options.
+- [x] Unit tests for metadata and config validation without importing the SDK (`tests/unit/claude/test_claude_config.py`) (2026-12-26).
+- [x] Deterministic fake Claude SDK boundary using real SDK option/message dataclasses; all 28 packaged `ALL_CHECKS` conformance checks pass; additional feature/session/option tests pass (2026-12-26).
+- [x] Opt-in live tests added (`tests/integration/claude/test_claude_live.py`, gated by `HARNESSDECK_CLAUDE_LIVE=1`); automated live model run requires valid Claude auth (real bounded CLI smoke reached provider 403 and was safely classified) (2026-12-26).
+- [x] Settings isolation test: default `setting_sources=[]`, explicit `claude_config_dir` → `CLAUDE_CONFIG_DIR`, no implicit user/project settings loading (2026-12-26).
+- [x] Windows process test: bundled Windows `claude.exe` started via the real SDK in an adapter smoke; fake-SDK tests cover process contract without platform CLIs. Cross-platform live process matrix remains environment-dependent (2026-12-26).
+- [x] Adapter docs (`docs/harnesses/claude.md`) cover config, skills/agents/hooks/MCP, auth, examples, limitations, and tests (2026-12-26).
 
 ---
 

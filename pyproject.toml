@@ -24,6 +24,9 @@ openjiuwen = [
     "openjiuwen>=0.1.19,<0.2",
     "aiosqlite>=0.22",
 ]
+claude = [
+    "claude-agent-sdk>=0.2.205,<0.3",
+]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
