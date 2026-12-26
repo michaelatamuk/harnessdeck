@@ -20,7 +20,7 @@
   <rect x="0.5" y="0.5" width="959" height="559" rx="26" fill="#0B1220" stroke="#1E293B"/>
 
   <!-- Without HarnessDeck -->
-  <text x="44" y="42" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="20" font-weight="800" letter-spacing="1.5" fill="#FB923C">WITHOUT HARNESSDECK</text>
+  <text x="44" y="43" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" font-weight="800" fill="#FB923C">Without HarnessDeck</text>
 
   <line x1="246" y1="148" x2="716" y2="72" stroke="#FB923C" stroke-width="2" opacity="0.62" marker-end="url(#warm)"/>
   <line x1="246" y1="148" x2="716" y2="112" stroke="#FB923C" stroke-width="2" opacity="0.62" marker-end="url(#warm)"/>
@@ -57,7 +57,7 @@
   <line x1="44" y1="272" x2="916" y2="272" stroke="#334155" stroke-width="1.5" stroke-dasharray="3 8"/>
 
   <!-- With HarnessDeck -->
-  <text x="44" y="312" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="20" font-weight="800" letter-spacing="1.5" fill="#34D399">WITH HARNESSDECK</text>
+  <text x="44" y="313" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="22" font-weight="800" fill="#34D399">With HarnessDeck</text>
 
   <rect x="44" y="367" width="200" height="110" rx="18" fill="#111827" stroke="#34D399" stroke-width="2"/>
   <text x="144" y="414" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="25" font-weight="700" fill="#F8FAFC">Your app</text>
