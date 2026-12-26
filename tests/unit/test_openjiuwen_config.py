@@ -5,7 +5,11 @@ from typing import Any
 import pytest
 
 from harnessdeck.core import Capability, ConfigurationError
-from harnessdeck.drivers.openjiuwen import OpenJiuwenConfig, OpenJiuwenProvider
+from harnessdeck.drivers.openjiuwen import (
+    OpenJiuwenConfig,
+    OpenJiuwenMcpServer,
+    OpenJiuwenProvider,
+)
 
 _ENV_KEYS = (
     "OPENJIUWEN_MODEL_NAME",
@@ -19,6 +23,7 @@ _ENV_KEYS = (
     "OPENAI_BASE_URL",
     "API_BASE",
     "LLM_SSL_VERIFY",
+    "OPENJIUWEN_CHECKPOINT_DB",
 )
 
 
@@ -39,7 +44,16 @@ def _base() -> dict[str, Any]:
 def test_provider_metadata_works_without_importing_openjiuwen() -> None:
     provider = OpenJiuwenProvider()
     assert provider.info.name == "openjiuwen"
-    assert provider.info.capabilities == frozenset({Capability.GRACEFUL_ABORT, Capability.HOST_TOOLS})
+    assert provider.info.capabilities == frozenset(
+        {
+            Capability.STEER,
+            Capability.GRACEFUL_ABORT,
+            Capability.CHECKPOINT,
+            Capability.PERSISTENT_SESSION,
+            Capability.HOST_TOOLS,
+            Capability.MCP_TOOLS,
+        }
+    )
     assert provider.info.required_host_capabilities == frozenset()
 
 
@@ -112,6 +126,7 @@ def test_missing_required_values_raise(
         ({"tools": "not-a-sequence"}, "tools"),
         ({"session_id": "  "}, "session_id"),
         ({"system_prompt": 42}, "system_prompt"),
+        ({"checkpoint_db_path": "  "}, "checkpoint_db_path"),
     ],
 )
 def test_invalid_config_is_rejected(
@@ -132,3 +147,92 @@ def test_config_accepts_tool_objects(monkeypatch: pytest.MonkeyPatch) -> None:
     tool = _Tool()
     config = OpenJiuwenConfig.from_mapping({**_base(), "tools": [tool]})
     assert config.tools == (tool,)
+
+
+def test_portable_mcp_servers_are_normalized(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_env(monkeypatch)
+    config = OpenJiuwenConfig.from_mapping(
+        {
+            **_base(),
+            "mcp_servers": [
+                {
+                    "name": "local",
+                    "transport": "stdio",
+                    "command": ["python", "-m", "server"],
+                    "env": {"TOKEN": "x"},
+                    "cwd": ".",
+                    "timeout_s": 10,
+                },
+                {
+                    "name": "remote",
+                    "transport": "http",
+                    "url": "https://example.invalid/mcp",
+                    "headers": {"Authorization": "Bearer x"},
+                },
+            ],
+        }
+    )
+    local, remote = config.mcp_servers
+    assert local == OpenJiuwenMcpServer(
+        name="local",
+        transport="stdio",
+        command=("python", "-m", "server"),
+        env={"TOKEN": "x"},
+        cwd=".",
+        timeout_s=10.0,
+    )
+    assert remote == OpenJiuwenMcpServer(
+        name="remote",
+        transport="streamable-http",
+        url="https://example.invalid/mcp",
+        headers={"Authorization": "Bearer x"},
+    )
+
+
+def test_checkpoint_path_resolution(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    _clear_env(monkeypatch)
+    db = tmp_path / "store" / "cp.db"
+    config = OpenJiuwenConfig.from_mapping({**_base(), "checkpoint_db_path": str(db)})
+    assert config.checkpoint_db_path == str(db.resolve())
+
+    monkeypatch.setenv("OPENJIUWEN_CHECKPOINT_DB", str(db))
+    env_config = OpenJiuwenConfig.from_mapping(_base())
+    assert env_config.checkpoint_db_path == str(db.resolve())
+
+    memory_config = OpenJiuwenConfig.from_mapping({**_base(), "checkpoint_db_path": ":memory:"})
+    assert memory_config.checkpoint_db_path == ":memory:"
+
+
+def test_native_mcp_config_object_passes_through(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_env(monkeypatch)
+
+    class _NativeMcp:
+        server_name = "native"
+        client_type = "sse"
+
+    native = _NativeMcp()
+    config = OpenJiuwenConfig.from_mapping({**_base(), "mcp_servers": [native]})
+    assert config.mcp_servers == (native,)
+
+
+@pytest.mark.parametrize(
+    ("entry", "message"),
+    [
+        ({"name": "x"}, "requires a non-empty command"),
+        ({"name": "x", "transport": "sse"}, "transport must be"),
+        ({"name": "x", "transport": "http"}, "requires a non-empty url"),
+        ({"name": "x", "command": "run", "url": "https://x"}, "does not accept url"),
+        ({"name": "x", "transport": "http", "url": "https://x", "command": "run"}, "does not accept command"),
+        ({"transport": "stdio", "command": "run"}, "name must be"),
+        ({"name": "x", "command": "run", "extra": 1}, "unknown MCP server config keys"),
+        ({"name": "x", "command": "run", "env": {"A": 1}}, "env must map strings"),
+        ({"name": "x", "command": "run", "timeout_s": 0}, "timeout_s"),
+        (object(), "mapping or an openJiuwen"),
+    ],
+)
+def test_invalid_mcp_servers_are_rejected(
+    monkeypatch: pytest.MonkeyPatch, entry: Any, message: str
+) -> None:
+    _clear_env(monkeypatch)
+    with pytest.raises(ConfigurationError, match=message):
+        OpenJiuwenConfig.from_mapping({**_base(), "mcp_servers": [entry]})

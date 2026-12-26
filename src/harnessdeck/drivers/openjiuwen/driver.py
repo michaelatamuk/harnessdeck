@@ -1,8 +1,10 @@
 """openJiuwen driver backed by the public Python SDK.
 
-The driver wraps an openJiuwen ``ReActAgent`` executed through
-``Runner.run_agent_streaming``. openJiuwen is an optional dependency and is
-imported lazily, only when a harness is opened.
+The driver wraps an openJiuwen ``ReActAgent``. Each turn creates an
+openJiuwen agent session with an injected SQLite persistence checkpointer and
+consumes ``agent.stream(...)``. The global openJiuwen ``Runner`` is leased for
+tool registration and MCP resources. openJiuwen is an optional dependency and
+is imported lazily, only when a harness is opened.
 
 Config keys (all optional unless noted; values fall back to environment
 variables so the common case can be configured without code):
@@ -16,6 +18,9 @@ verify_ssl             default true (env: LLM_SSL_VERIFY)
 max_iterations         default 5
 system_prompt          default instruction when the host supplies none
 tools                  sequence of openJiuwen tool objects (for example LocalFunction)
+mcp_servers            portable stdio/streamable-http mappings or native McpServerConfig objects
+checkpoint_db_path     SQLite checkpoint store (env: OPENJIUWEN_CHECKPOINT_DB;
+                       default ~/.harnessdeck/openjiuwen/checkpoints.db)
 session_id             optional explicit native session id (advanced)
 event_buffer_capacity  default 1024
 =====================  =====================================================
@@ -33,6 +38,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
+from pathlib import Path
 from typing import Any
 
 from ...core.enums import (
@@ -46,7 +52,6 @@ from ...core.errors import (
     ConfigurationError,
     ProviderTurnError,
     TurnAborted,
-    UnsupportedCapabilityError,
 )
 from ...core.events import (
     LifecyclePhase,
@@ -73,6 +78,7 @@ _TOOL_RESULT_TYPE = "harnessdeck.tool_result"
 _TOOL_ERROR_TYPE = "harnessdeck.tool_error"
 _IGNORED_RAW_TYPES = frozenset({"context.usage", "tracer_agent", "tracer_workflow", "tracer_llm"})
 _DEFAULT_SYSTEM_PROMPT = "You are a helpful assistant."
+DEFAULT_CHECKPOINT_DB = Path.home() / ".harnessdeck" / "openjiuwen" / "checkpoints.db"
 
 _KNOWN_CONFIG_KEYS = frozenset(
     {
@@ -84,10 +90,115 @@ _KNOWN_CONFIG_KEYS = frozenset(
         "max_iterations",
         "system_prompt",
         "tools",
+        "mcp_servers",
+        "checkpoint_db_path",
         "session_id",
         "event_buffer_capacity",
     }
 )
+_MCP_KEYS = frozenset(
+    {"name", "transport", "command", "args", "env", "cwd", "url", "headers", "timeout_s"}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class OpenJiuwenMcpServer:
+    """Portable MCP server declaration normalized by the openJiuwen config."""
+
+    name: str
+    transport: str = "stdio"  # "stdio" or "streamable-http"
+    command: tuple[str, ...] = ()
+    env: Mapping[str, str] = field(default_factory=dict, repr=False)
+    cwd: str | None = None
+    url: str | None = None
+    headers: Mapping[str, str] = field(default_factory=dict, repr=False)
+    timeout_s: float | None = None
+
+
+def _parse_mcp_server(entry: Any) -> OpenJiuwenMcpServer | Any:
+    """Normalize a portable MCP mapping, or pass through a native config object."""
+
+    if not isinstance(entry, Mapping):
+        if hasattr(entry, "server_name") and hasattr(entry, "client_type"):
+            return entry
+        raise ConfigurationError(
+            "each mcp_servers entry must be a mapping or an openJiuwen McpServerConfig-like object"
+        )
+    values = dict(entry)
+    unknown = sorted(set(values) - _MCP_KEYS)
+    if unknown:
+        raise ConfigurationError(f"unknown MCP server config keys: {', '.join(unknown)}")
+    name = values.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ConfigurationError("MCP server name must be a non-empty string")
+    name = name.strip()
+    transport = values.get("transport", "stdio")
+    if not isinstance(transport, str):
+        raise ConfigurationError("MCP server transport must be a string")
+    transport = {"http": "streamable-http"}.get(transport.lower(), transport.lower())
+    if transport not in {"stdio", "streamable-http"}:
+        raise ConfigurationError("MCP server transport must be 'stdio' or 'streamable-http'")
+
+    timeout_s = values.get("timeout_s")
+    if timeout_s is not None:
+        if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or timeout_s <= 0:
+            raise ConfigurationError("MCP server timeout_s must be a positive number when provided")
+        timeout_s = float(timeout_s)
+
+    def string_map(key: str) -> dict[str, str]:
+        raw = values.get(key)
+        if raw is None:
+            return {}
+        if not isinstance(raw, Mapping) or any(
+            not isinstance(k, str) or not isinstance(v, str) for k, v in raw.items()
+        ):
+            raise ConfigurationError(f"MCP server {key} must map strings to strings")
+        return dict(raw)
+
+    if transport == "stdio":
+        if values.get("url") is not None or values.get("headers") is not None:
+            raise ConfigurationError("stdio MCP server does not accept url or headers")
+        raw_command = values.get("command")
+        if isinstance(raw_command, str):
+            parts: list[str] = [raw_command] if raw_command else []
+        elif isinstance(raw_command, Sequence) and not isinstance(raw_command, (bytes, bytearray)):
+            parts = list(raw_command)
+            if any(not isinstance(part, str) or not part for part in parts):
+                raise ConfigurationError("MCP server command entries must be non-empty strings")
+        else:
+            parts = []
+        raw_args = values.get("args", ())
+        if isinstance(raw_args, (str, bytes)) or not isinstance(raw_args, Sequence):
+            raise ConfigurationError("MCP server args must be a sequence of strings")
+        if any(not isinstance(arg, str) for arg in raw_args):
+            raise ConfigurationError("MCP server args must be a sequence of strings")
+        parts.extend(raw_args)
+        if not parts:
+            raise ConfigurationError("stdio MCP server requires a non-empty command")
+        cwd = values.get("cwd")
+        if cwd is not None and (not isinstance(cwd, str) or not cwd.strip()):
+            raise ConfigurationError("MCP server cwd must be a non-empty string when provided")
+        return OpenJiuwenMcpServer(
+            name=name,
+            transport="stdio",
+            command=tuple(parts),
+            env=string_map("env"),
+            cwd=cwd,
+            timeout_s=timeout_s,
+        )
+
+    if values.get("command") is not None or values.get("args") is not None or values.get("cwd") is not None:
+        raise ConfigurationError("streamable-http MCP server does not accept command, args, or cwd")
+    url = values.get("url")
+    if not isinstance(url, str) or not url.strip():
+        raise ConfigurationError("streamable-http MCP server requires a non-empty url")
+    return OpenJiuwenMcpServer(
+        name=name,
+        transport="streamable-http",
+        url=url.strip(),
+        headers=string_map("headers"),
+        timeout_s=timeout_s,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +213,8 @@ class OpenJiuwenConfig:
     max_iterations: int = 5
     system_prompt: str | None = None
     tools: tuple[Any, ...] = ()
+    mcp_servers: tuple[Any, ...] = field(default_factory=tuple, repr=False)
+    checkpoint_db_path: str | None = None
     session_id: str | None = None
     event_buffer_capacity: int = 1024
 
@@ -175,6 +288,19 @@ class OpenJiuwenConfig:
             if not hasattr(tool, "card"):
                 raise ConfigurationError("each openjiuwen tool must expose a .card attribute")
 
+        mcp_value = values.get("mcp_servers", ())
+        if isinstance(mcp_value, (str, bytes, Mapping)) or not isinstance(mcp_value, Sequence):
+            raise ConfigurationError("mcp_servers must be a sequence of server declarations")
+        mcp_servers = tuple(_parse_mcp_server(entry) for entry in mcp_value)
+
+        raw_db = pick("checkpoint_db_path", "OPENJIUWEN_CHECKPOINT_DB")
+        if raw_db is None:
+            checkpoint_db_path: str | None = None
+        elif not isinstance(raw_db, str) or not raw_db.strip():
+            raise ConfigurationError("checkpoint_db_path must be a non-empty string when provided")
+        else:
+            checkpoint_db_path = _normalize_checkpoint_db_path(raw_db)
+
         session_id = values.get("session_id")
         if session_id is not None and (not isinstance(session_id, str) or not session_id.strip()):
             raise ConfigurationError("session_id must be a non-empty string when provided")
@@ -192,9 +318,18 @@ class OpenJiuwenConfig:
             max_iterations=max_iterations,
             system_prompt=system_prompt,
             tools=tools,
+            mcp_servers=mcp_servers,
+            checkpoint_db_path=checkpoint_db_path,
             session_id=session_id,
             event_buffer_capacity=capacity,
         )
+
+
+def _normalize_checkpoint_db_path(value: str) -> str:
+    raw = value.strip()
+    if raw == ":memory:":
+        return raw
+    return str(Path(raw).expanduser().resolve())
 
 
 def _coerce_bool(value: Any, *, field_name: str) -> bool:
@@ -216,7 +351,16 @@ class OpenJiuwenProvider:
         name="openjiuwen",
         version=_DRIVER_VERSION,
         description="openJiuwen ReActAgent via the openJiuwen Python SDK (optional dependency).",
-        capabilities=frozenset({Capability.GRACEFUL_ABORT, Capability.HOST_TOOLS}),
+        capabilities=frozenset(
+            {
+                Capability.STEER,
+                Capability.GRACEFUL_ABORT,
+                Capability.CHECKPOINT,
+                Capability.PERSISTENT_SESSION,
+                Capability.HOST_TOOLS,
+                Capability.MCP_TOOLS,
+            }
+        ),
     )
 
     def create(self, config: Mapping[str, Any] | None = None) -> OpenJiuwenHarness:
@@ -233,7 +377,13 @@ def _load_openjiuwen_sdk() -> dict[str, Any]:
     if _SDK is not None:
         return _SDK
     try:
+        from openjiuwen.core.foundation.tool import McpServerConfig
         from openjiuwen.core.runner import Runner
+        from openjiuwen.core.session.agent import create_agent_session
+        from openjiuwen.core.session.checkpointer.checkpointer import (
+            CheckpointerConfig,
+            CheckpointerFactory,
+        )
         from openjiuwen.core.single_agent import AgentCard, ReActAgent, ReActAgentConfig
         from openjiuwen.core.single_agent.rail.base import AgentRail, ToolCallInputs
     except ImportError:  # pragma: no cover - depends on optional package
@@ -256,6 +406,10 @@ def _load_openjiuwen_sdk() -> dict[str, Any]:
         "AgentRail": AgentRail,
         "ToolCallInputs": ToolCallInputs,
         "OutputSchema": OutputSchema,
+        "McpServerConfig": McpServerConfig,
+        "create_agent_session": create_agent_session,
+        "CheckpointerConfig": CheckpointerConfig,
+        "CheckpointerFactory": CheckpointerFactory,
     }
     return _SDK
 
@@ -337,6 +491,10 @@ class OpenJiuwenHarness(BaseHarness):
         self._agent: Any = None
         self._session_id: str | None = None
         self._lease_held = False
+        self._steering_queue: asyncio.Queue[str] | None = None
+        self._mcp_server_ids: list[str] = []
+        self._checkpointer: Any = None
+        self._resolved_checkpoint_db: str | None = None
 
     @property
     def agent(self) -> Any:
@@ -349,16 +507,22 @@ class OpenJiuwenHarness(BaseHarness):
     # ------------------------------------------------------------------
 
     async def _open(self, context: HarnessContext) -> str:
-        if context.resume_policy is ResumePolicy.REQUIRE:
-            raise CheckpointError(
-                "the openjiuwen driver does not support checkpoint resume yet"
-            )
+        resume_checkpoint = self.validate_checkpoint(context, self.info)
+        db_path = self._resolve_checkpoint_db(resume_checkpoint)
+        if (
+            resume_checkpoint is not None
+            and context.resume_policy is ResumePolicy.REQUIRE
+            and db_path != ":memory:"
+            and not Path(db_path).is_file()
+        ):
+            raise CheckpointError("openjiuwen checkpoint store does not exist")
         sdk = _load_openjiuwen_sdk()
         self._sdk = sdk
         await _RunnerLease.acquire()
         self._lease_held = True
         try:
             self._agent = self._build_agent(context, sdk)
+            self._steering_queue = asyncio.Queue()
             for tool in self._config.tools:
                 ability_manager = self._agent.ability_manager
                 if hasattr(ability_manager, "add_ability"):
@@ -366,15 +530,73 @@ class OpenJiuwenHarness(BaseHarness):
                 else:  # pragma: no cover - compatibility with older SDK snapshots
                     ability_manager.add(tool.card)
             await self._agent.register_rail(_make_tool_rail(sdk))
-            self._session_id = self._config.session_id or f"harnessdeck-{uuid.uuid4().hex[:16]}"
-            return self._session_id
+            self._checkpointer = await self._create_checkpointer(sdk, db_path)
+            self._resolved_checkpoint_db = db_path
+            session_id = None
+            if resume_checkpoint is not None and resume_checkpoint.provider_session_id:
+                session_id = resume_checkpoint.provider_session_id
+            if not session_id:
+                session_id = self._config.session_id or f"harnessdeck-{uuid.uuid4().hex[:16]}"
+            self._session_id = session_id
+            await self._mount_mcp_servers(sdk)
+            return session_id
         except Exception:
             await self._cleanup_open_failure()
             raise
 
+    def _resolve_checkpoint_db(self, resume: Any) -> str:
+        configured = self._config.checkpoint_db_path
+        saved: Any = None
+        if resume is not None:
+            raw_saved = resume.data.get("checkpoint_db_path")
+            if isinstance(raw_saved, str) and raw_saved:
+                saved = _normalize_checkpoint_db_path(raw_saved)
+        if configured is not None:
+            if saved is not None and saved != configured:
+                raise CheckpointError(
+                    "checkpoint was created with a different checkpoint_db_path"
+                )
+            return configured
+        if saved is not None:
+            return str(saved)
+        return _normalize_checkpoint_db_path(str(DEFAULT_CHECKPOINT_DB))
+
+    async def _create_checkpointer(self, sdk: dict[str, Any], db_path: str) -> Any:
+        try:
+            if db_path != ":memory:":
+                Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+            return await sdk["CheckpointerFactory"].create(
+                sdk["CheckpointerConfig"](
+                    type="persistence",
+                    conf={"db_type": "sqlite", "db_path": db_path},
+                )
+            )
+        except ModuleNotFoundError:  # pragma: no cover - optional driver extra installs aiosqlite
+            raise ProviderTurnError(
+                "the openjiuwen checkpoint store requires aiosqlite; install "
+                "`pip install 'harnessdeck[openjiuwen]'`",
+                code="dependency_missing",
+                category="configuration",
+            ) from None
+        except Exception as exc:
+            raise ProviderTurnError(
+                f"failed to initialize openjiuwen checkpoint store: {_safe_error_message(exc)}",
+                code="openjiuwen_checkpoint_init_failed",
+                category="configuration",
+            ) from None
+
+    def _checkpoint_data(self) -> Mapping[str, Any]:
+        if self._resolved_checkpoint_db is None:
+            return {}
+        return {
+            "checkpoint_db_path": self._resolved_checkpoint_db,
+            "checkpoint_store": "openjiuwen.persistence.sqlite",
+        }
+
     def _build_agent(self, context: HarnessContext, sdk: dict[str, Any]) -> Any:
         config = self._config
         card = sdk["AgentCard"](
+            id=context.agent_id,
             name=context.agent_name or "harnessdeck-agent",
             description="Agent run by HarnessDeck through openJiuwen",
         )
@@ -397,30 +619,130 @@ class OpenJiuwenHarness(BaseHarness):
         agent.configure(react_config)
         return agent
 
+    async def _mount_mcp_servers(self, sdk: dict[str, Any]) -> None:
+        if not self._config.mcp_servers:
+            return
+        if self._agent is None or self._session_id is None:  # pragma: no cover - guarded by _open
+            raise ProviderTurnError("openjiuwen harness is not ready for MCP servers", code="not_started")
+        for entry in self._config.mcp_servers:
+            timeout_s: float | None = None
+            if isinstance(entry, OpenJiuwenMcpServer):
+                server_config = self._to_mcp_server_config(entry, sdk)
+                timeout_s = entry.timeout_s
+            else:
+                server_config = entry
+            server_name = str(getattr(server_config, "server_name", "mcp"))
+            server_id = getattr(server_config, "server_id", None)
+            if not isinstance(server_id, str) or not server_id:
+                raise ProviderTurnError(
+                    f"MCP server {server_name!r} is missing server_id",
+                    code="openjiuwen_mcp_config_invalid",
+                    category="configuration",
+                )
+            result = await sdk["Runner"].resource_mgr.add_mcp_server(
+                server_config,
+                tag=["harnessdeck"],
+                timeout=timeout_s,
+            )
+            if result is not None and hasattr(result, "is_err") and result.is_err():
+                message = ""
+                if hasattr(result, "msg"):
+                    with suppress(Exception):
+                        message = _shorten(str(result.msg()))
+                raise ProviderTurnError(
+                    f"failed to mount MCP server {server_name!r}: {message or 'connection failed'}",
+                    code="openjiuwen_mcp_mount_failed",
+                    category="configuration",
+                )
+            self._mcp_server_ids.append(server_id)
+            ability_result = self._agent.ability_manager.add(server_config)
+            failed = getattr(ability_result, "added", True) is False
+            reason = str(getattr(ability_result, "reason", "") or "")
+            if failed and reason not in {"duplicate_tool", "already_exists"}:
+                raise ProviderTurnError(
+                    f"failed to register MCP server {server_name!r} with the agent: {reason or 'rejected'}",
+                    code="openjiuwen_mcp_register_failed",
+                    category="configuration",
+                )
+
+    def _to_mcp_server_config(
+        self, entry: OpenJiuwenMcpServer, sdk: dict[str, Any]
+    ) -> Any:
+        server_id = f"hd-{uuid.uuid4().hex[:10]}-{entry.name}"
+        if entry.transport == "stdio":
+            params: dict[str, Any] = {
+                "command": entry.command[0],
+                "args": list(entry.command[1:]),
+                "encoding_error_handler": "strict",
+            }
+            if entry.env:
+                params["env"] = dict(entry.env)
+            if entry.cwd is not None:
+                params["cwd"] = entry.cwd
+            if entry.timeout_s is not None:
+                params["timeout_s"] = entry.timeout_s
+            return sdk["McpServerConfig"](
+                server_id=server_id,
+                server_name=entry.name,
+                server_path="",
+                client_type="stdio",
+                params=params,
+            )
+        params = {}
+        if entry.timeout_s is not None:
+            params["timeout_s"] = entry.timeout_s
+        return sdk["McpServerConfig"](
+            server_id=server_id,
+            server_name=entry.name,
+            server_path=entry.url or "",
+            client_type="streamable-http",
+            params=params,
+            auth_headers=dict(entry.headers),
+        )
+
+    async def _unmount_mcp_servers(self) -> None:
+        server_ids = list(self._mcp_server_ids)
+        self._mcp_server_ids.clear()
+        if not server_ids or self._sdk is None or not self._lease_held:
+            return
+        runner = self._sdk.get("Runner")
+        if runner is None:
+            return
+        for server_id in server_ids:
+            with suppress(Exception):
+                await runner.resource_mgr.remove_mcp_server(
+                    server_id=server_id, ignore_exception=True
+                )
+
     async def _cleanup_open_failure(self) -> None:
+        with suppress(Exception):
+            await self._unmount_mcp_servers()
         self._agent = None
         self._session_id = None
+        self._steering_queue = None
+        self._checkpointer = None
+        self._resolved_checkpoint_db = None
         if self._lease_held:
             self._lease_held = False
             with suppress(Exception):
                 await _RunnerLease.release()
 
     async def _close(self) -> None:
-        agent = self._agent
-        session_id = self._session_id
-        self._agent = None
-        self._session_id = None
         try:
-            if agent is not None and session_id is not None:
-                clear_session = getattr(agent, "clear_session", None)
-                if callable(clear_session):
-                    with suppress(Exception):
-                        await clear_session(session_id)
+            with suppress(Exception):
+                await self._unmount_mcp_servers()
         finally:
-            if self._lease_held:
-                self._lease_held = False
-                with suppress(Exception):
-                    await _RunnerLease.release()
+            # Do not clear the openJiuwen session: its persistent checkpointer
+            # is the resume source for a future harness cycle.
+            self._agent = None
+            self._session_id = None
+            self._steering_queue = None
+            self._checkpointer = None
+            self._resolved_checkpoint_db = None
+        if self._lease_held:
+            self._lease_held = False
+            with suppress(Exception):
+                await _RunnerLease.release()
 
     # ------------------------------------------------------------------
     # Turn hooks
@@ -432,17 +754,39 @@ class OpenJiuwenHarness(BaseHarness):
         session_id = self._session_id
         if agent is None or sdk is None or session_id is None:  # pragma: no cover - guarded by base
             raise ProviderTurnError("openjiuwen harness is not open", code="not_started")
+        steering_queue = self._steering_queue
+        if steering_queue is None:  # pragma: no cover - guarded by _open
+            raise ProviderTurnError("openjiuwen steering queue is not initialized", code="not_started")
 
         state = _TurnState()
-        inputs = {"query": turn.content.text(), "conversation_id": session_id}
+        inputs: dict[str, Any] = {
+            "query": turn.content.text(),
+            "conversation_id": session_id,
+            # openJiuwen's ReActAgent drains this queue before its next model call.
+            "_steering_queue": steering_queue,
+        }
+
+        checkpointer = self._checkpointer
 
         async def _consume() -> None:
-            stream = sdk["Runner"].run_agent_streaming(agent, inputs, session=session_id)
+            # Runner.run_agent_streaming creates a default-checkpointer session.
+            # Creating the session here keeps the openJiuwen agent loop intact
+            # while injecting the durable SQLite checkpointer for this session.
+            session = sdk["create_agent_session"](
+                session_id=session_id,
+                card=agent.card,
+                checkpointer=checkpointer,
+            )
+            await session.pre_run(inputs=inputs)
+            stream = agent.stream(inputs, session=session)
             try:
                 async for chunk in stream:
                     await self._handle_chunk(chunk, state, emit)
             finally:
-                await stream.aclose()
+                with suppress(Exception):
+                    await stream.aclose()
+                with suppress(Exception):
+                    await session.post_run()
 
         task: asyncio.Task[None] = asyncio.create_task(_consume())
         abort_waiter: asyncio.Task[bool] = asyncio.create_task(turn.abort_event.wait())
@@ -455,10 +799,13 @@ class OpenJiuwenHarness(BaseHarness):
             else:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+                self._clear_steering()
                 raise TurnAborted("aborted")
         except (TurnAborted, ProviderTurnError, asyncio.CancelledError):
+            self._clear_steering()
             raise
         except Exception as exc:
+            self._clear_steering()
             # Provider SDK exceptions can be long and may echo request details;
             # expose a bounded, single-line message as a structured turn error.
             raise ProviderTurnError(
@@ -476,6 +823,9 @@ class OpenJiuwenHarness(BaseHarness):
         return await self._finalize_turn(turn, state, emit)
 
     async def _finalize_turn(self, turn: ActiveTurn, state: _TurnState, emit: Emit) -> TurnResult:
+        # Anything still queued here arrived after openJiuwen's last steering
+        # drain and must not leak into the next turn.
+        self._clear_steering()
         result_type = (state.result_type or "answer").strip().lower()
         final_text = state.answer_output if state.answer_output is not None else state.streamed_answer
 
@@ -640,8 +990,24 @@ class OpenJiuwenHarness(BaseHarness):
             )
         )
 
-    async def _steer(self, turn: ActiveTurn, content: HarnessInput) -> None:  # pragma: no cover
-        raise UnsupportedCapabilityError("the openjiuwen driver does not support steering")
+    async def _steer(self, turn: ActiveTurn, content: HarnessInput) -> None:
+        queue = self._steering_queue
+        if queue is None:
+            raise ProviderTurnError("openjiuwen steering queue is not initialized", code="not_started")
+        # openJiuwen injects queued steering as a [STEERING] user message before
+        # its next model call in the same ReAct loop (and continues the loop if
+        # the model had otherwise finished while steering was pending).
+        queue.put_nowait(content.text())
+
+    def _clear_steering(self) -> None:
+        queue = self._steering_queue
+        if queue is None:
+            return
+        while True:
+            try:
+                queue.get_nowait()
+            except asyncio.QueueEmpty:
+                return
 
     async def _abort(self, turn: ActiveTurn, mode: AbortMode) -> None:
         # The turn runner races the agent stream against this event, cancels
@@ -824,4 +1190,9 @@ def _safe_error_message(exc: BaseException) -> str:
     return _shorten(str(exc)) or type(exc).__name__
 
 
-__all__ = ["OpenJiuwenConfig", "OpenJiuwenHarness", "OpenJiuwenProvider"]
+__all__ = [
+    "OpenJiuwenConfig",
+    "OpenJiuwenHarness",
+    "OpenJiuwenMcpServer",
+    "OpenJiuwenProvider",
+]

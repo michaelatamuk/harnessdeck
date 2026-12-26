@@ -4,7 +4,8 @@ The `openjiuwen` driver wraps one openJiuwen `ReActAgent` per HarnessDeck
 harness cycle. It uses the public Python SDK and imports it lazily, so
 HarnessDeck itself remains dependency-free.
 
-Verified with openJiuwen `0.1.19` and `0.1.23.post1`.
+Verified with openJiuwen `0.1.19` and `0.1.23.post1`, using both a deterministic
+local fake OpenAI server and a live DeepSeek V4 Flash endpoint.
 
 ## Installation
 
@@ -14,23 +15,23 @@ cd C:\workspace\openjiuwen-trc\harnessdeck
 python -m pip install -e ".[openjiuwen]"
 ```
 
-The optional extra declares `openjiuwen>=0.1.19,<0.2`.
+The optional extra declares `openjiuwen>=0.1.19,<0.2` and `aiosqlite>=0.22`
+(the latter backs the SQLite checkpoint store).
 
-## Capabilities advertised today
+## Capabilities
 
 | Capability | Status |
 |---|---|
-| `graceful_abort` | Yes — cancels the active agent stream and lets openJiuwen's cancellation hooks save context |
-| `host_tools` | Yes — pass native openJiuwen tool objects through `config["tools"]` |
-| `steer` | No |
+| `steer` | Yes — pushes onto openJiuwen's native `_steering_queue`; the agent injects queued text as `[STEERING]` before its next model call |
+| `graceful_abort` | Yes — cancels the active agent stream and lets openJiuwen cancellation hooks persist context |
+| `checkpoint` / `persistent_session` | Yes — durable SQLite store injected per openJiuwen agent session |
+| `host_tools` | Yes — native openJiuwen tool objects via `config["tools"]` |
+| `mcp_tools` | Yes — portable stdio/streamable-http declarations or native `McpServerConfig` objects via `config["mcp_servers"]` |
 | `pause_resume` | No |
-| `checkpoint` / `persistent_session` | No — resume across harness cycles is not implemented |
-| `mcp_tools` | No — planned |
-| `model_selection` / `model_discovery` | No |
-| `structured_output` / `budgets` | No |
+| `model_selection` / `model_discovery` | No — model is fixed when the agent is created |
+| `structured_output` / `budgets` | No — not part of the current core contract |
 
-Unsupported operations fail loudly through the common contract. In particular,
-`ResumePolicy.REQUIRE` raises `CheckpointError` before a session is opened.
+Unsupported operations fail loudly through the common contract.
 
 ## Configuration
 
@@ -44,7 +45,9 @@ Unsupported operations fail loudly through the common contract. In particular,
 | `max_iterations` | No | `5`; integer `1..100` |
 | `system_prompt` | No | Used only when the host supplies no `instructions` |
 | `tools` | No | Sequence of native openJiuwen tool objects exposing `.card` |
-| `session_id` | No | Generated per harness cycle |
+| `mcp_servers` | No | Sequence of portable MCP declarations or native `McpServerConfig` objects |
+| `checkpoint_db_path` | No | `OPENJIUWEN_CHECKPOINT_DB`, else `~/.harnessdeck/openjiuwen/checkpoints.db` |
+| `session_id` | No | Generated per harness, or restored from the checkpoint (advanced override) |
 | `event_buffer_capacity` | No | `1024` |
 
 Unknown keys, malformed values, or tool objects without `.card` are rejected
@@ -53,10 +56,83 @@ with `ConfigurationError` before startup.
 `instructions` on the harness context is the primary system prompt. If it is
 empty, `config["system_prompt"]` is used, then `"You are a helpful assistant."`.
 
+## Native tools
+
+Pass openJiuwen tool objects (for example `LocalFunction`) through
+`config["tools"]`:
+
+```python
+config = {
+    "model_name": "deepseek-v4-flash",
+    "api_key": "...",
+    "api_base": "https://api.deepseek.com",
+    "tools": [add_tool],
+    "max_iterations": 4,
+}
+```
+
+The driver registers each tool through `agent.ability_manager.add_ability(...)`.
+
+## MCP servers
+
+`config["mcp_servers"]` accepts two forms.
+
+### Portable mapping — stdio
+
+```python
+{
+    "name": "fixture",
+    "transport": "stdio",
+    "command": [sys.executable, "path/to/server.py"],
+    "args": [],              # optional extra arguments
+    "env": {"TOKEN": "..."}, # optional
+    "cwd": ".",              # optional
+    "timeout_s": 30,         # optional
+}
+```
+
+### Portable mapping — Streamable HTTP
+
+```python
+{
+    "name": "remote",
+    "transport": "streamable-http",  # "http" is accepted as an alias
+    "url": "https://example.com/mcp",
+    "headers": {"Authorization": "Bearer ..."},
+    "timeout_s": 30,
+}
+```
+
+### Native openJiuwen config
+
+Pass an openJiuwen `McpServerConfig` object directly; it is registered without
+translation. This is the escape hatch for transports or settings not covered by
+the portable mapping.
+
+Each server is registered in `Runner.resource_mgr` with a unique `server_id`
+and then attached to the agent through `ability_manager.add(server_config)`.
+On stop the driver removes the servers it registered. Portable stdio is
+covered end-to-end by the integration test (a local FastMCP stdio server
+invoked through a fake-model tool call); Streamable HTTP mapping is covered by
+config-validation tests and uses openJiuwen's own HTTP client.
+
 ## Streaming mapping
 
-The driver consumes `openjiuwen.core.runner.Runner.run_agent_streaming(...)`
-for each turn.
+Each turn creates an openJiuwen agent session:
+
+```python
+session = create_agent_session(
+    session_id=session_id,
+    card=agent.card,
+    checkpointer=checkpointer,   # SQLite persistence checkpointer
+)
+await session.pre_run(inputs=inputs)
+stream = agent.stream(inputs, session=session)
+...
+await session.post_run()
+```
+
+The streamed frames are mapped as follows:
 
 | openJiuwen stream item | HarnessDeck event |
 |---|---|
@@ -73,15 +149,66 @@ for each turn.
 
 At the end of a successful turn the driver emits one `OutputEvent(FINAL)` with
 the authoritative answer and returns a `TurnResult` with `finish_reason` taken
-from openJiuwen's `termination_reason` (falling back to `end_turn`).
+from openJiuwen's `termination_reason` (usually `text_termination`).
 
 ### Tool lifecycle rail
 
 `ReActAgent` streams model text and usage but not a complete tool lifecycle.
-The driver registers a small `AgentRail` on the agent that mirrors
-`before_tool_call`, `after_tool_call`, and `on_tool_exception` into custom
-session stream frames. These use openJiuwen's public rail hooks and
-`session.write_stream(OutputSchema(...))`; no openJiuwen source is modified.
+The driver registers a small `AgentRail` that mirrors `before_tool_call`,
+`after_tool_call`, and `on_tool_exception` into custom session frames using
+`session.write_stream(OutputSchema(...))`. No openJiuwen source is modified.
+
+## Checkpoint and resume
+
+The driver injects an openJiuwen persistence checkpointer into every agent
+session:
+
+- Store: SQLite via `CheckpointerConfig(type="persistence", conf={"db_type": "sqlite", "db_path": ...})`
+- Default path: `~/.harnessdeck/openjiuwen/checkpoints.db`
+- Override: `config["checkpoint_db_path"]` or `OPENJIUWEN_CHECKPOINT_DB`
+- `:memory:` is accepted for deliberately ephemeral tests, but does not survive
+  process restart.
+
+A checkpoint carries the normal contract fields plus:
+
+```json
+{
+  "checkpoint_db_path": "C:\\Users\\...\\checkpoints.db",
+  "checkpoint_store": "openjiuwen.persistence.sqlite"
+}
+```
+
+Resume behavior:
+
+- `ResumePolicy.NEW` ignores any supplied checkpoint and starts a new native
+  session id.
+- `ResumePolicy.REQUIRE` requires a checkpoint, validates provider/agent/host
+  ownership, verifies the SQLite store exists, and reuses the provider session
+  id. A checkpoint created against a different explicit `checkpoint_db_path`
+  is rejected with `CheckpointError`.
+- `ResumePolicy.IF_AVAILABLE` resumes when a valid checkpoint is supplied and
+  otherwise starts fresh.
+- If no `checkpoint_db_path` is configured on resume, the driver follows the
+  path stored inside the checkpoint. This lets a new provider instance or a
+  new process resume from the same checkpoint JSON.
+- The native agent card id is derived from the HarnessDeck `agent_id`, which is
+  what lets openJiuwen's checkpointer key match across harness cycles.
+
+On close the driver does **not** call `agent.clear_session(...)`; the durable
+checkpointer is the resume source for future cycles.
+
+Integration coverage proves that a checkpoint created by one provider instance
+restores conversation history in a brand-new provider instance. Live coverage
+proves the same against a real model (`test_live_checkpoint_resume_across_harness_cycles`).
+
+## Steering
+
+`send(..., mode=STEER)` pushes the text onto the turn's `_steering_queue`.
+openJiuwen drains that queue before its next model call, injecting the text as
+a `[STEERING]` user message. If the current model call has already finished,
+openJiuwen continues the ReAct loop while steering is pending. Steering text
+that arrives after the final drain is discarded at turn finalization so it
+cannot leak into the next turn.
 
 ## Result mapping and errors
 
@@ -95,49 +222,67 @@ session stream frames. These use openJiuwen's public rail hooks and
 
 Exceptions raised by the SDK during a turn are converted to `FAILED` with code
 `openjiuwen_runtime_error`, a single-line message capped at 500 characters, and
-the exception type in `error.details`. The session returns to `IDLE` so later
-turns can proceed.
+the exception type in `error.details`. The session returns to `IDLE`.
 
-### Known limitations
+## Known limitations
 
-- **Host interactions are not wired yet.** OpenJiuwen can pause a turn for
-  approval, ask-user, external tool calls, or workflow interactions. The driver
-  currently reports those as `openjiuwen_interaction_required` instead of
-  blocking for a host response.
-- **No checkpoint/resume.** Conversation context lives in openJiuwen's
-  process-local session state for the current harness cycle. Stopping the
-  harness clears that session.
-- **No steering or model switching mid-cycle.**
-- **MCP servers are not mounted yet.** Native openJiuwen tools passed in
-  `config["tools"]` work today.
+- **Host interactions are not wired.** OpenJiuwen can pause a ReAct turn for
+  approvals, ask-user, external tool calls, or workflow interactions when a
+  rail/tool triggers an interrupt. The driver currently reports those as
+  `openjiuwen_interaction_required` rather than blocking for a host response.
+  Normal ReActAgent tool calls do not request approval by default.
+- **No model discovery or switching mid-cycle.** The model is fixed when the
+  `ReActAgent` is constructed.
+- **openJiuwen writes runtime logs** under `./logs` relative to the process
+  working directory. The repository ignores `logs/`.
 
 ## Runtime lifecycle and Runner leasing
 
-openJiuwen's `Runner` is process-global. The driver uses a reference-counted
-lease:
+openJiuwen's `Runner` is process-global and is used for tool/MCP resource
+management. The driver uses a reference-counted lease:
 
 1. The first harness opened on the current event loop starts `Runner`.
 2. Additional harnesses share that started Runner.
-3. When the last harness closes, it calls `clear_session(session_id)` on its
-   agent and stops the Runner if no other harness holds the lease.
+3. When the last harness closes, it stops the Runner if no other harness holds
+   the lease.
 
-Each harness gets its own generated `session_id` and its own `ReActAgent`
-instance. Reusing one harness for multiple turns reuses its session context, so
-follow-up turns see earlier conversation history.
+Each harness gets its own generated `session_id`, `ReActAgent` instance, and
+injected checkpointer object. Reusing one harness for multiple turns reuses its
+session context, so follow-up turns see earlier conversation history.
 
 ## Testing
 
-`tests/integration/test_openjiuwen_driver.py` runs a real openJiuwen ReActAgent
-against `tests/integration/fake_openai.py`, a tiny local OpenAI-compatible
-server. It exercises:
+All tests use real openJiuwen code. No fake openJiuwen modules are used.
 
-- text streaming and final answer
-- system prompt propagation
-- tool call and tool result lifecycle
+### Deterministic integration tests
+
+`tests/integration/test_openjiuwen_driver.py` runs a real openJiuwen
+`ReActAgent` against `tests/integration/fake_openai.py`, a local
+OpenAI-compatible server, and `mcp_fixture_server.py`, a local FastMCP stdio
+server. Covered:
+
+- text streaming, final answer, usage, system prompt propagation
+- native tool call and result lifecycle
+- MCP stdio tool discovery/call/result lifecycle
 - follow-up conversation context
-- graceful abort while a slow model stream is active
+- steering injected into an active turn
+- graceful abort while a model stream is active, then follow-up
+- durable checkpoint resume across a new provider instance, wrong-store
+  rejection, and REQUIRE-without-checkpoint failure
 - provider HTTP error mapping to a structured failed turn
 
-The integration module is skipped automatically when `openjiuwen` is not
-installed. Config validation and provider metadata tests in
-`tests/unit/test_openjiuwen_config.py` always run.
+### Live tests (opt-in)
+
+`tests/integration/test_openjiuwen_live.py` runs only when these are set:
+
+```powershell
+$env:OPENJIUWEN_MODEL_NAME = "deepseek-v4-flash"
+$env:OPENJIUWEN_API_KEY = "sk-..."
+$env:OPENJIUWEN_API_BASE = "https://api.deepseek.com"
+python -m pytest tests\integration\test_openjiuwen_live.py -q
+```
+
+Covered live: plain turn, native tool turn, in-cycle follow-up memory, graceful
+abort, and durable checkpoint resume across harness cycles. The suite was run
+successfully against DeepSeek V4 Flash with both openJiuwen `0.1.19` and
+`0.1.23.post1`. Credentials are never stored in the repository.

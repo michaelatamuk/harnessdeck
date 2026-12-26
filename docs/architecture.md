@@ -170,7 +170,7 @@ cleanup. Driver hooks must not emit events after `_run_turn` returns.
 
 | Driver | Primary integration surface | Status / notes |
 |---|---|---|
-| `openjiuwen` | `openjiuwen` Python SDK (`ReActAgent` + `Runner.run_agent_streaming`) | **Implemented.** Streaming, tool lifecycle rail, graceful abort, structured errors. Details: [drivers/openjiuwen.md](drivers/openjiuwen.md). |
+| `openjiuwen` | `openjiuwen` Python SDK (`ReActAgent`, agent session + `agent.stream`, injected persistence checkpointer) | **Implemented.** Streaming, native + MCP tools, tool lifecycle rail, steering, graceful abort, durable SQLite checkpoint/resume, structured errors. Details: [drivers/openjiuwen.md](drivers/openjiuwen.md). |
 | `mock` | In-process deterministic simulator | **Built in.** Full contract coverage for tests and CLI demos. |
 | `claude` | `claude-agent-sdk` Python | Planned: stream messages, `can_use_tool` → approvals, `interrupt()`, session resume/fork |
 | `codex` | Codex app-server JSON-RPC or `openai-codex` | Planned: thread/turn notifications, approval server requests, dynamic tools |
@@ -184,21 +184,26 @@ contract assertions currently run against `mock`.
 
 ```text
 OpenJiuwenHarness._open
+  -> validate checkpoint + resolve SQLite checkpoint DB path
   -> lease Runner (start once per event loop)
-  -> build AgentCard + ReActAgent + ReActAgentConfig
+  -> build AgentCard(id=agent_id) + ReActAgent + ReActAgentConfig
   -> register native tools through ability_manager
   -> register tool-observation rail
-  -> native session id = generated session id
+  -> create persistence checkpointer and inject it per agent session
+  -> native session id = resumed provider_session_id or generated id
+  -> mount MCP servers and attach them to the agent
 
 OpenJiuwenHarness._run_turn
-  -> Runner.run_agent_streaming(agent, query, session=session_id)
+  -> create openJiuwen agent session with injected checkpointer
+  -> session.pre_run -> agent.stream -> session.post_run
   -> map llm_output / llm_reasoning / llm_usage / answer / rail frames
   -> race stream task against turn.abort_event
+  -> steering push goes to openJiuwen's native _steering_queue
   -> emit FINAL answer, return TurnResult
 ```
 
-Known gaps for openJiuwen are tracked in the driver document: checkpoints,
-host interactions, MCP config, steering, and model switching.
+Remaining gaps for openJiuwen are tracked in the driver document: host
+interaction/approval wiring and model switching.
 
 ## Planned contract extensions
 

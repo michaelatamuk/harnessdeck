@@ -59,7 +59,15 @@ class _Handler(BaseHTTPRequestHandler):
             )
             return
 
-        if has_tool_result:
+        has_steering = any("STEER-TARGET" in str(message.get("content", "")) for message in messages)
+        wants_mcp = "mcp" in last_user.lower()
+        if has_steering:
+            kind = "steered"
+        elif wants_mcp and has_tool_result:
+            kind = "mcp_result"
+        elif wants_mcp:
+            kind = "mcp_tool"
+        elif has_tool_result:
             kind = "tool_result"
         elif "slow" in last_user.lower():
             kind = "slow"
@@ -68,10 +76,22 @@ class _Handler(BaseHTTPRequestHandler):
         else:
             kind = "text"
 
+        tool_name = self._pick_tool_name(body, default="add")
         if body.get("stream"):
-            self._send_stream(kind)
+            self._send_stream(kind, tool_name=tool_name)
         else:
-            self._send_json(200, self._completion(kind))
+            self._send_json(200, self._completion(kind, tool_name=tool_name))
+
+    @staticmethod
+    def _pick_tool_name(body: dict[str, Any], *, default: str) -> str:
+        for tool in body.get("tools") or []:
+            if not isinstance(tool, dict):
+                continue
+            function = tool.get("function") if isinstance(tool.get("function"), dict) else tool
+            name = str(function.get("name", ""))
+            if "add" in name.lower() and name:
+                return name
+        return default
 
     @staticmethod
     def _last_user_text(messages: list[Any]) -> str:
@@ -108,7 +128,7 @@ class _Handler(BaseHTTPRequestHandler):
             payload["usage"] = usage
         return payload
 
-    def _completion(self, kind: str) -> dict[str, Any]:
+    def _completion(self, kind: str, *, tool_name: str = "add") -> dict[str, Any]:
         if kind == "tool":
             message: dict[str, Any] = {
                 "role": "assistant",
@@ -122,8 +142,27 @@ class _Handler(BaseHTTPRequestHandler):
                 ],
             }
             finish_reason = "tool_calls"
+        elif kind == "mcp_tool":
+            message = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_mcp_1",
+                        "type": "function",
+                        "function": {"name": tool_name, "arguments": '{"a": 10, "b": 20}'},
+                    }
+                ],
+            }
+            finish_reason = "tool_calls"
+        elif kind == "mcp_result":
+            message = {"role": "assistant", "content": "MCP answer is 30."}
+            finish_reason = "stop"
         elif kind == "tool_result":
             message = {"role": "assistant", "content": "The answer is 3."}
+            finish_reason = "stop"
+        elif kind == "steered":
+            message = {"role": "assistant", "content": "Steered answer."}
             finish_reason = "stop"
         else:
             message = {"role": "assistant", "content": "Hello from fake!"}
@@ -142,7 +181,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(f"data: {data}\n\n".encode())
         self.wfile.flush()
 
-    def _send_stream(self, kind: str) -> None:
+    def _send_stream(self, kind: str, *, tool_name: str = "add") -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
@@ -179,8 +218,35 @@ class _Handler(BaseHTTPRequestHandler):
                     )
                 )
                 self._write_sse(self._chunk({}, "tool_calls", self._usage()))
+            elif kind == "mcp_tool":
+                self._write_sse(
+                    self._chunk(
+                        {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_mcp_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": tool_name,
+                                        "arguments": '{"a": 10, "b": 20}',
+                                    },
+                                }
+                            ],
+                        }
+                    )
+                )
+                self._write_sse(self._chunk({}, "tool_calls", self._usage()))
+            elif kind == "mcp_result":
+                self._write_sse(self._chunk({"role": "assistant", "content": "MCP answer is 30."}))
+                self._write_sse(self._chunk({}, "stop", self._usage()))
             elif kind == "tool_result":
                 self._write_sse(self._chunk({"role": "assistant", "content": "The answer is 3."}))
+                self._write_sse(self._chunk({}, "stop", self._usage()))
+            elif kind == "steered":
+                self._write_sse(self._chunk({"role": "assistant", "content": "Steered answer."}))
                 self._write_sse(self._chunk({}, "stop", self._usage()))
             elif kind == "slow":
                 self._write_sse(self._chunk({"role": "assistant", "content": "working "}))
@@ -215,6 +281,7 @@ class FakeOpenAIServer:
 
     def __init__(self) -> None:
         self.state = FakeOpenAIState()
+        self.checkpoint_db = ""
         self._server: _Server | None = None
         self._thread: threading.Thread | None = None
 

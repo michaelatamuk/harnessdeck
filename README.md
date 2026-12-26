@@ -88,7 +88,7 @@ async for envelope in session.turn_events(receipt.turn_id):
 | Driver | Status | Highlights |
 |---|---|---|
 | `mock` | Built in, fully tested | Streaming, steer, abort, tool lifecycle, approvals, checkpoint/resume, model selection |
-| `openjiuwen` | Implemented and integration-tested | Real openJiuwen `ReActAgent` via `Runner.run_agent_streaming`; text/reasoning streaming, usage, tool lifecycle, multi-turn context, graceful abort, structured provider errors |
+| `openjiuwen` | Implemented, integration-tested, live-tested | Real openJiuwen `ReActAgent`; streaming, usage, native + MCP tools, tool lifecycle, steering, graceful abort, durable SQLite checkpoint/resume, structured provider errors |
 | `claude` | Planned | `claude-agent-sdk` |
 | `codex` | Planned | Codex app-server JSON-RPC / `openai-codex` |
 | `deepseek` | Planned | `deepseek-harness-sdk` |
@@ -97,7 +97,13 @@ async for envelope in session.turn_events(receipt.turn_id):
 ### openJiuwen driver
 
 The driver is independent code that uses the public openJiuwen SDK when
-installed. It is tested against both openJiuwen `0.1.19` and `0.1.23.post1`.
+installed. It is tested against both openJiuwen `0.1.19` and `0.1.23.post1`,
+including opt-in live tests against DeepSeek V4 Flash.
+
+Current capabilities: `steer`, `graceful_abort`, `checkpoint` /
+`persistent_session` (durable SQLite store), `host_tools`, and `mcp_tools`
+(portable stdio/Streamable HTTP declarations or native `McpServerConfig`).
+Host approval/interactions and model switching are the remaining gaps.
 
 ```python
 import os
@@ -133,10 +139,26 @@ async def main() -> None:
             "verify_ssl": True,
             "max_iterations": 5,
             "tools": [add],              # native openJiuwen tools
+            "mcp_servers": [             # optional MCP servers
+                {"name": "fixture", "transport": "stdio", "command": ["python", "server.py"]},
+            ],
+            # "checkpoint_db_path": r"C:\data\oj-checkpoints.db",  # optional override
         },
     ) as session:
         result = await session.run("Use the add tool to compute 12 + 30.")
         print(result.final_text)
+```
+
+Checkpoint resume uses the same contract as any driver:
+
+```python
+checkpoint = await session.export_checkpoint()
+async with await runtime.open(
+    "openjiuwen",
+    checkpoint=checkpoint,
+    resume_policy="require",
+) as resumed:
+    ...
 ```
 
 Common config keys can also come from environment variables. See
@@ -207,7 +229,8 @@ docs/
 tests/
   contract/    # executable conformance checks against the mock driver
   unit/        # event codec, registry/runtime, CLI, config validation
-  integration/ # real openjiuwen agent against a local fake OpenAI server
+  integration/ # real openjiuwen agent against fake OpenAI + stdio MCP fixtures
+               # plus opt-in live DeepSeek tests (env-configured)
 examples/
 ```
 
@@ -223,8 +246,8 @@ dependency extra.
 1. Add JSON-RPC/HTTP transport and a multi-session runtime service.
 2. Add the remaining real drivers in this order: `claude`, `codex`, `deepseek`.
 3. Add a generic ACP driver for Gemini CLI, OpenCode, OpenHands, Goose, and peers.
-4. Extend the openJiuwen driver with MCP servers, approval/ask-user
-   interactions, and checkpoint/resume.
+4. Extend the openJiuwen driver with host approval/interaction handling and
+   model switching.
 5. Extend the contract with session `fork`, `list`, `delete`, budgets, and
    durable event replay.
 6. Generalize the conformance suite into a reusable `harnessdeck.testing` kit
