@@ -184,6 +184,9 @@ environment before it is considered supported.
    `harnessdeck.harnesses` entry point (external package).
 7. Add unit tests for config and integration tests for real turn/tool/abort
    behavior.
+8. When an adapter grows past roughly six modules, group related modules into
+   meaningful subpackages (like `mcp/`, `streaming/`, `support/` in
+   openJiuwen) and re-export package-level API from each `__init__.py`.
 
 ## Project conventions
 
@@ -214,7 +217,7 @@ environment before it is considered supported.
   ```
 
 - Core is similarly grouped into `enums/`, `errors/`, `models/`, `events/`,
-  `interactions/`, and `protocols/` packages, each further divided into
-  domain subpackages (`core/events/output/`, `core/models/harness/`, ...) with
-  one class per file. `__init__.py` files re-export the stable package API so
-  callers import from the domain package rather than internal modules.
+  `interactions/`, and `protocols/` packages. The larger domains are further
+  divided into subpackages (`core/events/output/`, `core/models/harness/`, ...)
+  with one class per file. `__init__.py` files re-export the stable package API
+  so callers import from the domain package rather than internal modules.

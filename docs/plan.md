@@ -152,7 +152,7 @@ These are not code tasks, but they affect everything below.
 - [ ] Decide whether to extract `request_approval` and stop logic from `base_harness.py` into helper modules to reduce the file below ~350 lines.
 - [ ] Review comments/docstrings for stale wording after the harness-adapter rename.
 - [ ] Ensure all public exports are documented and covered by import smoke tests.
-- [ ] Add a small test that walks `__all__` of core/runtime and imports each symbol.
+- [x] Add a small test that verifies every `__all__` export of all 30 packages resolves (`tests/unit/test_public_api.py`, 2026-12-26).
 - [ ] Add pre-commit hooks or a `make check`/`scripts/check.ps1` target for lint + type + tests.
 
 ### A7. Error taxonomy, retry, rate-limit, and protocol-version policy (P1)
