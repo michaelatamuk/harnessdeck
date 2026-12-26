@@ -308,7 +308,7 @@ tests/
   integration/
     fixtures/  # fake OpenAI server (HTTP/TLS), stdio/HTTP MCP fixtures, worker scripts
     openjiuwen/ # real openJiuwen integration tests + opt-in live DeepSeek tests
-examples/      # runnable mock/openJiuwen examples; see examples/README.md
+examples/      # general --harness examples + harness-specific examples/openjiuwen/
 ```
 
 ## Independence

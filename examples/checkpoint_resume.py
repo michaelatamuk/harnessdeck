@@ -16,22 +16,23 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from _support import openjiuwen_config, stream_and_print
+from common import add_harness_argument, openjiuwen_config, stream_and_print
 
 from harnessdeck import ResumePolicy, Runtime
 
 
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--harness", choices=("mock", "openjiuwen"), default="mock")
+    add_harness_argument(parser)
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="harnessdeck-example-") as temp_dir:
         config: dict[str, Any] | None = None
-        instructions = "Remember details the user asks you to remember."
+        instructions = ""
         if args.harness == "openjiuwen":
-            db_path = str(Path(temp_dir) / "checkpoints.db")
-            config = openjiuwen_config(checkpoint_db_path=db_path, max_iterations=4)
+            checkpoint_db = str(Path(temp_dir) / "checkpoints.db")
+            config = openjiuwen_config(checkpoint_db_path=checkpoint_db, max_iterations=4)
+            instructions = "Remember details the user asks you to remember."
             first_prompt = "Remember this codeword exactly: COBALT-42. Reply with OK only."
             recall_prompt = "What was the codeword? Reply with the codeword only."
         else:
@@ -42,7 +43,8 @@ async def main() -> None:
         async with await runtime.open(
             args.harness,
             agent_name="checkpoint-demo",
-            instructions=instructions if args.harness == "openjiuwen" else "",
+            workspace=".",
+            instructions=instructions,
             config=config,
         ) as first:
             await stream_and_print(first, first_prompt)
@@ -57,7 +59,8 @@ async def main() -> None:
         async with await runtime.open(
             args.harness,
             agent_name="checkpoint-demo",
-            instructions=instructions if args.harness == "openjiuwen" else "",
+            workspace=".",
+            instructions=instructions,
             config=config,
             checkpoint=checkpoint,
             resume_policy=ResumePolicy.REQUIRE,

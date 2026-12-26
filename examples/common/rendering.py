@@ -1,14 +1,6 @@
-"""Small shared helpers so every HarnessDeck example reads the same way.
-
-These helpers are intentionally thin: examples call the public Runtime API and
-only share output formatting plus the openJiuwen environment check.
-"""
+"""Uniform streaming/output rendering shared by every HarnessDeck example."""
 
 from __future__ import annotations
-
-import os
-import sys
-from typing import Any
 
 from harnessdeck import (
     LifecyclePhase,
@@ -18,34 +10,8 @@ from harnessdeck import (
     RuntimeSession,
     ToolEvent,
     TurnLifecycle,
+    TurnResult,
 )
-
-OPENJIUWEN_ENV = ("OPENJIUWEN_MODEL_NAME", "OPENJIUWEN_API_KEY", "OPENJIUWEN_API_BASE")
-
-
-def openjiuwen_config(**overrides: Any) -> dict[str, Any]:
-    """Build openJiuwen adapter config from OPENJIUWEN_* variables.
-
-    The API key is read only from the environment and never printed.
-    """
-
-    missing = [name for name in OPENJIUWEN_ENV if not os.getenv(name)]
-    if missing:
-        print("Missing openJiuwen environment variables: " + ", ".join(missing), file=sys.stderr)
-        print(
-            "Set OPENJIUWEN_MODEL_NAME, OPENJIUWEN_API_KEY and OPENJIUWEN_API_BASE first.",
-            file=sys.stderr,
-        )
-        raise SystemExit(2)
-    config: dict[str, Any] = {
-        "model_name": os.environ["OPENJIUWEN_MODEL_NAME"],
-        "model_provider": os.getenv("OPENJIUWEN_MODEL_PROVIDER", "OpenAI"),
-        "api_key": os.environ["OPENJIUWEN_API_KEY"],
-        "api_base": os.environ["OPENJIUWEN_API_BASE"],
-        "verify_ssl": True,
-    }
-    config.update(overrides)
-    return config
 
 
 def _print_tool_event(payload: ToolEvent) -> None:
@@ -57,12 +23,13 @@ def _print_tool_event(payload: ToolEvent) -> None:
         print(f"  [tool failed] {payload.name}: {payload.error}")
 
 
-async def stream_and_print(session: RuntimeSession, prompt: str) -> None:
-    """Send one prompt and print a compact, uniform turn transcript."""
+async def stream_and_print(session: RuntimeSession, prompt: str) -> TurnResult | None:
+    """Send one prompt, print a compact turn transcript, and return its result."""
 
     receipt = await session.send(prompt)
     print(f"user> {prompt}")
     answer_started = False
+    result: TurnResult | None = None
     async for envelope in session.turn_events(receipt.turn_id):
         payload = envelope.payload
         if isinstance(payload, OutputEvent):
@@ -85,3 +52,7 @@ async def stream_and_print(session: RuntimeSession, prompt: str) -> None:
             if result.error is not None:
                 print(f"  error: {result.error.code}: {result.error.message}")
     print()
+    return result
+
+
+__all__ = ["stream_and_print"]

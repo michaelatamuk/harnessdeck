@@ -360,7 +360,7 @@ HarnessDeck harness, openJiuwen can emit import-time INFO registration logs to
 stdout and create `./logs` before the adapter takes control. Call
 `OpenJiuwenLogging.apply(console_logs=False)` (exported from
 `harnessdeck.harnesses.openjiuwen`) before importing openJiuwen tool/module code
-when clean stdout matters; `examples/openjiuwen_tool_agent.py` demonstrates this.
+when clean stdout matters; `examples/openjiuwen/native_tools.py` demonstrates this.
 The adapter's own lazy import path applies routing before importing heavy SDK
 modules, so it is clean by default.
 
