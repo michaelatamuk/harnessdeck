@@ -197,6 +197,156 @@ async def test_abort_cancels_pending_command_approval_and_recovers(
         await harness.stop()
 
 
+@pytest.mark.parametrize("approved", [True, False])
+async def test_permissions_approval_routes_to_host(
+    codex_fake_launcher: None,
+    codex_state_file: Path,
+    approved: bool,
+) -> None:
+    handler, seen = _approval_handler(approved)
+    harness = Runtime().registry.create("codex", codex_config(codex_state_file))
+    await harness.start(make_context(approvals=handler))
+    try:
+        receipt = await harness.send(HarnessInput("permissions approval please"))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.final_text == (
+            "Permissions granted." if approved else "Permissions denied."
+        )
+        assert len(seen) == 1
+        assert seen[0].tool_name == "permissions"
+        assert seen[0].arguments["reason"] == "Demo permissions request"
+        assert seen[0].arguments["permissions"]["network"] == {"enabled": True}
+        assert seen[0].arguments["permissions"]["fileSystem"]["read"]
+        state = read_fake_state(codex_state_file)
+        response = response_for(state, "item/permissions/requestApproval")[-1]["result"]
+        assert response["scope"] == "turn"
+        if approved:
+            assert response["permissions"] == seen[0].arguments["permissions"]
+        else:
+            assert response["permissions"] == {}
+    finally:
+        await harness.stop()
+
+
+async def test_permissions_request_without_handler_fails_closed(
+    codex_fake_launcher: None, codex_state_file: Path
+) -> None:
+    harness = Runtime().registry.create("codex", codex_config(codex_state_file))
+    await harness.start(make_context())
+    try:
+        receipt = await harness.send(HarnessInput("permissions approval please"))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.final_text == "Permissions denied."
+        state = read_fake_state(codex_state_file)
+        response = response_for(state, "item/permissions/requestApproval")[-1]["result"]
+        assert response == {"permissions": {}, "scope": "turn"}
+    finally:
+        await harness.stop()
+
+
+async def test_form_elicitation_uses_user_input_and_schema_types(
+    codex_fake_launcher: None, codex_state_file: Path
+) -> None:
+    seen: list[UserInputRequest] = []
+
+    async def handler(request: UserInputRequest) -> UserInputResponse:
+        seen.append(request)
+        return UserInputResponse(
+            request_id=request.request_id,
+            answers={"color": "blue", "Count": "3", "confirm": "yes"},
+        )
+
+    harness = Runtime().registry.create("codex", codex_config(codex_state_file))
+    await harness.start(make_context(user_inputs=handler))
+    try:
+        receipt = await harness.send(HarnessInput("elicitation please"))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.final_text == (
+            "Elicitation accepted: color=blue, count=3, confirm=True."
+        )
+        assert len(seen) == 1
+        request = seen[0]
+        assert request.prompt == "Configure the demo"
+        assert [question["id"] for question in request.questions] == [
+            "color",
+            "count",
+            "confirm",
+        ]
+        assert [option["label"] for option in request.questions[0]["options"]] == [
+            "blue",
+            "red",
+        ]
+        assert request.metadata["server_name"] == "demo-mcp"
+        assert request.metadata["elicitation_mode"] == "form"
+        state = read_fake_state(codex_state_file)
+        assert response_for(state, "mcpServer/elicitation/request")[-1]["result"] == {
+            "action": "accept",
+            "content": {"color": "blue", "count": 3, "confirm": True},
+        }
+    finally:
+        await harness.stop()
+
+
+async def test_form_elicitation_without_handler_declines(
+    codex_fake_launcher: None, codex_state_file: Path
+) -> None:
+    harness = Runtime().registry.create("codex", codex_config(codex_state_file))
+    await harness.start(make_context())
+    try:
+        receipt = await harness.send(HarnessInput("elicitation please"))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.final_text == "Elicitation decline."
+        state = read_fake_state(codex_state_file)
+        assert response_for(state, "mcpServer/elicitation/request")[-1]["result"] == {
+            "action": "decline",
+            "content": None,
+        }
+    finally:
+        await harness.stop()
+
+
+@pytest.mark.parametrize("approved", [True, False])
+async def test_url_elicitation_routes_to_approvals(
+    codex_fake_launcher: None,
+    codex_state_file: Path,
+    approved: bool,
+) -> None:
+    handler, seen = _approval_handler(approved)
+    harness = Runtime().registry.create("codex", codex_config(codex_state_file))
+    await harness.start(make_context(approvals=handler))
+    try:
+        receipt = await harness.send(HarnessInput("url elicitation please"))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.final_text == (
+            "URL elicitation accept." if approved else "URL elicitation decline."
+        )
+        assert seen and seen[0].tool_name == "mcp_elicitation"
+        assert seen[0].arguments["url"] == "https://example.test/consent"
+        assert seen[0].arguments["elicitation_id"] == "el-1"
+        state = read_fake_state(codex_state_file)
+        assert response_for(state, "mcpServer/elicitation/request")[-1]["result"] == {
+            "action": "accept" if approved else "decline",
+            "content": None,
+        }
+    finally:
+        await harness.stop()
+
+
 async def test_user_input_answers_by_question_id_and_metadata(
     codex_fake_launcher: None, codex_state_file: Path
 ) -> None:

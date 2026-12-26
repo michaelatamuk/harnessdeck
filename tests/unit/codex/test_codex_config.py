@@ -46,6 +46,8 @@ def test_codex_config_defaults() -> None:
     assert config.model is None
     assert config.model_provider is None
     assert config.effort is None
+    assert config.thread_name is None
+    assert config.thread_source is None
     assert config.base_instructions is None
     assert config.developer_instructions is None
     assert config.config_overrides is None
@@ -77,6 +79,8 @@ def test_rich_codex_config_is_parsed(tmp_path: Path) -> None:
         "model": "codex-max",
         "model_provider": "openai",
         "effort": "high",
+        "thread_name": "Release planning",
+        "thread_source": "harnessdeck-test",
         "base_instructions": "Base prompt.",
         "developer_instructions": "Developer prompt.",
         "config_overrides": {"model_reasoning_summary": "concise"},
@@ -126,6 +130,8 @@ def test_rich_codex_config_is_parsed(tmp_path: Path) -> None:
     assert config.model == "codex-max"
     assert config.model_provider == "openai"
     assert config.effort == "high"
+    assert config.thread_name == "Release planning"
+    assert config.thread_source == "harnessdeck-test"
     assert config.base_instructions == "Base prompt."
     assert config.developer_instructions == "Developer prompt."
     assert dict(config.config_overrides or {}) == {"model_reasoning_summary": "concise"}

@@ -54,6 +54,8 @@ from harnessdeck.harnesses.codex import CodexConfig
         ({"model": ""}, "model"),
         ({"model_provider": " "}, "model_provider"),
         ({"effort": ""}, "effort"),
+        ({"thread_name": ""}, "thread_name"),
+        ({"thread_source": ""}, "thread_source"),
         ({"config_overrides": []}, "config_overrides"),
         ({"mcp_servers": "bad"}, "mcp_servers"),
         (

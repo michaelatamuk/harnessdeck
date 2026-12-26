@@ -2,7 +2,7 @@
 
 from .checkpoint import Checkpoint
 from .constants import PROTOCOL_VERSION, JsonValue
-from .harness import HarnessContext, HarnessInfo, HarnessInput, new_context
+from .harness import HarnessContext, HarnessInfo, HarnessInput, ThreadMetadata, new_context
 from .mcp import McpServerSpec
 from .model import ModelOption, ModelSelection
 from .tools import HostTool
@@ -20,6 +20,7 @@ __all__ = [
     "ModelOption",
     "ModelSelection",
     "SendReceipt",
+    "ThreadMetadata",
     "TurnError",
     "TurnResult",
     "Usage",

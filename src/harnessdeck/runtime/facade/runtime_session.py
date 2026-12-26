@@ -14,6 +14,7 @@ from ...core.models.checkpoint import Checkpoint
 from ...core.models.harness.harness_context import HarnessContext
 from ...core.models.harness.harness_info import HarnessInfo
 from ...core.models.harness.harness_input import HarnessInput
+from ...core.models.harness.thread_metadata import ThreadMetadata
 from ...core.models.model.model_option import ModelOption
 from ...core.models.model.model_selection import ModelSelection
 from ...core.models.turn.send_receipt import SendReceipt
@@ -87,6 +88,9 @@ class RuntimeSession:
 
     async def export_checkpoint(self) -> Checkpoint | None:
         return await self.harness.export_checkpoint()
+
+    async def thread_metadata(self) -> ThreadMetadata | None:
+        return await self.harness.thread_metadata()
 
     async def list_models(self) -> tuple[ModelOption, ...]:
         return await self.harness.list_models()

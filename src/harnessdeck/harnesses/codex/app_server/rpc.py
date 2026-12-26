@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import signal
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import suppress
 from typing import Any
 
 from ..support.serialization import safe_error_message
+from .process_tree import kill_process_tree
 
 _STDIO_LIMIT = 16 * 1024 * 1024
 
@@ -290,7 +290,7 @@ class CodexRpcProcess:
                 try:
                     await asyncio.wait_for(process.wait(), timeout=self._close_timeout_s)
                 except TimeoutError:
-                    await self._kill_tree(process, force=True)
+                    await kill_process_tree(process, force=True)
         await self._finish_tasks()
         self._fail_pending(CodexRpcError(-32002, "codex app-server closed"))
 
@@ -306,42 +306,9 @@ class CodexRpcProcess:
             if process.stdin is not None:
                 with suppress(Exception):
                     process.stdin.close()
-            await self._kill_tree(process, force=True)
+            await kill_process_tree(process, force=True)
         await self._finish_tasks()
         self._fail_pending(CodexRpcError(-32002, "codex app-server aborted"))
-
-    async def _kill_tree(self, process: asyncio.subprocess.Process, *, force: bool) -> None:
-        pid = process.pid
-        if os.name == "nt":
-            if force and pid is not None:
-                try:
-                    killer = await asyncio.create_subprocess_exec(
-                        "taskkill",
-                        "/F",
-                        "/T",
-                        "/PID",
-                        str(pid),
-                        stdout=asyncio.subprocess.DEVNULL,
-                        stderr=asyncio.subprocess.DEVNULL,
-                    )
-                    await asyncio.wait_for(killer.wait(), timeout=5.0)
-                except Exception:
-                    with suppress(Exception):
-                        process.kill()
-            else:
-                with suppress(Exception):
-                    process.terminate()
-        else:
-            sig = getattr(signal, "SIGKILL", signal.SIGTERM) if force else signal.SIGTERM
-            killpg = getattr(os, "killpg", None)
-            getpgid = getattr(os, "getpgid", None)
-            if pid is not None and callable(killpg) and callable(getpgid):
-                with suppress(Exception):
-                    killpg(getpgid(pid), sig)
-            with suppress(Exception):
-                process.kill() if force else process.terminate()
-        with suppress(Exception):
-            await asyncio.wait_for(process.wait(), timeout=5.0)
 
     async def _finish_tasks(self) -> None:
         tasks = [

@@ -150,6 +150,45 @@ async def test_plain_turn_result_metadata_and_events(
         await harness.stop()
 
 
+async def test_thread_metadata_reads_title_source_and_cwd(
+    codex_fake_launcher: None, codex_state_file: Path
+) -> None:
+    harness = Runtime().registry.create(
+        "codex",
+        codex_config(
+            codex_state_file,
+            thread_name="Release planning",
+            thread_source="harnessdeck-test",
+        ),
+    )
+    assert await harness.thread_metadata() is None
+    await harness.start(make_context())
+    try:
+        metadata = await harness.thread_metadata()
+        assert metadata is not None
+        assert metadata.native_id == harness.native_session_id
+        assert metadata.title == "Release planning"
+        assert metadata.source == "appServer"
+        assert metadata.thread_source == "harnessdeck-test"
+        assert metadata.preview is None
+        assert metadata.cwd == str(Path.cwd().resolve())
+        assert metadata.model == "codex-mini"
+        assert metadata.model_provider == "openai"
+        assert metadata.forked_from is None
+        state = read_fake_state(codex_state_file)
+        assert requests_for(state, "thread/name/set")[-1]["params"] == {
+            "threadId": harness.native_session_id,
+            "name": "Release planning",
+        }
+        assert len(requests_for(state, "thread/read")) == 1
+        assert await harness.thread_metadata() is not None
+        state = read_fake_state(codex_state_file)
+        assert len(requests_for(state, "thread/read")) == 2
+    finally:
+        await harness.stop()
+    assert await harness.thread_metadata() is None
+
+
 async def test_reasoning_deltas_use_reasoning_channel(
     codex_fake_launcher: None, codex_state_file: Path
 ) -> None:

@@ -7,14 +7,13 @@ from typing import TYPE_CHECKING, Any
 
 from ..app_server.rpc import CodexRpcError
 from .approvals import APPROVAL_METHODS, CodexApprovalBridge
+from .elicitation import MCP_ELICITATION, CodexElicitationBridge
+from .permissions import PERMISSIONS_APPROVAL, CodexPermissionsBridge
 from .tool_call import DYNAMIC_TOOL_CALL, CodexDynamicToolBridge
 from .user_input import REQUEST_USER_INPUT, CodexUserInputBridge
 
 if TYPE_CHECKING:
     from ..connection import CodexConnection
-
-PERMISSIONS_APPROVAL = "item/permissions/requestApproval"
-MCP_ELICITATION = "mcpServer/elicitation/request"
 
 
 class CodexRequestRouter:
@@ -22,6 +21,8 @@ class CodexRequestRouter:
 
     def __init__(self, connection: CodexConnection) -> None:
         self._approvals = CodexApprovalBridge(connection)
+        self._permissions = CodexPermissionsBridge(connection)
+        self._elicitation = CodexElicitationBridge(connection)
         self._user_input = CodexUserInputBridge(connection)
         self._dynamic_tools = CodexDynamicToolBridge(connection)
 
@@ -33,9 +34,9 @@ class CodexRequestRouter:
         if method == DYNAMIC_TOOL_CALL:
             return await self._dynamic_tools.handle(params)
         if method == PERMISSIONS_APPROVAL:
-            return {"permissions": {}, "scope": "turn"}
+            return await self._permissions.handle(params)
         if method == MCP_ELICITATION:
-            return {"action": "decline", "content": None}
+            return await self._elicitation.handle(params)
         raise CodexRpcError(-32601, f"unsupported codex server request: {method}")
 
 

@@ -13,6 +13,7 @@ from ..models.checkpoint import Checkpoint
 from ..models.harness.harness_context import HarnessContext
 from ..models.harness.harness_info import HarnessInfo
 from ..models.harness.harness_input import HarnessInput
+from ..models.harness.thread_metadata import ThreadMetadata
 from ..models.model.model_option import ModelOption
 from ..models.model.model_selection import ModelSelection
 from ..models.turn.send_receipt import SendReceipt
@@ -78,6 +79,10 @@ class Harness(Protocol):
 
     async def export_checkpoint(self) -> Checkpoint | None:
         """Return the latest opaque checkpoint, or None when unsupported."""
+        ...
+
+    async def thread_metadata(self) -> ThreadMetadata | None:
+        """Return native thread/session metadata, or None when unavailable."""
         ...
 
     async def list_models(self) -> tuple[ModelOption, ...]:

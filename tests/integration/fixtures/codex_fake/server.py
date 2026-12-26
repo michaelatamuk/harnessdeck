@@ -18,6 +18,7 @@ from .threads import (
     read_thread,
     require_thread,
     resume_thread,
+    set_thread_name,
     start_thread,
     thread_payload,
 )
@@ -124,6 +125,12 @@ class FakeCodexServer:
             return result
         if method == "thread/read":
             return read_thread(self.state, params)
+        if method == "thread/name/set":
+            thread_id, name = set_thread_name(self.state, params)
+            await self.wire.notify(
+                "thread/name/updated", {"threadId": thread_id, "threadName": name}
+            )
+            return {}
         if method == "thread/delete":
             thread_id = delete_thread(self.state, params)
             await self.wire.notify("thread/deleted", {"threadId": thread_id})

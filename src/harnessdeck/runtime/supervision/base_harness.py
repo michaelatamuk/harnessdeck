@@ -41,6 +41,7 @@ from ...core.models.constants import PROTOCOL_VERSION
 from ...core.models.harness.harness_context import HarnessContext
 from ...core.models.harness.harness_info import HarnessInfo
 from ...core.models.harness.harness_input import HarnessInput
+from ...core.models.harness.thread_metadata import ThreadMetadata
 from ...core.models.model.model_option import ModelOption
 from ...core.models.model.model_selection import ModelSelection
 from ...core.models.turn.send_receipt import SendReceipt
@@ -297,6 +298,13 @@ class BaseHarness(ABC):
 
         return self._latest_checkpoint
 
+    async def thread_metadata(self) -> ThreadMetadata | None:
+        """Return native thread metadata when the adapter exposes it."""
+
+        if self._state in {HarnessState.NEW, HarnessState.STOPPED}:
+            return None
+        return await self._thread_metadata()
+
     async def list_models(self) -> tuple[ModelOption, ...]:
         if not self.info.supports(Capability.MODEL_DISCOVERY):
             raise UnsupportedCapabilityError("harness adapter does not support model discovery")
@@ -356,6 +364,11 @@ class BaseHarness(ABC):
         """Adapter-owned extra checkpoint data (must be JSON-safe)."""
 
         return {}
+
+    async def _thread_metadata(self) -> ThreadMetadata | None:
+        """Optional adapter hook for native thread/session metadata."""
+
+        return None
 
     async def _list_models(self) -> tuple[ModelOption, ...]:
         raise UnsupportedCapabilityError("harness adapter does not support model discovery")

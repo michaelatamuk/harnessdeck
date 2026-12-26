@@ -637,8 +637,8 @@ Test layout:
   checkpoint path/store helpers, Runner lease, logging rewrites.
 
 The full offline suite passes on both openJiuwen `0.1.19` and `0.1.23.post1`;
-mock, openJiuwen, and the Claude fake-SDK profile all run the same 28 packaged
-conformance checks.
+mock, openJiuwen, the Claude fake-SDK profile, and the Codex fake app-server
+profile all run the same 28 packaged conformance checks.
 
 ### Live tests (opt-in)
 

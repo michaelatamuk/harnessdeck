@@ -65,6 +65,7 @@ async def test_adapter_and_harness_satisfy_protocols(adapter) -> None:
     assert harness.state is HarnessState.NEW
     assert harness.native_session_id is None
     assert await harness.export_checkpoint() is None
+    assert await harness.thread_metadata() is None
 
 
 async def test_start_stop_is_idempotent_and_ends_the_stream(adapter) -> None:

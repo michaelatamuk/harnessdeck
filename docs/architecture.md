@@ -204,6 +204,8 @@ Harness adapters implement:
 - `_abort(turn, mode)` when abort is declared (default sets the turn abort event)
 - `_checkpoint_data()` when `CHECKPOINT` is declared
 - `_list_models()` / `_apply_model()` when model capabilities are declared
+- `_thread_metadata()` (optional) to expose native `ThreadMetadata` through
+  `Harness.thread_metadata()`; adapters without a native surface return `None`
 
 `BaseHarness` owns lifecycle validation, the single active turn, follow-up
 queueing, event sequencing, terminal normalization, checkpoint metadata, and

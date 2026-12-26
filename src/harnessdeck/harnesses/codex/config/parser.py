@@ -29,6 +29,8 @@ KNOWN_CONFIG_KEYS = frozenset(
         "model",
         "model_provider",
         "effort",
+        "thread_name",
+        "thread_source",
         "base_instructions",
         "developer_instructions",
         "config_overrides",
@@ -65,6 +67,8 @@ class CodexConfigParser:
             "model": optional_text(values.get("model"), "model"),
             "model_provider": optional_text(values.get("model_provider"), "model_provider"),
             "effort": optional_text(values.get("effort"), "effort"),
+            "thread_name": optional_text(values.get("thread_name"), "thread_name"),
+            "thread_source": optional_text(values.get("thread_source"), "thread_source"),
             "base_instructions": optional_text(
                 values.get("base_instructions"), "base_instructions"
             ),

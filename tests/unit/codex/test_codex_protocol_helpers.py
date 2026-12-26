@@ -98,7 +98,9 @@ def test_build_thread_start_params_with_instructions_mcp_and_dynamic_tools() -> 
 
 
 def test_resume_and_fork_params_omit_dynamic_tools() -> None:
-    config = CodexConfig.from_mapping({"ephemeral": True})
+    config = CodexConfig.from_mapping(
+        {"ephemeral": True, "thread_source": "harnessdeck-test"}
+    )
     context = HarnessContext(instructions="")
     start = build_thread_params(
         config,
@@ -125,10 +127,13 @@ def test_resume_and_fork_params_omit_dynamic_tools() -> None:
         tool_specs=[{"type": "function", "name": "add"}],
     )
     assert "dynamicTools" in start
+    assert start["threadSource"] == "harnessdeck-test"
     assert "dynamicTools" not in resume
     assert "ephemeral" not in resume
+    assert "threadSource" not in resume
     assert "dynamicTools" not in fork
     assert fork["ephemeral"] is True
+    assert fork["threadSource"] == "harnessdeck-test"
     with pytest.raises(ConfigurationError, match="unknown codex thread action"):
         build_thread_params(config, context, "/work", action="bogus", model=None)
 

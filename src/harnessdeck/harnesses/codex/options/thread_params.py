@@ -43,11 +43,15 @@ def build_thread_params(
     if action == "start":
         if config.ephemeral:
             params["ephemeral"] = True
+        if config.thread_source:
+            params["threadSource"] = config.thread_source
         if tool_specs:
             params["dynamicTools"] = [dict(spec) for spec in tool_specs]
     elif action == "fork":
         if config.ephemeral:
             params["ephemeral"] = True
+        if config.thread_source:
+            params["threadSource"] = config.thread_source
     elif action != "resume":
         raise ConfigurationError(f"unknown codex thread action: {action!r}")
     return params

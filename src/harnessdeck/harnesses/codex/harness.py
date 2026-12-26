@@ -9,6 +9,7 @@ from ...core.enums.operations.abort_mode import AbortMode
 from ...core.enums.operations.capability import Capability
 from ...core.models.harness.harness_context import HarnessContext
 from ...core.models.harness.harness_input import HarnessInput
+from ...core.models.harness.thread_metadata import ThreadMetadata
 from ...core.models.model.model_option import ModelOption
 from ...core.models.model.model_selection import ModelSelection
 from ...core.models.turn.turn_result import TurnResult
@@ -72,6 +73,9 @@ class CodexHarness(BaseHarness):
 
     async def _steer(self, turn: ActiveTurn, content: HarnessInput) -> None:
         await self._connection.steer(turn, content)
+
+    async def _thread_metadata(self) -> ThreadMetadata | None:
+        return await self._connection.read_thread_metadata()
 
     # ------------------------------------------------------------------
     # Model controls

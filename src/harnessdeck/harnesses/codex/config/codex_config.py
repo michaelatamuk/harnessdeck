@@ -22,6 +22,8 @@ class CodexConfig:
     model: str | None = None
     model_provider: str | None = None
     effort: str | None = None
+    thread_name: str | None = None
+    thread_source: str | None = None
     base_instructions: str | None = None
     developer_instructions: str | None = None
     config_overrides: Mapping[str, Any] | None = None

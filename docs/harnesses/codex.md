@@ -62,13 +62,15 @@ messages.
 | `structured_output` | Yes - `config["output_schema"]` is passed as `turn/start.outputSchema`; a JSON object final answer populates `TurnResult.structured_output` |
 | `budgets` | No - not advertised (no budget fields in app-server protocol) |
 | `hooks` | No adapter hook callbacks - not advertised; Codex `hook/*` notifications, if any, surface as `RawEvent` |
-| Host `tool_approval` (optional) | Yes - `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, legacy `execCommandApproval`/`applyPatchApproval`, and `require_tool_approval` on dynamic `HostTool`s; fails closed without a handler; abort answers `cancel`/`abort` |
-| Host `user_input` (optional) | Yes - `item/tool/requestUserInput` maps to `UserInputRequest`/`UserInputResponse`; answers may be keyed by question id or question text; missing handler fails the turn with `user_input_unavailable`; abort cancels the pending handler |
+| Host `tool_approval` (optional) | Yes - `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, legacy `execCommandApproval`/`applyPatchApproval`, `item/permissions/requestApproval` (grants only the requested permissions when approved), URL-mode MCP elicitation confirmation, and `require_tool_approval` on dynamic `HostTool`s; fails closed without a handler; abort answers `cancel`/`abort` |
+| Host `user_input` (optional) | Yes - `item/tool/requestUserInput` maps to `UserInputRequest`/`UserInputResponse`; answers may be keyed by question id or question text; missing handler fails the turn with `user_input_unavailable`; abort cancels the pending handler. Form-mode `mcpServer/elicitation/request` also maps to user input: schema properties become questions and host answers are coerced back to schema types (`string`, `number`, `integer`, `boolean`, `array`); unsupported modes or missing/invalid answers decline without failing the turn |
 
-Unsupported operations fail loudly through the common contract. Other server
-requests are answered conservatively: `item/permissions/requestApproval` grants
-an empty permission set, `mcpServer/elicitation/request` declines, and unknown
-server requests receive a JSON-RPC `-32601` error.
+Unsupported operations fail loudly through the common contract. MCP
+elicitation in URL mode asks the host `ApprovalHandler`; form modes ask
+`UserInputHandler`; unsupported elicitation modes decline, and unknown server
+requests receive a JSON-RPC `-32601` error. External ChatGPT token refresh
+(`account/chatgptAuthTokens/refresh`) is not supported because the adapter
+implements no login/token flow.
 
 ## Configuration
 
@@ -83,6 +85,8 @@ server requests receive a JSON-RPC `-32601` error.
 | `model` | none | Initial model id; sent on thread start/resume and overridden per turn |
 | `model_provider` | none | Codex model provider id for `thread/*` and `model/list` |
 | `effort` | none | Initial reasoning effort; sent as `turn/start.effort` and validated by `set_model` against advertised efforts |
+| `thread_name` | none | Optional thread title applied with `thread/name/set` after start/resume/fork; visible through `thread_metadata()` |
+| `thread_source` | none | Optional `threadSource` tag sent on `thread/start` and `thread/fork`; readable through `thread_metadata()` |
 | `base_instructions` | none | Replaces Codex base instructions (`thread.baseInstructions`) |
 | `developer_instructions` | none | Combined with `context.instructions` (config first, then host) into `thread.developerInstructions` |
 | `config_overrides` | none | JSON object merged into `thread.config` (Codex config overrides); portable MCP servers are merged into `config.mcp_servers` |
@@ -152,9 +156,15 @@ silently dropped.
 - Delete: `thread/delete` removes the persisted thread; stale checkpoints then
   fail resume validation. A fresh thread is started immediately for the active
   cycle and model/effort reset to config defaults.
-- `thread/read`, thread titles, and thread source metadata are not exposed by
-  the current Harness contract and are not faked; `thread/start`/`resume`/`fork`
-  responses populate checkpoint metadata and turn metadata instead.
+- Thread metadata: the portable `ThreadMetadata` model (`Harness.thread_metadata()`
+  / `RuntimeSession.thread_metadata()`) is populated from `thread/start`,
+  `thread/resume`, `thread/fork`, `thread/name/updated`, and refreshed through
+  `thread/read` (`includeTurns: false`). It exposes native id, title/name,
+  source, `threadSource`, preview, cwd, model, model provider, fork parent, and
+  selected raw fields (`gitInfo`, `environments`, `historyMode`) in `extra`.
+  Config `thread_name` applies a title with `thread/name/set`. Adapters without
+  a native metadata surface return `None`; the model still reflects Codex
+  workspace isolation via `cwd` and checkpoint metadata.
 
 ### Turns and notifications
 
@@ -229,7 +239,6 @@ and accepts `CODEX_MODEL` / `CODEX_BIN`.
 
 - No pause/resume, budgets, or adapter hook callbacks; these operations raise
   `UnsupportedCapabilityError` rather than being approximated.
-- No `thread/read`/title/source metadata surface in the current contract.
 - Ephemeral threads cannot be resumed or deleted (Codex persists nothing);
   `thread/delete` errors surface as `codex_error`, and a `require` resume fails
   with `CheckpointError`.
@@ -256,14 +265,18 @@ and accepts `CODEX_MODEL` / `CODEX_BIN`.
   `initialize`/`initialized`, `thread/start|resume|fork|read|delete`,
   `turn/start|steer|interrupt`, `model/list` pagination and provider errors,
   server requests (`item/tool/call`, `item/tool/requestUserInput`, command/file
-  approvals), scripted turns (text, reasoning, plan items, structured JSON,
-  large unicode lines, failures, slow/steer, crash), and cumulative token usage.
+  approvals, permissions approval, MCP URL/form elicitation), `thread/read` and
+  `thread/name/set`, scripted turns (text, reasoning, plan items, structured
+  JSON, large unicode lines, failures, slow/steer, crash), and cumulative token
+  usage.
 - Conformance: all 28 packaged `ALL_CHECKS` run against
   `tests/integration/codex/conformance_profile.py`.
 - Integration tests: `tests/integration/codex/` cover thread params/env/tools,
-  streaming metadata, failures, pagination/model selection, command/file
-  approvals allow/deny/fail-closed/abort, user input ids/metadata, force abort
-  and crash recovery, checkpoint model/effort restore, dynamic tools across
+  thread metadata and title/source settings, streaming metadata, failures,
+  pagination/model selection, command/file approvals
+  allow/deny/fail-closed/abort, permissions approval, MCP form/URL elicitation,
+  user input ids/metadata, immediate and delayed force abort, crash recovery and
+  thread-loss fallback, checkpoint model/effort restore, dynamic tools across
   resume/fork, provider mismatch, ephemeral delete failure, secret-free
   checkpoints, and version/missing-binary errors.
 - Live tests (opt-in): `test_codex_live.py` (plain turn, checkpoint

@@ -44,6 +44,7 @@ def thread_payload(thread: Mapping[str, Any]) -> dict[str, Any]:
         "ephemeral": bool(thread.get("ephemeral", False)),
         "model": thread.get("model", DEFAULT_MODEL),
         "modelProvider": thread.get("modelProvider", DEFAULT_PROVIDER),
+        "name": thread.get("name"),
         "preview": thread.get("preview", ""),
         "projectId": None,
         "forkedFromId": thread.get("forkedFromId"),
@@ -51,7 +52,9 @@ def thread_payload(thread: Mapping[str, Any]) -> dict[str, Any]:
         "agentNickname": None,
         "agentRole": None,
         "canAcceptDirectInput": True,
-        "source": "appServer",
+        "source": thread.get("source", "appServer"),
+        "threadSource": thread.get("threadSource"),
+        "gitInfo": thread.get("gitInfo"),
         "status": {"type": "idle"},
         "turns": [],
     }
@@ -77,7 +80,12 @@ def start_thread(state: FakeState, params: Mapping[str, Any]) -> tuple[dict[str,
         "model": model or DEFAULT_MODEL,
         "modelProvider": provider or DEFAULT_PROVIDER,
         "forkedFromId": None,
+        "name": None,
         "preview": "",
+        "source": "appServer",
+        "threadSource": params.get("threadSource")
+        if isinstance(params.get("threadSource"), str)
+        else None,
         "turns": [],
         "dynamicTools": _copy_tools(params.get("dynamicTools")),
         "usageTotal": {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0},
@@ -126,7 +134,10 @@ def fork_thread(state: FakeState, params: Mapping[str, Any]) -> tuple[dict[str, 
         "model": str(params.get("model") or source.get("model") or DEFAULT_MODEL),
         "modelProvider": str(source.get("modelProvider") or DEFAULT_PROVIDER),
         "forkedFromId": source["id"],
+        "name": source.get("name"),
         "preview": source.get("preview", ""),
+        "source": source.get("source", "appServer"),
+        "threadSource": source.get("threadSource"),
         "turns": list(source.get("turns") or []),
         "dynamicTools": _copy_tools(source.get("dynamicTools")),
         "usageTotal": {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0},
@@ -139,6 +150,17 @@ def fork_thread(state: FakeState, params: Mapping[str, Any]) -> tuple[dict[str, 
 def read_thread(state: FakeState, params: Mapping[str, Any]) -> dict[str, Any]:
     thread = require_thread(state, params)
     return {"thread": thread_payload(thread)}
+
+
+def set_thread_name(state: FakeState, params: Mapping[str, Any]) -> tuple[str, str]:
+    thread = require_thread(state, params)
+    name = params.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise FakeRpcError(-32602, "name must be a non-empty string")
+    cleaned = name.strip()
+    thread["name"] = cleaned
+    thread["updatedAt"] = now_seconds()
+    return str(thread["id"]), cleaned
 
 
 def delete_thread(state: FakeState, params: Mapping[str, Any]) -> str:
@@ -228,6 +250,7 @@ __all__ = [
     "read_thread",
     "require_thread",
     "resume_thread",
+    "set_thread_name",
     "start_thread",
     "thread_payload",
     "thread_response",

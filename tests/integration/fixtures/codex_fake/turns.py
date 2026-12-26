@@ -89,11 +89,20 @@ class TurnScript:
         if "ask the user" in lower or "user-input" in lower:
             await self._user_input()
             return
+        if "permissions approval" in lower:
+            await self._permissions_approval()
+            return
         if "command approval" in lower:
             await self._command_approval()
             return
         if "file approval" in lower:
             await self._file_approval()
+            return
+        if "url elicitation" in lower:
+            await self._url_elicitation()
+            return
+        if "elicitation" in lower:
+            await self._form_elicitation()
             return
         if "show-plan" in lower:
             await self._plan()
@@ -395,6 +404,96 @@ class TurnScript:
         await self._emit_agent_answer(
             "Edit approved." if accepted else "Edit declined.", item_id="msg_edit"
         )
+        await self.complete_success(usage_units=2)
+
+    async def _permissions_approval(self) -> None:
+        cwd = str(self.thread.get("cwd") or "")
+        permissions = {
+            "fileSystem": {"read": [cwd]},
+            "network": {"enabled": True},
+        }
+        status, value = await self._send_request_or_interrupt(
+            "item/permissions/requestApproval",
+            {
+                "threadId": self.thread_id,
+                "turnId": self.turn_id,
+                "itemId": "perm-1",
+                "startedAtMs": _now_ms(),
+                "cwd": cwd,
+                "reason": "Demo permissions request",
+                "permissions": permissions,
+            },
+        )
+        if status == "interrupted":
+            await self.complete_interrupted()
+            return
+        granted = value.get("permissions") if isinstance(value, Mapping) else None
+        accepted = isinstance(granted, Mapping) and bool(granted)
+        await self._emit_agent_answer(
+            "Permissions granted." if accepted else "Permissions denied.",
+            item_id="msg_permissions",
+        )
+        await self.complete_success(usage_units=2)
+
+    async def _form_elicitation(self) -> None:
+        schema = {
+            "type": "object",
+            "properties": {
+                "color": {
+                    "type": "string",
+                    "title": "Color",
+                    "description": "Which color should I pick?",
+                    "enum": ["blue", "red"],
+                },
+                "count": {"type": "integer", "title": "Count"},
+                "confirm": {"type": "boolean", "title": "Confirm"},
+            },
+            "required": ["color"],
+        }
+        status, value = await self._send_request_or_interrupt(
+            "mcpServer/elicitation/request",
+            {
+                "threadId": self.thread_id,
+                "turnId": self.turn_id,
+                "serverName": "demo-mcp",
+                "mode": "form",
+                "message": "Configure the demo",
+                "requestedSchema": schema,
+            },
+        )
+        if status == "interrupted":
+            await self.complete_interrupted()
+            return
+        action = value.get("action") if isinstance(value, Mapping) else "decline"
+        content = value.get("content") if isinstance(value, Mapping) else None
+        if action == "accept" and isinstance(content, Mapping):
+            final = (
+                f"Elicitation accepted: color={content.get('color')}, "
+                f"count={content.get('count')}, confirm={content.get('confirm')}."
+            )
+        else:
+            final = f"Elicitation {action}."
+        await self._emit_agent_answer(final, item_id="msg_elicitation")
+        await self.complete_success(usage_units=2)
+
+    async def _url_elicitation(self) -> None:
+        status, value = await self._send_request_or_interrupt(
+            "mcpServer/elicitation/request",
+            {
+                "threadId": self.thread_id,
+                "turnId": self.turn_id,
+                "serverName": "demo-mcp",
+                "mode": "url",
+                "message": "Open the consent page",
+                "url": "https://example.test/consent",
+                "elicitationId": "el-1",
+            },
+        )
+        if status == "interrupted":
+            await self.complete_interrupted()
+            return
+        action = value.get("action") if isinstance(value, Mapping) else "decline"
+        await self._emit_agent_answer(f"URL elicitation {action}.", item_id="msg_url")
         await self.complete_success(usage_units=2)
 
     # ------------------------------------------------------------------
