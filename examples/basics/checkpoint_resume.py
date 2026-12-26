@@ -6,7 +6,8 @@ Works with either harness:
     python examples/basics/checkpoint_resume.py --harness openjiuwen
 
 The mock harness keeps sessions in memory; openJiuwen uses a temporary SQLite
-checkpoint store created by its adapter-owned setup profile.
+checkpoint store created by its adapter-owned setup profile. When the harness
+advertises session deletion, the example deletes the saved session at the end.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from _shared import add_harness_argument, load_scenario, stream_and_print
 
-from harnessdeck import ResumePolicy, Runtime
+from harnessdeck import Capability, ResumePolicy, Runtime
 
 
 async def main() -> None:
@@ -59,6 +60,12 @@ async def main() -> None:
         ) as resumed:
             await stream_and_print(resumed, recall_prompt)
             print(f"resumed native_session={resumed.native_session_id}")
+            if resumed.info.supports(Capability.DELETE_SESSION):
+                await resumed.delete_session()
+                print(
+                    "session deleted; checkpoint:",
+                    await resumed.export_checkpoint(),
+                )
 
 
 if __name__ == "__main__":

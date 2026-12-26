@@ -96,7 +96,7 @@ These are not code tasks, but they affect everything below.
 
 - [ ] `runtime/supervision/base_harness.py` is still ~420 lines (one class). Acceptable for a central state machine, but split further if a strict <300-line policy is desired.
 - [ ] `core/events/codec.py` is 225 lines of functions; `cli/main.py` is 176 lines of functions. No multi-class issue, but could be split by command/rendering later.
-- [ ] No fork/list/delete session operations, budgets, structured-output request, or durable event replay.
+- [ ] No fork/list session operations, budgets, structured-output request, or durable event replay. `delete_session` is now a portable `DELETE_SESSION` capability implemented by mock and openjiuwen (2026-12-26).
 - [ ] `CHECKPOINT` semantics do not include adapter-side retention/cleanup; openJiuwen creates a SQLite engine per harness and does not explicitly dispose it.
 - [ ] `checkpoint_db_path` is stored inside checkpoint data; assess privacy/path-leak implications before exposing checkpoints over a network.
 - [ ] openJiuwen adapter still lacks host-interaction/approval wiring, model switching, pause/resume, multimodal input, and structured output/budgets.
@@ -138,7 +138,7 @@ These are not code tasks, but they affect everything below.
 ### A4. Session operations and portability (P1/P2)
 
 - [ ] Add first-class native `fork` only for adapters that support it; no transcript-based fake forks.
-- [ ] Add runtime-level `list_sessions` / `delete_session` backed by a session store, not by scraping adapter internals.
+- [ ] Add runtime-level `list_sessions` backed by a session store, not by scraping adapter internals. (`delete_session` is available on `Harness`/`RuntimeSession` with `DELETE_SESSION`; runtime-level listing remains open.)
 - [ ] Design cross-adapter handoff artifact (`HandoffBundle`: summary, decisions, artifacts, changed files, open tasks) and an explicit switch flow; do not migrate native sessions.
 - [ ] Design a portable `AgentSpec` / compiler for instructions, tools/MCP, skills, model preferences, policy, limits; reject unsupported native fields explicitly.
 - [ ] Decide whether agent teams/subagents are first-class in the contract or remain adapter-native `ItemEvent`s.
@@ -174,7 +174,7 @@ These are not code tasks, but they affect everything below.
 
 ## 3. Workstream B — Plugin SDK, registry, packaging, and release engineering (P0/P1)
 
-- [x] **Reusable conformance kit (P0):** packaged `harnessdeck.testing` with `ConformanceProfile`/`ConformanceScenario` (`plain`, `slow`, `steer`, `failure`, `tool`, `tool_error`, `approval`, `user_input`, `checkpoint_*`, `models`), shared assertions, `ALL_CHECKS`, and `run_conformance`; mock and openJiuwen profiles run the same 27 checks (2026-12-26).
+- [x] **Reusable conformance kit (P0):** packaged `harnessdeck.testing` with `ConformanceProfile`/`ConformanceScenario` (`plain`, `slow`, `steer`, `failure`, `tool`, `tool_error`, `approval`, `user_input`, `checkpoint_*`, `models`), shared assertions, `ALL_CHECKS`, and `run_conformance`; mock and openJiuwen profiles run the same 28 checks (2026-12-26).
 - [ ] Add a **third-party adapter template** (Copier/cookiecutter or a documented minimal package) with `pyproject.toml`, entry point, `adapter.py`, `harness.py`, tests.
 - [ ] Add **real entry-point packaging test:** build a wheel of `harnessdeck` and a tiny third-party adapter wheel, install both in a clean venv, run `hd harnesses` and `Runtime.open`; ensure built-ins win on duplicate names.
 - [ ] Fix/verify entry-point duplicate logic: skip behavior currently checks `entry.name` while registration uses `info.name`; define behavior for mismatch and test.
@@ -213,7 +213,7 @@ These are not code tasks, but they affect everything below.
 
 ### C2. Model and lifecycle controls (P1/P2)
 
-- [x] Implemented model discovery/selection for configured `models` via `Model`/`agent.set_llm`; selected model is checkpointed and restored; reasoning efforts are rejected (2026-12-26).
+- [x] Implemented model discovery/selection for configured `models` via `Model`/`agent.set_llm`; selected model and `reasoning_effort` are checkpointed and restored. Configured per-model `efforts` enable `set_model(effort=...)`; `config["reasoning"]` maps to openJiuwen `ModelRequestConfig.reasoning` (`ReasoningConfig(mode, effort, budget_tokens)`) and is forwarded (verified in fake-server request bodies) (2026-12-26).
 - [x] Single-agent `ReActAgent` turns expose no pause/resume (openJiuwen 0.1.23 has pause only in `TeamRunner`); `pause_resume` remains unsupported and documented (2026-12-26).
 - [x] Structured output and per-turn budgets are outside the current core contract and remain unadvertised; the adapter exposes `max_iterations`/`max_tokens` only (2026-12-26).
 - [x] Added validated `temperature`, `top_p`, `max_tokens`, `custom_headers`, and `ssl_cert` options with forwarding tests (2026-12-26).
@@ -234,7 +234,7 @@ These are not code tasks, but they affect everything below.
 - [x] Added cross-process resume test using worker subprocesses for create and resume (2026-12-26).
 - [x] Tested concurrent harnesses sharing one SQLite store with a pooled checkpointer/engine; different workspaces are not forwarded by the adapter (2026-12-26).
 - [x] Kept default `~/.harnessdeck/openjiuwen/checkpoints.db`; POSIX parent chmod 0700; checkpoints store only a SHA-256 store fingerprint, never absolute paths (2026-12-26).
-- [x] Documented retention: the adapter/core contract exposes no `delete_session` (SDK has `clear_session` and checkpointer/session-controller deletion internals); SQLite store is reclaimed offline (2026-12-26).
+- [x] Added portable `DELETE_SESSION` capability: `Harness.delete_session()` / `RuntimeSession.delete_session()` clears openJiuwen context, removes persisted checkpoint rows, clears the latest checkpoint, and allocates a fresh native session id; mock supports it in-memory; conformance check verifies old checkpoints are stale (2026-12-26).
 - [x] Documented checkpoint schema v1, tolerance for extra data keys, and one-compatible-SDK-minor-per-DB expectation (2026-12-26).
 
 ### C5. Runner and process lifecycle (P1)
@@ -248,10 +248,10 @@ These are not code tasks, but they affect everything below.
 ### C6. Native tools, skills, and performance (P1/P2)
 
 - [x] Tool validation covers `.card`, non-empty name, description type, input_params shape, callable invoke, and duplicate names; async tools tested (2026-12-26).
-- [x] Decided and implemented openJiuwen native extension config (2026-12-26): native rails via `config["rails"]`; local Agent Skills via `config["skills"]` (local `SKILL.md` directories/files registered through a per-harness `SysOperation`, skill prompt injected, `fs.read_file` exposed, system operation removed on close/failure; integration tests for directory/parent/invalid/cleanup); openJiuwen `AgentTemplateSpec` targets `DeepAgent` rather than the adapter's `ReActAgent` and stays documented as not exposed.
+- [x] Decided and implemented openJiuwen native extension config (2026-12-26): native rails via `config["rails"]`; local Agent Skills via `config["skills"]` and GitHub remote skills via `config["remote_skills"]` (registered through a per-harness `SysOperation`, skill prompt injected, `fs.read_file` exposed, system operation removed on close/failure; integration tests for local directory/parent/invalid/cleanup plus remote download/token-redaction/network-failure); openJiuwen `AgentTemplateSpec` targets `DeepAgent` rather than the adapter's `ReActAgent` and stays documented as not exposed.
 - [x] Measured and documented latency/token snapshot: first open ~10 s incl. SDK import, first turn ~380 ms, follow-ups median ~44 ms; usage equals provider tokens (2026-12-26).
 - [x] Added exploding-tool integration test confirming `ToolEvent(FAILED)` without crashing the turn (2026-12-26).
-- [x] openJiuwen executes the packaged `harnessdeck.testing.ALL_CHECKS` conformance suite through `tests/integration/openjiuwen/conformance_profile.py` (2026-12-26); mock executes the same checks through `tests/contract/test_conformance_mock.py`.
+- [x] openJiuwen executes the packaged `harnessdeck.testing.ALL_CHECKS` conformance suite (28 checks) through `tests/integration/openjiuwen/conformance_profile.py` (2026-12-26); mock executes the same checks through `tests/contract/test_conformance_mock.py`.
 - [x] Upper bound pinned `<0.2`; full offline suite passes on `0.1.19` and `0.1.23.post1` (2026-12-26); continue tracking 0.2 when released.
 - [x] Updated README, architecture, harness docs (openjiuwen + mock), examples README, and plan (2026-12-26).
 

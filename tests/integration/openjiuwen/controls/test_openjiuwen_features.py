@@ -13,6 +13,7 @@ from harnessdeck import (
     AbortMode,
     ApprovalRequest,
     ApprovalResponse,
+    CheckpointError,
     ConfigurationError,
     HarnessInput,
     HarnessState,
@@ -94,14 +95,23 @@ async def test_duplicate_portable_and_native_tool_names_are_rejected(
 async def test_model_discovery_and_selection(fake_openai: FakeOpenAIServer) -> None:
     config = config_for(
         fake_openai,
-        models=["fake-model", {"id": "fake-model-2", "display_name": "Fake Two"}],
+        models=[
+            "fake-model",
+            {
+                "id": "fake-model-2",
+                "display_name": "Fake Two",
+                "efforts": ["low", "high"],
+            },
+        ],
     )
     harness = OpenJiuwenAdapter().create(config)
     await harness.start(context_for())
     try:
         options = await harness.list_models()
         assert [option.id for option in options] == ["fake-model", "fake-model-2"]
+        assert options[0].efforts == ()
         assert options[1].display_name == "Fake Two"
+        assert options[1].efforts == ("low", "high")
 
         first = await harness.send(HarnessInput("hello before switch"))
         first_terminal = terminal_of(await collect_turn(harness, first.turn_id, timeout=20))
@@ -120,9 +130,17 @@ async def test_model_discovery_and_selection(fake_openai: FakeOpenAIServer) -> N
 
         with pytest.raises(ConfigurationError, match="unknown openjiuwen model"):
             await harness.set_model(ModelSelection(model="missing"))
-        with pytest.raises(ConfigurationError, match="effort"):
-            await harness.set_model(ModelSelection(effort="high"))
+        with pytest.raises(ConfigurationError, match="unknown effort"):
+            await harness.set_model(ModelSelection(effort="extreme"))
         assert harness.current_model == "fake-model-2"
+
+        await harness.set_model(ModelSelection(effort="high"))
+        effort = await harness.send(HarnessInput("hello high effort"))
+        effort_terminal = terminal_of(await collect_turn(harness, effort.turn_id, timeout=20))
+        assert effort_terminal.phase is TurnPhase.FINISHED
+        assert effort_terminal.result is not None
+        assert effort_terminal.result.metadata["effort"] == "high"
+        assert fake_openai.state.requests[-1]["reasoning_effort"] == "high"
     finally:
         await harness.stop()
 
@@ -192,6 +210,95 @@ async def test_request_options_and_custom_headers_are_forwarded(
         assert "authorization" in headers
     finally:
         await harness.stop()
+
+
+async def test_reasoning_config_is_forwarded_and_restored(
+    fake_openai: FakeOpenAIServer, tmp_path
+) -> None:
+    config = config_for(
+        fake_openai,
+        model_provider="DeepSeek",
+        reasoning={"mode": "enabled", "effort": "high", "budget_tokens": 2048},
+        models=[{"id": "fake-model", "efforts": ["low", "high"]}],
+        checkpoint_db_path=str(tmp_path / "reasoning-checkpoints.db"),
+    )
+    first = OpenJiuwenAdapter().create(config)
+    await first.start(context_for(agent_id="reasoning-agent", host_session_id="reasoning-host"))
+    try:
+        receipt = await first.send(HarnessInput("hello reasoning"))
+        terminal = terminal_of(await collect_turn(first, receipt.turn_id, timeout=20))
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.metadata["effort"] == "high"
+        body = fake_openai.state.requests[-1]
+        assert body.get("reasoning_effort") == "high"
+        checkpoint = await first.export_checkpoint()
+        assert checkpoint is not None
+        assert checkpoint.data["reasoning_effort"] == "high"
+    finally:
+        await first.stop()
+
+    second = OpenJiuwenAdapter().create(config)
+    await second.start(
+        context_for(
+            agent_id="reasoning-agent",
+            host_session_id="reasoning-host",
+            checkpoint=checkpoint,
+            resume_policy=ResumePolicy.REQUIRE,
+        )
+    )
+    try:
+        receipt = await second.send(HarnessInput("resumed reasoning"))
+        terminal = terminal_of(await collect_turn(second, receipt.turn_id, timeout=20))
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.metadata["effort"] == "high"
+        assert fake_openai.state.requests[-1].get("reasoning_effort") == "high"
+    finally:
+        await second.stop()
+
+
+async def test_delete_session_clears_context_and_checkpoint(
+    fake_openai: FakeOpenAIServer, tmp_path
+) -> None:
+    db_path = str(tmp_path / "delete-checkpoints.db")
+    config = config_for(fake_openai, checkpoint_db_path=db_path)
+    harness = OpenJiuwenAdapter().create(config)
+    await harness.start(context_for(agent_id="delete-agent", host_session_id="delete-host"))
+    try:
+        first = await harness.send(HarnessInput("remember delete me"))
+        terminal = terminal_of(await collect_turn(harness, first.turn_id, timeout=20))
+        assert terminal.phase is TurnPhase.FINISHED
+        old_checkpoint = await harness.export_checkpoint()
+        old_session = harness.native_session_id
+        assert old_checkpoint is not None and old_session
+
+        await harness.delete_session()
+        assert await harness.export_checkpoint() is None
+        assert harness.native_session_id and harness.native_session_id != old_session
+
+        follow_up = await harness.send(HarnessInput("hello after delete"))
+        follow_terminal = terminal_of(await collect_turn(harness, follow_up.turn_id, timeout=20))
+        assert follow_terminal.phase is TurnPhase.FINISHED
+        assert follow_terminal.result is not None
+        assert follow_terminal.result.final_text == "Hello from fake!"
+        new_checkpoint = await harness.export_checkpoint()
+        assert new_checkpoint is not None
+        assert new_checkpoint.native_session_id == harness.native_session_id
+    finally:
+        await harness.stop()
+
+    stale = OpenJiuwenAdapter().create(config)
+    with pytest.raises(CheckpointError):
+        await stale.start(
+            context_for(
+                agent_id="delete-agent",
+                host_session_id="delete-host",
+                checkpoint=old_checkpoint,
+                resume_policy=ResumePolicy.REQUIRE,
+            )
+        )
+    await stale.stop()
 
 
 async def test_require_tool_approval_allow_path(fake_openai: FakeOpenAIServer) -> None:

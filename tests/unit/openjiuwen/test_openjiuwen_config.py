@@ -75,6 +75,7 @@ def test_adapter_metadata_works_without_importing_openjiuwen() -> None:
             Capability.GRACEFUL_ABORT,
             Capability.CHECKPOINT,
             Capability.PERSISTENT_SESSION,
+            Capability.DELETE_SESSION,
             Capability.HOST_TOOLS,
             Capability.MCP_TOOLS,
             Capability.MODEL_SELECTION,
@@ -190,7 +191,22 @@ def test_missing_required_values_raise(
         ({"models": []}, "models"),
         ({"models": ["other-model"]}, "include"),
         ({"models": ["fake-model", "fake-model"]}, "duplicate"),
-        ({"models": [{"id": "fake-model", "efforts": ["high"]}]}, "unknown model option"),
+        ({"models": [{"id": "fake-model", "bogus": 1}]}, "unknown model option"),
+        ({"models": [{"id": "fake-model", "efforts": "high"}]}, "efforts"),
+        ({"models": [{"id": "fake-model", "efforts": [""]}]}, "efforts"),
+        ({"reasoning": "high"}, "reasoning"),
+        ({"reasoning": {"mode": "fast"}}, "reasoning.mode"),
+        ({"reasoning": {"effort": ""}}, "reasoning.effort"),
+        ({"reasoning": {"budget_tokens": -1}}, "budget_tokens"),
+        ({"reasoning": {"unknown": 1}}, "unknown reasoning keys"),
+        ({"remote_skills": "owner/repo"}, "remote_skills"),
+        ({"remote_skills": [{"repo_owner": "o"}]}, "repo_name"),
+        ({"remote_skills": [{"repo_owner": "o", "repo_name": "r"}]}, "skills_dir"),
+        (
+            {"remote_skills": [{"repo_owner": "o", "repo_name": "r", "skills_dir": "x", "bogus": 1}]},
+            "unknown remote_skills",
+        ),
+        ({"remote_skills": [{"repo_owner": "o", "repo_name": "r", "skills_dir": "x", "token": 5}]}, "token"),
         ({"models": [{"display_name": "x"}]}, "id must be"),
         ({"models": "fake-model"}, "models"),
         ({"session_id": "  "}, "session_id"),
@@ -247,11 +263,23 @@ def test_request_logging_and_control_options(monkeypatch: pytest.MonkeyPatch, tm
         "temperature": 0.2,
         "top_p": 0.9,
         "max_tokens": 128,
+        "reasoning": {"mode": "enabled", "effort": "high", "budget_tokens": 2048},
         "custom_headers": {"X-Tenant": "alpha"},
         "rails": [rail],
         "allowed_tools": ["lookup", "lookup", "search"],
         "require_tool_approval": True,
-        "models": ["fake-model", {"id": "fake-model-2", "display_name": "Fake Two"}],
+        "models": [
+            "fake-model",
+            {"id": "fake-model-2", "display_name": "Fake Two", "efforts": ["low", "high"]},
+        ],
+        "remote_skills": [
+            {
+                "repo_owner": "acme",
+                "repo_name": "skills",
+                "skills_dir": str(tmp_path / "skills"),
+                "directory": "skills",
+            }
+        ],
         "log_dir": str(tmp_path / "logs"),
         "console_logs": True,
     }
@@ -264,6 +292,11 @@ def test_request_logging_and_control_options(monkeypatch: pytest.MonkeyPatch, tm
     assert config.temperature == 0.2
     assert config.top_p == 0.9
     assert config.max_tokens == 128
+    assert dict(config.reasoning or {}) == {
+        "mode": "enabled",
+        "effort": "high",
+        "budget_tokens": 2048,
+    }
     assert dict(config.custom_headers or {}) == {"X-Tenant": "alpha"}
     if hasattr(os, "O_NOFOLLOW"):
         assert config.ssl_cert == str(tmp_path / "ca.pem")
@@ -274,6 +307,11 @@ def test_request_logging_and_control_options(monkeypatch: pytest.MonkeyPatch, tm
     assert config.require_tool_approval is True
     assert [option.id for option in config.models] == ["fake-model", "fake-model-2"]
     assert config.models[1].display_name == "Fake Two"
+    assert config.models[1].efforts == ("low", "high")
+    assert len(config.remote_skills) == 1
+    assert config.remote_skills[0].repo_owner == "acme"
+    assert config.remote_skills[0].skills_dir == str(tmp_path / "skills")
+    assert config.remote_skills[0].tree_ref == "HEAD"
     assert config.log_dir == str((tmp_path / "logs").resolve())
     assert config.console_logs is True
 
@@ -303,12 +341,21 @@ def test_secrets_are_hidden_from_config_repr(monkeypatch: pytest.MonkeyPatch) ->
                     "headers": {"X-Key": "mcp-secret"},
                 }
             ],
+            "remote_skills": [
+                {
+                    "repo_owner": "acme",
+                    "repo_name": "skills",
+                    "skills_dir": "skills",
+                    "token": "remote-skill-secret-token",
+                }
+            ],
         }
     )
     rendered = f"{config!r} {config!s}"
     assert "super-secret-api-key" not in rendered
     assert "header-secret" not in rendered
     assert "mcp-secret" not in rendered
+    assert "remote-skill-secret-token" not in rendered
 
 
 def test_portable_mcp_servers_are_normalized(monkeypatch: pytest.MonkeyPatch) -> None:

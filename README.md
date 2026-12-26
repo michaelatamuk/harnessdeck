@@ -88,7 +88,7 @@ async for envelope in session.turn_events(receipt.turn_id):
 | Harness | Status | Highlights |
 |---|---|---|
 | `mock` | Built in, fully tested | Streaming, steer, abort, pause/resume, tool lifecycle, approvals, user input, checkpoint/resume, model selection |
-| `openjiuwen` | Implemented, integration-tested, live-tested | Real openJiuwen `ReActAgent`; streaming, usage, native + MCP tools (stdio and Streamable HTTP), tool lifecycle, steering, graceful abort, host approvals and user input, model selection, durable SQLite checkpoint/resume, structured/safe errors |
+| `openjiuwen` | Implemented, integration-tested, live-tested | Real openJiuwen `ReActAgent`; streaming, usage, native + MCP tools (stdio and Streamable HTTP), tool lifecycle, steering, graceful abort, host approvals and user input, model/reasoning selection, local + remote skills, durable SQLite checkpoint/resume/delete, structured/safe errors |
 | `claude` | Planned | Claude Agent SDK adapter |
 | `codex` | Planned | Codex app-server JSON-RPC / `openai-codex` adapter |
 | `deepseek` | Planned | DeepSeek Harness SDK adapter |
@@ -107,9 +107,10 @@ installed. It is tested against both openJiuwen `0.1.19` and `0.1.23.post1`,
 including opt-in live tests against DeepSeek V4 Flash.
 
 Current capabilities: `steer`, `graceful_abort`, `checkpoint` /
-`persistent_session` (durable SQLite store), `host_tools`, `mcp_tools`
-(portable stdio/Streamable HTTP declarations or native `McpServerConfig`),
-`model_discovery` / `model_selection` for configured models, optional host
+`persistent_session` (durable SQLite store), `delete_session`, `host_tools`,
+`mcp_tools` (portable stdio/Streamable HTTP declarations or native
+`McpServerConfig`), `model_discovery` / `model_selection` for configured models
+and reasoning efforts, local and GitHub remote Agent Skills, optional host
 `tool_approval` and `user_input` handlers, safe error classification, and
 log/stdout hygiene.
 

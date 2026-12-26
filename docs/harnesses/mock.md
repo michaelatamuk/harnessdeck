@@ -12,6 +12,7 @@ or optional dependencies and runs entirely in-process.
 | `graceful_abort` / `force_abort` | Yes - active turns stop at the next chunk or wait point; stop uses graceful abort first, then force-cancels |
 | `pause_resume` | Yes - `pause()` suspends the active turn at chunk/sleep boundaries; `resume()` continues it |
 | `checkpoint` / `persistent_session` | Yes - sessions live in the adapter's in-memory store and resume across harness cycles while that adapter instance exists |
+| `delete_session` | Yes - `delete_session()` removes the current in-memory session, resets model/effort, and starts a fresh native session id |
 | `host_tools` | Yes - portable `HostTool`s via `HarnessContext.tools` / `Runtime.open(tools=...)`, plus built-in simulated tool calls with lifecycle events and optional approval |
 | `model_selection` / `model_discovery` | Yes - `mock-fast` and `mock-smart` with efforts |
 | Host `tool_approval` (optional) | Yes - tools tagged with `"approval": true` call the approval handler and fail closed if missing or failing |
@@ -105,6 +106,10 @@ checkpoint data.
 - `ResumePolicy.NEW` ignores the checkpoint.
 - Ownership validation (harness name, `agent_id`, `host_session_id`) is shared
   with every adapter.
+- `delete_session()` requires an `IDLE` started harness; it removes the current
+  session from the adapter store, clears `export_checkpoint()`, resets
+  model/effort selection, and creates a fresh `mock-<hex>` session id so old
+  checkpoints cannot resume it.
 
 ## Testing
 

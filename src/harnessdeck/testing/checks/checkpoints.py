@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ...core import CheckpointError, HarnessInput, ResumePolicy, TurnPhase
+from ...core import Capability, CheckpointError, HarnessInput, ResumePolicy, TurnPhase
 from ..assertions import assert_turn_invariants, collect_turn, terminal_of
 from ..conformance import ConformanceProfile
 
@@ -130,4 +130,58 @@ async def check_checkpoint_resume_and_validation(profile: ConformanceProfile) ->
         await optional.stop()
 
 
-__all__ = ["check_checkpoint_resume_and_validation"]
+async def check_delete_session_removes_saved_state(profile: ConformanceProfile) -> None:
+    """When advertised, delete_session clears saved state and the harness recovers."""
+
+    write = profile.scenario("checkpoint_write", agent_id="delete-agent", host_session_id="delete-host")
+    if not write.adapter.info.supports(Capability.DELETE_SESSION):
+        return
+    harness = write.adapter.create()
+    await harness.start(write.context)
+    try:
+        receipt = await harness.send(HarnessInput(write.prompt))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        assert terminal_of(events).phase is TurnPhase.FINISHED
+        checkpoint = await harness.export_checkpoint()
+        assert checkpoint is not None
+        native_id = harness.native_session_id
+
+        await harness.delete_session()
+        assert await harness.export_checkpoint() is None
+        assert harness.native_session_id and harness.native_session_id != native_id
+        assert checkpoint.native_session_id == native_id
+
+        recovery = profile.scenario("plain")
+        follow_up = await harness.send(HarnessInput(recovery.prompt))
+        follow_events = await collect_turn(harness, follow_up.turn_id, timeout=20)
+        follow_terminal = terminal_of(follow_events)
+        assert follow_terminal.phase is TurnPhase.FINISHED
+        assert follow_terminal.result is not None
+        if recovery.expected_text is not None:
+            assert follow_terminal.result.final_text == recovery.expected_text
+    finally:
+        await harness.stop()
+
+    if write.adapter.info.supports(Capability.CHECKPOINT):
+        stale = profile.scenario(
+            "checkpoint_read",
+            agent_id="delete-agent",
+            host_session_id="delete-host",
+            checkpoint=checkpoint,
+            resume_policy=ResumePolicy.REQUIRE,
+        )
+        stale_harness = stale.adapter.create()
+        try:
+            await stale_harness.start(stale.context)
+        except CheckpointError:
+            pass
+        else:
+            raise AssertionError("deleted checkpoint session should not be resumable")
+        finally:
+            await stale_harness.stop()
+
+
+__all__ = [
+    "check_checkpoint_resume_and_validation",
+    "check_delete_session_removes_saved_state",
+]

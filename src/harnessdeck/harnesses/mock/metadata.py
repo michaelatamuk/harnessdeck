@@ -18,6 +18,7 @@ MOCK_HARNESS_INFO = HarnessInfo(
             Capability.PAUSE_RESUME,
             Capability.CHECKPOINT,
             Capability.PERSISTENT_SESSION,
+            Capability.DELETE_SESSION,
             Capability.HOST_TOOLS,
             Capability.MODEL_SELECTION,
             Capability.MODEL_DISCOVERY,

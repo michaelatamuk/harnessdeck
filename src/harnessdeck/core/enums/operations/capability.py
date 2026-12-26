@@ -17,6 +17,7 @@ class Capability(StrEnum):
     PAUSE_RESUME = "pause_resume"
     CHECKPOINT = "checkpoint"
     PERSISTENT_SESSION = "persistent_session"
+    DELETE_SESSION = "delete_session"
     MCP_TOOLS = "mcp_tools"
     HOST_TOOLS = "host_tools"
     HOOKS = "hooks"

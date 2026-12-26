@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -40,7 +41,8 @@ async def test_skill_directory_is_registered_and_prompted(
     skill_dir = _write_skill(tmp_path)
     harness = OpenJiuwenAdapter().create(config_for(fake_openai, skills=[str(skill_dir)]))
     await harness.start(context_for())
-    op_id = getattr(harness, "_sys_operation_id", None)
+    registrar = getattr(harness, "_skills", None)
+    op_id = registrar.sys_operation_id if registrar is not None else None
     try:
         assert op_id is not None
         receipt = await harness.send(HarnessInput("hello skill"))
@@ -96,6 +98,133 @@ async def test_missing_skill_path_fails_before_start(
     )
     with pytest.raises(ConfigurationError, match="does not exist"):
         await harness.start(context_for())
+    await harness.stop()
+
+
+class _FakeResponse:
+    def __init__(
+        self,
+        *,
+        payload: dict[str, Any] | None = None,
+        content: bytes = b"",
+        status_code: int = 200,
+    ) -> None:
+        self._payload = payload or {}
+        self.content = content
+        self.status_code = status_code
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+    def json(self) -> dict[str, Any]:
+        return self._payload
+
+
+async def test_remote_skill_from_github_downloads_and_registers(
+    fake_openai: FakeOpenAIServer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openjiuwen.core.runner import Runner
+    from openjiuwen.core.single_agent.skills import remote_skill_util
+
+    skill_md = (
+        "---\n"
+        "name: remote-guide\n"
+        "description: Remote release guide from GitHub.\n"
+        "---\n"
+        "\n"
+        "# Remote guide\n"
+    )
+    tree_payload = {
+        "tree": [
+            {"path": "skills/remote-guide/SKILL.md", "type": "blob", "sha": "1"},
+            {"path": "skills/remote-guide/EXTRA.md", "type": "blob", "sha": "2"},
+        ],
+        "truncated": False,
+    }
+    calls: list[dict[str, Any]] = []
+
+    def fake_get(
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        params: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> _FakeResponse:
+        _ = timeout
+        calls.append({"url": url, "headers": dict(headers or {}), "params": dict(params or {})})
+        normalized = url.replace("\\", "/")
+        if "/git/trees/HEAD" in normalized:
+            return _FakeResponse(payload=tree_payload)
+        if "/contents/skills/remote-guide/SKILL.md" in normalized:
+            return _FakeResponse(content=skill_md.encode("utf-8"))
+        if "/contents/skills/remote-guide/EXTRA.md" in normalized:
+            return _FakeResponse(content=b"extra content")
+        return _FakeResponse(status_code=404)
+
+    monkeypatch.setattr(remote_skill_util.requests, "get", fake_get)
+    skills_dir = tmp_path / "remote-skills"
+    config = config_for(
+        fake_openai,
+        remote_skills=[
+            {
+                "repo_owner": "acme",
+                "repo_name": "skill-repo",
+                "skills_dir": str(skills_dir),
+                "token": "ghp_secret_token",
+            }
+        ],
+    )
+    harness = OpenJiuwenAdapter().create(config)
+    await harness.start(context_for())
+    registrar = getattr(harness, "_skills", None)
+    op_id = registrar.sys_operation_id if registrar is not None else None
+    try:
+        assert op_id is not None
+        assert (skills_dir / "remote-guide" / "SKILL.md").read_text(encoding="utf-8") == skill_md
+        assert (skills_dir / "remote-guide" / "EXTRA.md").read_bytes() == b"extra content"
+        assert calls and any(
+            call["headers"].get("Authorization") == "Bearer ghp_secret_token" for call in calls
+        )
+
+        receipt = await harness.send(HarnessInput("hello remote skill"))
+        terminal = terminal_of(await collect_turn(harness, receipt.turn_id, timeout=20))
+        assert terminal.phase is TurnPhase.FINISHED
+        system_text = str(fake_openai.state.requests[-1]["messages"][0].get("content", ""))
+        assert "remote-guide" in system_text
+        assert "Remote release guide from GitHub." in system_text
+    finally:
+        await harness.stop()
+
+    assert op_id is not None
+    assert Runner.resource_mgr.get_sys_operation(op_id) is None
+
+
+async def test_remote_skill_download_failure_is_safe(
+    fake_openai: FakeOpenAIServer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from openjiuwen.core.single_agent.skills import remote_skill_util
+
+    def failing_get(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("github unavailable")
+
+    monkeypatch.setattr(remote_skill_util.requests, "get", failing_get)
+    harness = OpenJiuwenAdapter().create(
+        config_for(
+            fake_openai,
+            remote_skills=[
+                {
+                    "repo_owner": "acme",
+                    "repo_name": "skill-repo",
+                    "skills_dir": str(tmp_path / "failed-skills"),
+                    "token": "ghp_secret_token",
+                }
+            ],
+        )
+    )
+    with pytest.raises(ConfigurationError, match="failed to download openjiuwen remote skill") as caught:
+        await harness.start(context_for())
+    assert "ghp_secret_token" not in str(caught.value)
     await harness.stop()
 
 

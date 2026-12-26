@@ -87,3 +87,7 @@ class Harness(Protocol):
     async def set_model(self, selection: ModelSelection) -> None:
         """Select the model and/or effort used by subsequent turns."""
         ...
+
+    async def delete_session(self) -> None:
+        """Delete the current native session's saved state when supported."""
+        ...

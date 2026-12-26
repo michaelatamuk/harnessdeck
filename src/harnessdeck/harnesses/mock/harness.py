@@ -94,6 +94,16 @@ class MockHarness(BaseHarness):
             "model": self._model,
         }
 
+    async def _delete_session(self) -> None:
+        session = self._require_session()
+        self._adapter._sessions.pop(session.session_id, None)
+        fresh = MockSessionState(session_id=f"mock-{uuid.uuid4().hex[:12]}")
+        self._adapter._sessions[fresh.session_id] = fresh
+        self._use_session(fresh)
+        self._native_session_id = fresh.session_id
+        self._model = "mock-fast"
+        self._effort = None
+
     # ------------------------------------------------------------------
     # Turns
     # ------------------------------------------------------------------

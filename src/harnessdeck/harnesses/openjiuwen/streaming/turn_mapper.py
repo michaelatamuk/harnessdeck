@@ -34,8 +34,9 @@ from .turn_state import OpenJiuwenTurnState
 class OpenJiuwenTurnMapper:
     """Translate openJiuwen stream frames into HarnessDeck events and results."""
 
-    def __init__(self, *, model_name: str) -> None:
+    def __init__(self, *, model_name: str, effort: str | None = None) -> None:
         self._model_name = model_name
+        self._effort = effort
 
     async def handle_chunk(self, chunk: Any, state: OpenJiuwenTurnState, emit: Emit) -> None:
         chunk_type = getattr(chunk, "type", None)
@@ -248,6 +249,8 @@ class OpenJiuwenTurnMapper:
             "model": self._model_name,
             "result_type": result_type,
         }
+        if self._effort is not None:
+            metadata["effort"] = self._effort
         if state.termination_reason:
             metadata["termination_reason"] = state.termination_reason
         return TurnResult(

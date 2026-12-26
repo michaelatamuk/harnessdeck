@@ -46,7 +46,7 @@ _PROMPTS: dict[str, dict[str, Any]] = {
         "model_ids": ("fake-model", "fake-model-2"),
         "default_model": "fake-model",
         "target_model": "fake-model-2",
-        "supports_effort": False,
+        "supports_effort": True,
     },
 }
 
@@ -121,7 +121,10 @@ class OpenJiuwenConformanceProfile(ConformanceProfile):
         elif kind == "user_input":
             config_overrides["rails"] = [_ask_user_rail()]
         elif kind == "models":
-            config_overrides["models"] = ["fake-model", "fake-model-2"]
+            config_overrides["models"] = [
+                {"id": "fake-model", "efforts": ["low", "high"]},
+                {"id": "fake-model-2", "efforts": ["low", "high"]},
+            ]
         adapter = _ConfiguredOpenJiuwenAdapter(
             config_for(self._server, **config_overrides)
         )

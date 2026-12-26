@@ -236,8 +236,9 @@ Or run individual checks from `harnessdeck.testing.checks`, or parameterize a
 pytest test with `ALL_CHECKS`. Checks capability-gate optional areas and cover
 protocol/lifecycle, single-consumer event lease, streaming turns, follow-up
 serialization, steering, abort/stop, structured failures, portable tools,
-approvals, user input, checkpoint ownership/resume, configured models,
-pause/resume when advertised, and unsupported-operation errors. Shared
+approvals, user input, checkpoint ownership/resume, session deletion, configured
+models and efforts, pause/resume when advertised, and unsupported-operation
+errors. Shared
 assertions (`collect_turn`, `terminal_of`, `assert_turn_invariants`, ...) live in
 `harnessdeck.testing` too.
 

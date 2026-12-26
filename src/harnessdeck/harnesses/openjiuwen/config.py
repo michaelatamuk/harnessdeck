@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ...core.models.model.model_option import ModelOption
+from .skills.remote_skill_spec import RemoteSkillSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,11 +25,13 @@ class OpenJiuwenConfig:
     temperature: float | None = None
     top_p: float | None = None
     max_tokens: int | None = None
+    reasoning: Mapping[str, Any] | None = None
     custom_headers: Mapping[str, str] | None = field(default=None, repr=False)
     tools: tuple[Any, ...] = ()
     mcp_servers: tuple[Any, ...] = field(default_factory=tuple, repr=False)
     rails: tuple[Any, ...] = ()
     skills: tuple[str, ...] = ()
+    remote_skills: tuple[RemoteSkillSpec, ...] = field(default_factory=tuple, repr=False)
     allowed_tools: tuple[str, ...] | None = None
     require_tool_approval: bool = False
     models: tuple[ModelOption, ...] = ()

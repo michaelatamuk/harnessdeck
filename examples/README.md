@@ -62,7 +62,7 @@ examples/
     quickstart.py               # first streamed turn
     host_tools.py               # portable HostTool via Runtime.open(tools=...)
     model_control.py            # list_models() and set_model()
-    checkpoint_resume.py        # checkpoint export + resume in a new cycle
+    checkpoint_resume.py        # checkpoint export, resume in a new cycle, delete session
   interactions/                 # host interactions and turn control
     approvals.py                # ApprovalHandler allow / deny
     user_input.py               # UserInputHandler question + answer
@@ -83,7 +83,7 @@ create `Runtime`, load a scenario, call `Runtime.open`, and stream output.
 | Plain streaming turn | `basics/quickstart.py` |
 | Portable host tools (`HOST_TOOLS`) | `basics/host_tools.py` |
 | Model discovery and selection | `basics/model_control.py` |
-| Checkpoint / persistent session | `basics/checkpoint_resume.py` |
+| Checkpoint / persistent session / session deletion | `basics/checkpoint_resume.py` |
 | Host approvals (`TOOL_APPROVAL`) | `interactions/approvals.py` |
 | Host user input (`USER_INPUT`) | `interactions/user_input.py` |
 | `STEER`, `GRACEFUL_ABORT`, `FORCE_ABORT`, `PAUSE_RESUME` | `interactions/turn_control.py` (each section is skipped when the harness does not advertise that capability) |

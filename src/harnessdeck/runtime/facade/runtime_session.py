@@ -94,6 +94,12 @@ class RuntimeSession:
     async def set_model(self, selection: ModelSelection) -> None:
         await self.harness.set_model(selection)
 
+    async def delete_session(self) -> None:
+        """Delete saved native session state for this cycle when supported."""
+
+        self._ensure_open()
+        await self.harness.delete_session()
+
     def events(self) -> AsyncIterator[EventEnvelope]:
         return self.harness.events()
 

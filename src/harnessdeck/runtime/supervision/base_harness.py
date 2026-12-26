@@ -311,6 +311,21 @@ class BaseHarness(ABC):
             raise StateError("harness is stopped")
         await self._apply_model(selection)
 
+    async def delete_session(self) -> None:
+        """Delete saved native session state for this cycle when supported."""
+
+        if not self.info.supports(Capability.DELETE_SESSION):
+            raise UnsupportedCapabilityError("harness adapter does not support session deletion")
+        if self._state is HarnessState.NEW:
+            raise StateError("harness has not been started")
+        if self._state is HarnessState.STOPPED:
+            raise StateError("harness is stopped")
+        if self._state is not HarnessState.IDLE:
+            raise StateError("delete_session requires an idle harness")
+        await self._delete_session()
+        self._latest_checkpoint = None
+        self._checkpoint_sequence = 0
+
     # ------------------------------------------------------------------
     # Adapter hooks
     # ------------------------------------------------------------------
@@ -347,6 +362,9 @@ class BaseHarness(ABC):
 
     async def _apply_model(self, selection: ModelSelection) -> None:
         raise UnsupportedCapabilityError("harness adapter does not support model selection")
+
+    async def _delete_session(self) -> None:
+        raise UnsupportedCapabilityError("harness adapter does not support session deletion")
 
     # ------------------------------------------------------------------
     # Helpers for adapter hooks

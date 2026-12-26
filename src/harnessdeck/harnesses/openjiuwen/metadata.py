@@ -17,6 +17,7 @@ OPENJIUWEN_HARNESS_INFO = HarnessInfo(
             Capability.GRACEFUL_ABORT,
             Capability.CHECKPOINT,
             Capability.PERSISTENT_SESSION,
+            Capability.DELETE_SESSION,
             Capability.HOST_TOOLS,
             Capability.MCP_TOOLS,
             Capability.MODEL_SELECTION,

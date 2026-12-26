@@ -1,6 +1,9 @@
 """Reusable adapter conformance checks grouped by contract area."""
 
-from .checkpoints import check_checkpoint_resume_and_validation
+from .checkpoints import (
+    check_checkpoint_resume_and_validation,
+    check_delete_session_removes_saved_state,
+)
 from .interactions import (
     check_abort_cancels_pending_approval,
     check_abort_cancels_pending_user_input,
@@ -47,6 +50,7 @@ __all__ = [
     "check_approval_handler_exception_fails_closed",
     "check_checkpoint_resume_and_validation",
     "check_concurrent_stop_is_serialized",
+    "check_delete_session_removes_saved_state",
     "check_event_stream_has_single_consumer_lease",
     "check_failed_turn_is_structured_and_recovers",
     "check_follow_up_turns_do_not_interleave",

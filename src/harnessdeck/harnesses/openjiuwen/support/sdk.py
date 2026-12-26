@@ -40,6 +40,7 @@ def load_openjiuwen_sdk() -> dict[str, Any]:
         )
         from openjiuwen.core.single_agent.interrupt.state import INTERRUPTION_KEY
         from openjiuwen.core.single_agent.rail.base import AgentRail, ToolCallInputs
+        from openjiuwen.core.single_agent.skills import GitHubTree
         from openjiuwen.core.sys_operation import (
             LocalWorkConfig,
             OperationMode,
@@ -85,5 +86,6 @@ def load_openjiuwen_sdk() -> dict[str, Any]:
         "SysOperationCard": SysOperationCard,
         "OperationMode": OperationMode,
         "LocalWorkConfig": LocalWorkConfig,
+        "GitHubTree": GitHubTree,
     }
     return _SDK

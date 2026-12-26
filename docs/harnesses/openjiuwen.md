@@ -25,10 +25,11 @@ The optional extra declares `openjiuwen>=0.1.19,<0.2` and `aiosqlite>=0.22`
 | `steer` | Yes - pushes onto openJiuwen's native `_steering_queue`; the agent injects queued text as `[STEERING]` before its next model call |
 | `graceful_abort` | Yes - cancels the active stream/turn; pending host interactions and streams are cancelled |
 | `checkpoint` / `persistent_session` | Yes - durable SQLite store shared by harnesses on the same path, validated on resume |
+| `delete_session` | Yes - clears the current session's openJiuwen context and persisted checkpoint state, then starts a fresh native session id on the next turn |
 | `host_tools` | Yes - portable `HostTool`s via `HarnessContext.tools` / `Runtime.open(tools=...)` are bridged to native openJiuwen tools; native tool objects are also accepted via `config["tools"]` |
 | `mcp_tools` | Yes - portable `McpServerSpec` declarations via `HarnessContext.mcp_servers` / `Runtime.open(mcp_servers=...)`, portable mappings/config in `config["mcp_servers"]`, or native `McpServerConfig` objects |
-| `model_selection` / `model_discovery` | Yes for models listed in `config["models"]` (defaults to the configured `model_name`); `set_model(effort=...)` is rejected by the adapter (SDK `ModelRequestConfig.reasoning` is not mapped yet) |
-| Local Agent Skills | Yes - `config["skills"]` registers local `SKILL.md` directories/files with openJiuwen and exposes the skill prompt plus `read_file` |
+| `model_selection` / `model_discovery` | Yes for models listed in `config["models"]` (defaults to the configured `model_name`), including configured reasoning efforts via `set_model(effort=...)` |
+| Agent Skills | Yes - local `config["skills"]` and GitHub `config["remote_skills"]`; registers skills with openJiuwen and exposes the skill prompt plus `read_file` |
 | `pause_resume` | No - the adapter wraps single-agent `ReActAgent` turns, which have no pause/resume; openJiuwen's team runtime pause is outside this adapter |
 | `structured_output` / `budgets` | No - not part of the current core contract; the adapter exposes `max_iterations`, `max_tokens`, and token usage, not a per-turn budget or output schema |
 | Host `tool_approval` (optional) | Yes - `require_tool_approval` gate plus native openJiuwen permission/confirm interrupts |
@@ -57,12 +58,14 @@ variable, then the default.
 | `temperature` | No | Optional `0.0..2.0` model request setting |
 | `top_p` | No | Optional `(0.0..1.0]` model request setting |
 | `max_tokens` | No | Optional positive per-response token limit |
+| `reasoning` | No | Optional mapping `{"mode": "auto"\|"enabled"\|"disabled", "effort": str, "budget_tokens": int>=0}` forwarded to `ModelRequestConfig.reasoning` (`ReasoningConfig`); provider-specific wire mapping is done by openJiuwen |
 | `custom_headers` | No | Optional string-to-string HTTP headers (redacted from `repr`) |
-| `models` | No | Sequence of model ids or `{"id", "display_name"}` mappings; defaults to `[model_name]` and must include `model_name` |
+| `models` | No | Sequence of model ids or `{"id", "display_name", "efforts"}` mappings; defaults to `[model_name]`, must include `model_name`; `efforts` is an optional sequence of effort names enabled for `set_model(effort=...)` |
 | `tools` | No | Sequence of native openJiuwen tool objects (portable `HostTool`s are passed through `Runtime.open(tools=...)` / `HarnessContext.tools`) |
 | `mcp_servers` | No | Sequence of portable MCP declarations, `McpServerSpec`s, or native `McpServerConfig` objects; duplicate names are rejected. Prefer `Runtime.open(mcp_servers=[...])` for portable common usage |
 | `rails` | No | Sequence of native `AgentRail`-like objects registered before custom tool rails |
 | `skills` | No | Sequence of local skill directories, parent directories containing skill subdirectories, or `SKILL.md` files; paths are resolved at open time and must exist |
+| `remote_skills` | No | Sequence of GitHub skill-tree mappings `{"repo_owner", "repo_name", "skills_dir", "tree_ref"?, "directory"?, "token"?}`; downloaded through openJiuwen's `register_remote_skills` into `skills_dir`, then registered like local skills. `token` is redacted from `repr` |
 | `allowed_tools` | No | Allowlist of tool names for native and MCP tools; unlisted calls fail as `ToolEvent(FAILED)` |
 | `require_tool_approval` | No | `false`; when true every tool call goes through the host `ApprovalHandler` and fails closed if unavailable |
 | `checkpoint_db_path` | No | `OPENJIUWEN_CHECKPOINT_DB`, else `~/.harnessdeck/openjiuwen/checkpoints.db`; `.db` is appended when omitted |
@@ -267,17 +270,38 @@ through as JSON-safe values; tests cover a 20,000-character result.
 
 ## Model controls
 
-`config["models"]` declares the model ids and optional display names the adapter
-may report and switch to. It defaults to the single configured `model_name`.
+`config["models"]` declares the model ids, optional display names, and optional
+reasoning efforts the adapter may report and switch to. It defaults to the single
+configured `model_name` with no efforts.
 
-- `list_models()` returns those `ModelOption`s.
+```python
+config = {
+    # ... model config ...
+    "reasoning": {"mode": "enabled", "effort": "high", "budget_tokens": 2048},
+    "models": [
+        {"id": "deepseek-chat", "efforts": ["low", "high"]},
+        {"id": "deepseek-reasoner", "display_name": "Reasoner", "efforts": ["high"]},
+    ],
+}
+```
+
+- `list_models()` returns those `ModelOption`s, including their `efforts`.
 - `set_model(ModelSelection(model=...))` rebuilds the openJiuwen `Model` from the
   current client configuration and request options, applies it with
   `agent.set_llm(...)`, and uses it for subsequent turns.
-- Unknown models raise `ConfigurationError`; non-empty reasoning efforts are
-  rejected by the adapter even though the SDK supports `ModelRequestConfig.reasoning`.
-- The selected model is recorded in checkpoint data and restored when a new
-  harness cycle resumes from that checkpoint.
+- `set_model(ModelSelection(effort=...))` validates the effort against the target
+  model's configured `efforts`, updates the model's `reasoning` request config
+  (`mode="enabled"`, selected `effort`, preserving other reasoning fields), and
+  rebuilds the model. The generic `reasoning` config sets the initial reasoning
+  request for the first model.
+- `config["reasoning"]` is passed to openJiuwen as `ModelRequestConfig.reasoning`
+  (`ReasoningConfig`); openJiuwen maps `mode`/`effort`/`budget_tokens` to the
+  provider's wire format (for example `reasoning_effort`, `thinking`, or
+  Anthropic thinking budgets).
+- Unknown models or efforts not listed for the model raise `ConfigurationError`
+  and do not mutate the current selection.
+- The selected model and, when set, `reasoning_effort` are recorded in checkpoint
+  data and restored when a new harness cycle resumes from that checkpoint.
 
 The adapter does not query a provider model catalog; discovery is limited to the
 configured list.
@@ -291,13 +315,23 @@ provider does not serve fails on the next model call.
 
 ## Agent Skills
 
-`config["skills"]` registers local openJiuwen Agent Skills on the `ReActAgent`
-for the duration of the harness cycle:
+`config["skills"]` registers local openJiuwen Agent Skills and
+`config["remote_skills"]` downloads GitHub skill trees before registration:
 
 ```python
 config = {
     # ... model config ...
     "skills": [r"C:\agents\skills\release-guide"],
+    "remote_skills": [
+        {
+            "repo_owner": "acme",
+            "repo_name": "agent-skills",
+            "skills_dir": r"C:\agents\skills\downloaded",
+            "directory": "skills",
+            # "tree_ref": "HEAD",
+            # "token": os.environ["GITHUB_TOKEN"],
+        }
+    ],
 }
 async with await runtime.open("openjiuwen", config=config) as session:
     ...
@@ -318,8 +352,15 @@ async with await runtime.open("openjiuwen", config=config) as session:
   even when the host supplies no custom instructions.
 - `allowed_tools`, when set, still applies to `read_file`; include it if the
   model should be able to open skill files.
-- Remote skills are not exposed by this adapter even though the SDK has
-  `register_remote_skills`/`GitHubTree`; only local `config["skills"]` is wired.
+- Remote skill entries use openJiuwen's `GitHubTree` / `register_remote_skills`
+  with the configured `repo_owner`, `repo_name`, `tree_ref` (default `HEAD`),
+  `directory`, and optional GitHub `token`. The adapter creates `skills_dir` if
+  needed, downloads the matching `SKILL.md` bundles into it, then registers
+  that directory like a local skill. Network/HTTP/download failures raise
+  `ConfigurationError` without exposing the token. Remote downloading needs
+  network access to `api.github.com`; on Windows openJiuwen builds content URLs
+  with platform separators, so verify remote downloads against the real GitHub
+  endpoint before relying on them in production.
 - Agent templates are not exposed: openJiuwen's `AgentTemplateSpec` belongs to
   the separate `DeepAgent`/`harness_providers` layer, not the `ReActAgent` used
   by this adapter.
@@ -395,11 +436,16 @@ Coverage includes:
   (workspace is not forwarded, created, or written);
 - engine disposal on stop.
 
-Retention: the adapter does not expose a `delete_session` operation. openJiuwen
-itself provides `ReActAgent.clear_session` (releases/clears the in-memory
-context), checkpointer deletion internals, and `SessionController.remove_session`
-for its file-backed session controller; HarnessDeck's portable contract has no
-delete operation yet, so SQLite checkpoints are reclaimed offline.
+Retention: `DELETE_SESSION` is supported. `await harness.delete_session()` (or
+`await session.delete_session()`) requires an `IDLE` started harness, clears the
+openJiuwen context for the current session id, removes the session's persisted
+checkpoint rows via the checkpointer's `release(session_id)`, clears the latest
+HarnessDeck checkpoint (`export_checkpoint()` returns `None`), and allocates a
+fresh native session id for subsequent turns. Old checkpoints for the deleted
+session remain stale and fail `ResumePolicy.REQUIRE` validation. The harness
+remains open and usable after deletion; `stop()` still releases resources as
+usual. Deleting the whole SQLite file offline remains an option for retention
+outside a live harness.
 
 Schema/versioning: the HarnessDeck checkpoint envelope uses `schema_version`
 `"1"`; the adapter reads only its own data keys and tolerates unknown extra keys
@@ -517,16 +563,15 @@ openJiuwen's own import graph.
 - **Structured output and budgets** are not part of the current core contract
   and are not advertised. The SDK's `ModelRequestConfig` has extra fields and
   LLM-layer response-format translation, and `ReActAgent` has `max_iterations`;
-  the adapter does not expose an output schema, cost/token budget, or
-  reasoning configuration.
-- **Local Agent Skills** are supported via `config["skills"]`; remote skills
-  (`register_remote_skills`/`GitHubTree` exist in the SDK) and openJiuwen
-  `DeepAgent` `AgentTemplateSpec` templates are not exposed (templates target
-  `DeepAgent`, not the adapter's `ReActAgent`).
-- **Reasoning selection** is not mapped even though the SDK exposes
-  `ModelRequestConfig.reasoning` (`ReasoningConfig(mode="auto"|"enabled"|"disabled",
-  effort=..., budget_tokens=...)` in both supported versions); `set_model(effort=...)`
-  is rejected until that adapter mapping is implemented.
+  the adapter does not expose an output schema or a per-turn cost/token budget
+  (it does expose `max_iterations`, `max_tokens`, reasoning, and token usage).
+- **Agent Skills**: local and GitHub-downloaded skills are supported via
+  `config["skills"]` / `config["remote_skills"]`; openJiuwen `DeepAgent`
+  `AgentTemplateSpec` templates remain not exposed because they target
+  `DeepAgent`, not the adapter's `ReActAgent`.
+- **Reasoning selection** is supported via `config["reasoning"]` and configured
+  model `efforts` / `set_model(effort=...)`; the adapter forwards openJiuwen's
+  `ReasoningConfig` and does not reimplement provider-specific wire mapping.
 - **`context.workspace` is not forwarded** to openJiuwen; native tools/rails own
   their working directories. Read-only or missing workspace paths are neither
   created nor written and do not prevent a session from opening.
@@ -538,9 +583,13 @@ openJiuwen's own import graph.
   its `os.O_NOFOLLOW` loader; use `SSL_CERT_FILE`.
 - **MCP servers use the global `Runner.resource_mgr`** with unique ids and tags;
   true per-session MCP isolation is not provided by the SDK.
-- **No portable `delete_session`** is exposed by the adapter/core contract;
-  use the SDK's `clear_session`/checkpointer deletion or reclaim the SQLite
-  store offline.
+- **Remote skill downloads** depend on `api.github.com` and openJiuwen's
+  GitHub helper; on Windows its content URLs use backslash separators, so live
+  remote downloads should be verified against GitHub. Tokens are redacted and
+  never written to errors or config `repr`.
+- **Session deletion** clears the current session's context/checkpoint rows and
+  switches to a fresh native session id; it does not delete other sessions or
+  the SQLite store file.
 - **Normal tools are not approval-gated by default**; set
   `require_tool_approval=True` or add native rails to enforce approvals.
 - **openJiuwen import-time logs** can appear if the application imports the SDK
@@ -562,11 +611,14 @@ Test layout:
 - `tests/integration/openjiuwen/test_openjiuwen_harness.py` - core lifecycle,
   tools, MCP stdio, steering, abort, checkpoint resume, HTTP error mapping;
 - `tests/integration/openjiuwen/controls/test_openjiuwen_features.py` - model
-  switching/restore, request options and headers, approval gate
+  switching/restore, configured efforts/reasoning forwarding and checkpoint
+  restore, session deletion, request options and headers, approval gate
   allow/deny/fail-closed/exception/abort, allowlist, custom rails, async tools,
   tool exceptions, large results;
 - `.../controls/test_openjiuwen_skills.py` - local skill directory/parent/SKILL.md
   registration, prompt injection, `read_file` exposure, cleanup, invalid paths;
+  remote GitHub skill download (mocked GitHub API), token redaction, safe
+  network failure;
 - `.../controls/test_openjiuwen_interactions.py` - native permission allow/deny,
   fail-closed missing handler, ask-user handler/missing/abort, unsupported
   interrupts, follow-up recovery after interaction failure;
@@ -585,8 +637,8 @@ Test layout:
   checkpoint path/store helpers, Runner lease, logging rewrites.
 
 The full offline suite passed on both openJiuwen `0.1.19` and `0.1.23.post1`
-(285 passed, 1 skipped live module) at the time of writing; both adapters run
-the same 27 packaged conformance checks.
+(303 passed, 1 skipped live module) at the time of writing; both adapters run
+the same 28 packaged conformance checks.
 
 ### Live tests (opt-in)
 

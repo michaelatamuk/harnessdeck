@@ -11,6 +11,7 @@ from ...core.errors.system.configuration_error import ConfigurationError
 from ...core.models.model.model_option import ModelOption
 from .checkpoint.paths import normalize_checkpoint_db_path
 from .mcp.mcp_server import parse_mcp_server
+from .skills.remote_skill_spec import RemoteSkillSpec
 
 KNOWN_CONFIG_KEYS = frozenset(
     {
@@ -25,11 +26,13 @@ KNOWN_CONFIG_KEYS = frozenset(
         "temperature",
         "top_p",
         "max_tokens",
+        "reasoning",
         "custom_headers",
         "tools",
         "mcp_servers",
         "rails",
         "skills",
+        "remote_skills",
         "allowed_tools",
         "require_tool_approval",
         "models",
@@ -90,11 +93,13 @@ class OpenJiuwenConfigParser:
             "temperature": cls._float(values.get("temperature"), "temperature", 0.0, 2.0),
             "top_p": cls._float(values.get("top_p"), "top_p", 0.0, 1.0, exclusive_min=True),
             "max_tokens": cls._optional_int(values.get("max_tokens"), "max_tokens", 1, 10_000_000),
+            "reasoning": cls._reasoning(values.get("reasoning")),
             "custom_headers": cls._string_map(values.get("custom_headers"), "custom_headers"),
             "tools": cls._tools(values.get("tools", ())),
             "mcp_servers": cls._mcp_servers(values.get("mcp_servers", ())),
             "rails": cls._rails(values.get("rails", ())),
             "skills": cls._skills(values.get("skills", ())),
+            "remote_skills": cls._remote_skills(values.get("remote_skills", ())),
             "allowed_tools": cls._allowed_tools(values.get("allowed_tools")),
             "require_tool_approval": cls._bool(
                 values.get("require_tool_approval", False), "require_tool_approval"
@@ -165,6 +170,33 @@ class OpenJiuwenConfigParser:
         if not exclusive_min and not (minimum <= numeric <= maximum):
             raise ConfigurationError(f"{name} must be between {minimum} and {maximum}")
         return numeric
+
+    @staticmethod
+    def _reasoning(value: Any) -> Mapping[str, Any] | None:
+        if value is None:
+            return None
+        if not isinstance(value, Mapping):
+            raise ConfigurationError("reasoning must be a mapping with mode/effort/budget_tokens")
+        unknown = sorted(set(value) - {"mode", "effort", "budget_tokens"})
+        if unknown:
+            raise ConfigurationError(f"unknown reasoning keys: {', '.join(str(key) for key in unknown)}")
+        result: dict[str, Any] = {}
+        mode = value.get("mode")
+        if mode is not None:
+            if mode not in {"auto", "enabled", "disabled"}:
+                raise ConfigurationError("reasoning.mode must be auto, enabled, or disabled")
+            result["mode"] = mode
+        effort = value.get("effort")
+        if effort is not None:
+            if not isinstance(effort, str) or not effort.strip():
+                raise ConfigurationError("reasoning.effort must be a non-empty string when provided")
+            result["effort"] = effort.strip()
+        budget_tokens = value.get("budget_tokens")
+        if budget_tokens is not None:
+            result["budget_tokens"] = OpenJiuwenConfigParser._int(
+                budget_tokens, "reasoning.budget_tokens", 0, 10_000_000
+            )
+        return MappingProxyType(result)
 
     @staticmethod
     def _string_map(value: Any, name: str) -> Mapping[str, str] | None:
@@ -251,6 +283,55 @@ class OpenJiuwenConfigParser:
         return tuple(paths)
 
     @staticmethod
+    def _remote_skills(value: Any) -> tuple[RemoteSkillSpec, ...]:
+        if isinstance(value, (str, bytes, Mapping)) or not isinstance(value, Sequence):
+            raise ConfigurationError("remote_skills must be a sequence of remote skill mappings")
+        specs: list[RemoteSkillSpec] = []
+        for entry in value:
+            if not isinstance(entry, Mapping):
+                raise ConfigurationError("each remote_skills entry must be a mapping")
+            unknown = sorted(
+                set(entry)
+                - {"repo_owner", "repo_name", "tree_ref", "directory", "skills_dir", "token"}
+            )
+            if unknown:
+                raise ConfigurationError(
+                    f"unknown remote_skills keys: {', '.join(str(key) for key in unknown)}"
+                )
+
+            token = entry.get("token")
+            if token is not None and (not isinstance(token, str) or not token):
+                raise ConfigurationError("remote_skills.token must be a non-empty string")
+            specs.append(
+                RemoteSkillSpec(
+                    repo_owner=OpenJiuwenConfigParser._remote_required(entry, "repo_owner"),
+                    repo_name=OpenJiuwenConfigParser._remote_required(entry, "repo_name"),
+                    skills_dir=OpenJiuwenConfigParser._remote_required(entry, "skills_dir"),
+                    tree_ref=OpenJiuwenConfigParser._remote_optional(entry, "tree_ref", "HEAD")
+                    or "HEAD",
+                    directory=OpenJiuwenConfigParser._remote_optional(entry, "directory"),
+                    token=token,
+                )
+            )
+        return tuple(specs)
+
+    @staticmethod
+    def _remote_required(entry: Mapping[str, Any], name: str) -> str:
+        raw = entry.get(name)
+        if not isinstance(raw, str) or not raw.strip():
+            raise ConfigurationError(f"remote_skills.{name} must be a non-empty string")
+        return raw.strip()
+
+    @staticmethod
+    def _remote_optional(entry: Mapping[str, Any], name: str, default: str = "") -> str:
+        raw = entry.get(name)
+        if raw is None:
+            return default
+        if not isinstance(raw, str):
+            raise ConfigurationError(f"remote_skills.{name} must be a string")
+        return raw.strip()
+
+    @staticmethod
     def _allowed_tools(value: Any) -> tuple[str, ...] | None:
         if value is None:
             return None
@@ -278,7 +359,7 @@ class OpenJiuwenConfigParser:
                 model_id = entry.strip()
                 display_name = model_id
             elif isinstance(entry, Mapping):
-                unknown = sorted(set(entry) - {"id", "display_name"})
+                unknown = sorted(set(entry) - {"id", "display_name", "efforts"})
                 if unknown:
                     raise ConfigurationError(
                         f"unknown model option keys: {', '.join(str(key) for key in unknown)}"
@@ -295,17 +376,35 @@ class OpenJiuwenConfigParser:
                     if isinstance(raw_display, str) and raw_display.strip()
                     else model_id
                 )
+                efforts = OpenJiuwenConfigParser._model_efforts(entry.get("efforts"))
             else:
                 raise ConfigurationError(
-                    "each model option must be a model id or mapping with id/display_name"
+                    "each model option must be a model id or mapping with id/display_name/efforts"
                 )
+            if isinstance(entry, str):
+                efforts = ()
             if model_id in seen:
                 raise ConfigurationError(f"duplicate model option: {model_id!r}")
             seen.add(model_id)
-            options.append(ModelOption(id=model_id, display_name=display_name))
+            options.append(ModelOption(id=model_id, display_name=display_name, efforts=efforts))
         if current_model not in seen:
             raise ConfigurationError(f"models must include the configured model_name {current_model!r}")
         return tuple(options)
+
+    @staticmethod
+    def _model_efforts(value: Any) -> tuple[str, ...]:
+        if value is None:
+            return ()
+        if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+            raise ConfigurationError("model efforts must be a sequence of effort names")
+        efforts: list[str] = []
+        for item in value:
+            if not isinstance(item, str) or not item.strip():
+                raise ConfigurationError("model efforts entries must be non-empty strings")
+            effort = item.strip()
+            if effort not in efforts:
+                efforts.append(effort)
+        return tuple(efforts)
 
     @staticmethod
     def _ssl_cert(value: Any) -> str | None:

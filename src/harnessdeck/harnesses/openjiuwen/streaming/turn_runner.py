@@ -37,6 +37,7 @@ class OpenJiuwenTurnRunner:
         steering_queue: asyncio.Queue[str],
         checkpointer: Any,
         model_name: str,
+        effort: str | None = None,
         approve: ApproveCallback,
         ask_user: UserInputCallback,
     ) -> None:
@@ -46,6 +47,7 @@ class OpenJiuwenTurnRunner:
         self._steering_queue = steering_queue
         self._checkpointer = checkpointer
         self._model_name = model_name
+        self._effort = effort
         self._approve = approve
         self._ask_user = ask_user
 
@@ -53,7 +55,7 @@ class OpenJiuwenTurnRunner:
         """Run the first stream round and resume until a terminal answer is reached."""
 
         state = OpenJiuwenTurnState()
-        mapper = OpenJiuwenTurnMapper(model_name=self._model_name)
+        mapper = OpenJiuwenTurnMapper(model_name=self._model_name, effort=self._effort)
         inputs = self._inputs(turn.content.text())
         for round_index in range(MAX_INTERACTION_ROUNDS):
             await self._run_stream_round(inputs, turn, mapper, state, emit)

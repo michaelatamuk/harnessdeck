@@ -51,9 +51,13 @@ async def check_model_discovery_and_selection(profile: ConformanceProfile) -> No
         assert second_terminal.result.metadata["model"] == scenario.target_model
 
         if scenario.supports_effort:
-            await harness.set_model(
-                ModelSelection(model=scenario.target_model, effort="high")
+            await harness.set_model(ModelSelection(model=scenario.target_model, effort="high"))
+            effort_receipt = await harness.send(HarnessInput("effort selected"))
+            effort_terminal = terminal_of(
+                await collect_turn(harness, effort_receipt.turn_id, timeout=20)
             )
+            assert effort_terminal.result is not None
+            assert effort_terminal.result.metadata.get("effort") == "high"
         else:
             await _expect_configuration_error(
                 harness.set_model(ModelSelection(model=scenario.target_model, effort="high"))
