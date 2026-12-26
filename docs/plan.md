@@ -19,7 +19,7 @@ its unchecked boxes as the current backlog.
 | openJiuwen structured output | **Done.** `config["output_schema"]` mounts the reserved `structured_output` tool + finish rail; validated and captured as `TurnResult.structured_output`; tested on openJiuwen `0.1.19` and `0.1.23.post1`. |
 | End-to-end host demo | **Done.** `examples/host/demo_host.py`: host-owned deploy approval, checkpoint file, and resume in a new cycle. Covered by a mock integration test and a live openJiuwen/DeepSeek run. |
 | Packaging | **Done:** MIT `LICENSE`, PEP 621 metadata, project URLs, sdist/wheel build and `twine check`. **Not on PyPI by decision.** |
-| CI | **Green** on GitHub Actions run `51980833671` for commit `175e2e2`: lint, 6-cell test matrix (Ubuntu/Windows × Python 3.11–3.13), and openJiuwen job (Ubuntu/Windows, Python 3.13). Local full offline suite: **822 passed, 7 skipped** on both openJiuwen `0.1.23.post1` and `0.1.19` (2026-12-26). |
+| CI | **Green** on GitHub Actions run `51982597966` for commit `8878a96`: lint, 6-cell test matrix (Ubuntu/Windows × Python 3.11–3.13), and openJiuwen job (Ubuntu/Windows, Python 3.13). Local full offline suite: **822 passed, 7 skipped** on both openJiuwen `0.1.23.post1` and `0.1.19` (2026-12-26). |
 | Public README | **Done.** Compact hero, three single-idea Why visuals (realistic second-harness scenario, three-part architecture, four principles), capability matrix, quick start, examples, and honest status. |
 
 ## v0.1 exit criteria
@@ -32,12 +32,12 @@ its unchecked boxes as the current backlog.
 - [x] A second ACP v1 agent live-validated beyond OpenCode: Goose ACP `1.64.0` (plain turn + checkpoint resume).
 - [ ] **Claude live turn + checkpoint/resume** pass with valid native credentials.
 - [ ] **Codex live turn + checkpoint/resume** pass with valid native credentials.
-- [x] **CI green** on run `51980833671` (commit `175e2e2`; docs-only commits after that do not change code).
+- [x] **CI green** on run `51982597966` (commit `8878a96`; docs-only commits after that do not change code).
 - [ ] Version tag `v0.1.0` and GitHub release notes (after Claude and Codex live validation).
 
 ## Pre-alpha blockers (must finish before announcing v0.1)
 
-CI stabilization is complete (run `51980833671`). The remaining blockers are the
+CI stabilization is complete (run `51982597966`). The remaining blockers are the
 two native-auth live validations and the release cut.
 
 1. **Claude live validation.** Authenticate Claude Code (native login or `ANTHROPIC_API_KEY`) and run the opt-in live suite: plain streamed turn, checkpoint/resume, and at least one host-tool or approval path. Fix anything the real SDK exposes; keep failures classified safely.
