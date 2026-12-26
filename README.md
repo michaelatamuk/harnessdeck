@@ -7,11 +7,12 @@ harnesses behind one contract. A caller works with the same session, turn,
 event, approval, and checkpoint concepts regardless of which harness adapter
 executes the work.
 
-> **Status: v0.1.x with four real harness adapters.** The core contract, shared
-> supervisor, deterministic `mock` adapter, **openJiuwen ReActAgent adapter**,
-> **Claude Agent SDK adapter**, **Codex app-server adapter**, **DeepSeek Harness
-> adapter** (developer preview), packaged conformance suite, and `hd` CLI are
-> implemented. The generic ACP adapter is next.
+> **Status: v0.1.x with four native harness adapters plus a generic ACP
+> adapter.** The core contract, shared supervisor, deterministic `mock` adapter,
+> **openJiuwen ReActAgent adapter**, **Claude Agent SDK adapter**, **Codex
+> app-server adapter**, **DeepSeek Harness adapter** (developer preview), the
+> **generic ACP adapter** (live-validated with OpenCode), packaged conformance
+> suite, and `hd` CLI are implemented.
 
 ```
 C:\workspace\openjiuwen-trc\harnessdeck
@@ -66,6 +67,11 @@ The adapter pins `deepseek-harness-sdk==0.3.0rc2`, never uses `~/.dsh`
 implicitly, and advertises only the features the SDK exposes. See
 [docs/harnesses/deepseek.md](docs/harnesses/deepseek.md).
 
+The generic ACP adapter needs no Python extra: it speaks ACP v1 JSON-RPC over
+stdio directly. Configure an ACP agent command (`config["acp_command"]`, or
+`acp_bin` + `acp_args`), e.g. `opencode acp`. See
+[docs/harnesses/acp.md](docs/harnesses/acp.md).
+
 ## Python API
 
 ```python
@@ -75,7 +81,7 @@ from harnessdeck import Runtime
 
 
 async def main() -> None:
-    runtime = Runtime()  # built-in harnesses: mock, openjiuwen, claude, codex, deepseek
+    runtime = Runtime()  # built-in harnesses: mock, openjiuwen, claude, codex, deepseek, acp
 
     async with await runtime.open(
         "mock",
@@ -116,7 +122,7 @@ async for envelope in session.turn_events(receipt.turn_id):
 | `claude` | Implemented, fake-SDK conformance-tested, live opt-in | Claude Agent SDK (`ClaudeSDKClient`); streamed text/reasoning, HostTool in-process MCP, portable MCP, approvals via `can_use_tool`, hooks, agents/skills/sandbox config, structured output/budgets config, session resume/fork/delete, session_store, model + effort selection, graceful + force abort; steering/pause/user input not advertised |
 | `codex` | Implemented, fake app-server conformance-tested, live opt-in | Direct `codex app-server --listen stdio://` JSON-RPC (CLI 0.180.0 protocol); thread start/resume/fork/delete, streaming text/reasoning, portable MCP, HostTool dynamic tools, command/file/dynamic approvals, user input, model discovery + per-turn model/effort, structured output, steer, graceful + force abort, cumulative usage; pause/budgets/hooks not advertised |
 | `deepseek` | Implemented (preview), fake DSH JSON-RPC runtime conformance-tested, live opt-in | Official `deepseek-harness-sdk==0.3.0rc2` launching the bundled DSH runtime; streamed text/reasoning, tool lifecycle, subagent/raw events, usage, checkpoint/resume with explicit `dsh_home` + profile identity, portable MCP via per-cycle temporary `mcp-manager` patch, host approvals via `approval/request`, native user questions via `on_user_question`, safe error classification; steer/abort/pause/delete/HostTools/model selection/structured output/budgets/hooks not advertised |
-| `acp` | Planned | Generic Agent Client Protocol adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers |
+| `acp` | Implemented, fake ACP v1 agent conformance-tested, live-validated with OpenCode | Generic Agent Client Protocol v1 over stdio JSON-RPC for OpenCode, Gemini CLI, OpenHands, Goose, and peers; streamed text/thought, tool calls/updates, plan/raw updates, usage/context metadata, checkpoints via `session/resume` or `session/load`, `session/delete`, portable MCP (stdio + capability-gated HTTP), graceful abort via `session/cancel`, host approvals via `session/request_permission`, user input via form `elicitation/create`, fs read/write callbacks confined to session roots, agent auth methods; no steer/force abort/pause/HostTools/model selection/structured output/budgets/hooks, no ACP v2 preview |
 
 Each adapter lives under `src/harnessdeck/harnesses/<name>/` and is imported
 lazily. See [docs/architecture.md](docs/architecture.md) for the contract and
@@ -269,11 +275,60 @@ the Messages API base (`https://api.deepseek.com/anthropic`) when overriding
 it. Details, protocol mapping, error table, MCP patch format, and limitations
 are in [`docs/harnesses/deepseek.md`](docs/harnesses/deepseek.md).
 
+### Generic ACP adapter
+
+The `acp` adapter is a pure-Python (standard library only) ACP v1 client over
+stdio. It launches one configured ACP agent subprocess per harness cycle and
+speaks newline-delimited JSON-RPC 2.0 directly, so any ACP-compatible coding
+agent can be used without a dedicated adapter. It negotiates agent capabilities
+from `initialize` and fails loudly for unsupported versions or unadvertised
+features.
+
+Current capabilities: `graceful_abort` (`session/cancel`), `checkpoint` /
+`persistent_session` (`session/resume` preferred, else `session/load`),
+`delete_session` (`session/delete`, when advertised), `mcp_tools` (portable
+stdio/Streamable HTTP declarations mapped to ACP `mcpServers`), optional host
+`tool_approval` (`session/request_permission`) and `user_input` (form
+`elicitation/create`), plus client `fs/read_text_file` and `fs/write_text_file`
+callbacks confined to the session workspace roots. Prompt turns stream answer
+and thought chunks, tool lifecycle, plan/raw updates, and context/cost usage.
+Steering, forced abort, pause/resume, portable HostTools, runtime model
+selection/discovery, structured output, budgets, hook callbacks, terminal
+callbacks/auth, URL elicitation, and ACP v2 preview are not exposed by this
+adapter; unsupported contract operations raise `UnsupportedCapabilityError`.
+
+```python
+import asyncio
+
+from harnessdeck import Runtime
+
+
+async def main() -> None:
+    async with await Runtime().open(
+        "acp",
+        agent_name="acp-demo",
+        workspace=".",
+        config={"acp_command": ("opencode", "acp")},  # or acp_bin + acp_args
+    ) as session:
+        result = await session.run("Reply with exactly: acp ok")
+        print(result.final_text)
+
+
+asyncio.run(main())
+```
+
+Agents keep their own native auth/environment; on Windows a `PATH`-resolved
+`.cmd` shim or absolute executable path works.
+
+Details, negotiated capabilities, protocol mapping, error table, live
+validation with OpenCode `2.1.4`, and limitations are in
+[`docs/harnesses/acp.md`](docs/harnesses/acp.md).
+
 ## Examples
 
 `examples/` contains harness-neutral, feature-grouped examples that accept
 `--harness mock` (default) or any registered harness (`openjiuwen`, `claude`,
-`codex`, `deepseek`); see
+`codex`, `deepseek`, `acp`); see
 [`examples/README.md`](examples/README.md). Mock needs no credentials.
 openJiuwen examples require `python -m pip install -e ".[openjiuwen]"` and read
 `OPENJIUWEN_MODEL_NAME`, `OPENJIUWEN_API_KEY`, and `OPENJIUWEN_API_BASE` from the
@@ -381,6 +436,15 @@ src/harnessdeck/
                              # checkpoint policy, turn results
     registry.py              # HarnessRegistry, entry-point discovery
   harnesses/                 # one package per harness
+    acp/
+      adapter.py, harness.py, connection.py, metadata.py, example_profile.py
+      config/                # AcpConfig + scalar/collection/MCP field parsers
+      interactions/          # request_permission, elicitation form, fs callbacks
+      options/               # initialize/session params, MCP mapping, prompt blocks
+      session/               # session planner (new/resume/load), checkpoint identity
+      streaming/             # update mapper, tool mapping, result builder, turn runner, errors
+      transport/             # ACP stdio JSON-RPC process, launcher, process-tree kill
+      support/               # constants, serialization/redaction
     claude/
       adapter.py, harness.py, connection.py, model_controls.py, metadata.py, example_profile.py
       config/                # ClaudeConfig + field parsers (config/fields/)
@@ -427,15 +491,17 @@ docs/
   harnesses/claude.md
   harnesses/codex.md
   harnesses/deepseek.md
+  harnesses/acp.md
 tests/
   contract/    # packaged conformance suite against mock + mock-specific behavior tests
   unit/        # event codec, registry/runtime, CLI, config, checkpoint, lease, logging
   integration/
-    fixtures/  # fake OpenAI server (HTTP/TLS), stdio/HTTP MCP fixtures, fake Claude SDK, fake Codex app-server, fake DSH runtime
+    fixtures/  # fake OpenAI server (HTTP/TLS), stdio/HTTP MCP fixtures, fake Claude SDK, fake Codex app-server, fake DSH runtime, fake ACP agent
     openjiuwen/ # real openJiuwen integration tests + opt-in live DeepSeek tests
     claude/     # fake-SDK integration/conformance tests + opt-in live Claude tests
     codex/      # fake app-server integration/conformance tests + opt-in live Codex tests
     deepseek/   # fake DSH JSON-RPC runtime integration/conformance tests + opt-in live DSH tests
+    acp/        # fake ACP agent integration/conformance tests + opt-in live ACP agent tests
 examples/      # feature-grouped generic --harness examples; adapter-owned example_profile.py modules
 ```
 
@@ -452,10 +518,10 @@ The detailed, checkbox-driven backlog with acceptance criteria and a self-critiq
 lives in [`docs/plan.md`](docs/plan.md). Summary:
 
 1. Add JSON-RPC/HTTP transport and a multi-session runtime service.
-2. Add the generic ACP adapter for Gemini CLI, OpenCode, OpenHands, Goose, and
-   peers.
-3. Extend the contract with session `fork`, `list`, `delete`, budgets, and
-   durable event replay.
+2. Extend the contract with session `fork`, `list`, `delete`, budgets, and
+   durable event replay; evaluate framework-style adapters (Workstream G2).
+3. Expand real-agent live validation beyond OpenCode (Gemini CLI, OpenHands,
+   Goose, etc.) and add CI/release packaging.
 
 ## License
 

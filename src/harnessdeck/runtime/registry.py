@@ -108,6 +108,7 @@ class HarnessRegistry:
 def default_registry(*, load_entry_points: bool = True) -> HarnessRegistry:
     """Return a registry with HarnessDeck's built-in harness adapters."""
 
+    from ..harnesses.acp import AcpAdapter
     from ..harnesses.claude import ClaudeAdapter
     from ..harnesses.codex import CodexAdapter
     from ..harnesses.deepseek import DeepSeekAdapter
@@ -120,6 +121,7 @@ def default_registry(*, load_entry_points: bool = True) -> HarnessRegistry:
     registry.register(ClaudeAdapter())
     registry.register(CodexAdapter())
     registry.register(DeepSeekAdapter())
+    registry.register(AcpAdapter())
     if load_entry_points:
         registry.load_entry_points()
     return registry

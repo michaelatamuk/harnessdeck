@@ -220,12 +220,13 @@ cleanup. Adapter hooks must not emit events after `_run_turn` returns.
 | `claude` | Claude Agent SDK (Python) | **Implemented.** Streamed text/reasoning, HostTool in-process MCP, portable MCP, `can_use_tool` → approvals, hooks, structured output/budgets config, `interrupt()`, session resume/fork/delete, model selection. Details: [harnesses/claude.md](harnesses/claude.md). |
 | `codex` | Direct `codex app-server --listen stdio://` JSON-RPC over stdio | **Implemented.** Thread start/resume/fork/delete, streaming text/reasoning, tool items, HostTool dynamic tools, portable MCP, command/file/dynamic approvals, user input, model discovery + per-turn model/effort, structured output, steer, graceful + force abort, cumulative usage; pause/budgets/hooks not advertised. Details: [harnesses/codex.md](harnesses/codex.md). |
 | `deepseek` | `deepseek-harness-sdk` (Python, pinned `0.3.0rc2`) launching the bundled DSH runtime over JSON-RPC | **Implemented (preview).** Streamed text/reasoning, tool lifecycle, subagent/raw events, usage, checkpoint/resume with `dsh_home` + profile identity, portable MCP via per-cycle `mcp-manager` patch, host approvals via `approval/request`, native user questions via `on_user_question`, safe error classification; steer/abort/pause/delete/HostTools/model selection/structured output/budgets/hooks are not exposed by the SDK and are not advertised. Details: [harnesses/deepseek.md](harnesses/deepseek.md). |
-| `acp` | Agent Client Protocol over stdio | Planned: one adapter for Gemini CLI, OpenCode, OpenHands, Goose, and other ACP agents |
+| `acp` | Direct Agent Client Protocol v1 JSON-RPC 2.0 over stdio | **Implemented.** Generic client for OpenCode, Gemini CLI, OpenHands, Goose, and other ACP agents; `initialize`/`authenticate`/`session/new|load|resume|prompt|cancel|delete`, streamed text/thought chunks, tool calls/updates, plan/raw updates, usage/context metadata, checkpoints with agent capability negotiation, portable MCP (stdio + capability-gated HTTP), host approvals via `session/request_permission`, form elicitation via `elicitation/create`, workspace-confined `fs/read_text_file` + `fs/write_text_file`; steer/force abort/pause/HostTools/model selection/structured output/budgets/hooks/terminal callbacks/ACP v2 preview not advertised. Live-validated with OpenCode `2.1.4`. Details: [harnesses/acp.md](harnesses/acp.md). |
 
 Every real harness adapter must have an integration profile that exercises the
 same contract assertions run against `mock`, `openjiuwen`, the Claude adapter's
-fake-SDK profile, the Codex adapter's fake app-server profile, and the DeepSeek
-adapter's fake DSH JSON-RPC runtime profile.
+fake-SDK profile, the Codex adapter's fake app-server profile, the DeepSeek
+adapter's fake DSH JSON-RPC runtime profile, and the ACP adapter's fake ACP
+agent profile.
 
 ### openJiuwen adapter control flow
 

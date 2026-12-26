@@ -1,0 +1,25 @@
+"""Shared constants for the generic Agent Client Protocol (ACP) adapter."""
+
+from __future__ import annotations
+
+ADAPTER_VERSION = "0.1.0"
+PROTOCOL_VERSION = 1
+SUPPORTED_PROTOCOL_VERSIONS = frozenset({PROTOCOL_VERSION})
+CLIENT_NAME = "harnessdeck"
+CLIENT_TITLE = "HarnessDeck"
+DEFAULT_REQUEST_TIMEOUT_S = 30.0
+DEFAULT_CANCEL_GRACE_S = 10.0
+DEFAULT_CLOSE_TIMEOUT_S = 5.0
+STDIO_LIMIT = 16 * 1024 * 1024
+
+__all__ = [
+    "ADAPTER_VERSION",
+    "CLIENT_NAME",
+    "CLIENT_TITLE",
+    "DEFAULT_CANCEL_GRACE_S",
+    "DEFAULT_CLOSE_TIMEOUT_S",
+    "DEFAULT_REQUEST_TIMEOUT_S",
+    "PROTOCOL_VERSION",
+    "STDIO_LIMIT",
+    "SUPPORTED_PROTOCOL_VERSIONS",
+]

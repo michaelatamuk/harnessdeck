@@ -2,14 +2,15 @@
 
 Every example is **harness-neutral** and grouped by capability. Each accepts
 `--harness mock` (default) or any registered real adapter (`openjiuwen`,
-`claude`, `codex`, `deepseek`); available harness names come from the runtime
-registry. Set `HARNESSDECK_EXAMPLE_HARNESS` to change the default. Mock needs no
-credentials; openJiuwen needs the optional extra and `OPENJIUWEN_*`
+`claude`, `codex`, `deepseek`, `acp`); available harness names come from the
+runtime registry. Set `HARNESSDECK_EXAMPLE_HARNESS` to change the default. Mock
+needs no credentials; openJiuwen needs the optional extra and `OPENJIUWEN_*`
 credentials; Claude needs the optional extra and Claude Code auth or
 `ANTHROPIC_API_KEY`; Codex needs an external authenticated Codex CLI; DeepSeek
 Harness needs the optional extra, an explicit `DSH_HOME`, and DeepSeek
-credentials. Some examples skip automatically when the selected harness does
-not advertise a capability or supports the workflow.
+credentials; ACP needs an external ACP agent command and that agent's own auth.
+Some examples skip automatically when the selected harness does not advertise a
+capability or supports the workflow.
 
 Run them from the repository root with the project virtual environment active.
 
@@ -138,6 +139,30 @@ not wired for the generic profile: DSH approvals and user questions are raised
 by native DSH tools configured in the profile, not by the generic portable
 `deploy`/`record_color` tools.
 
+### ACP prerequisites
+
+1. No HarnessDeck Python extra is required; the generic ACP adapter uses only
+   the standard library. Install/configure any ACP-compatible agent separately
+   (for example OpenCode: `opencode acp`).
+2. Point the example profile at the agent command with either:
+   - `ACP_COMMAND` as a JSON argv array, for example
+     `["C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@opencode\\cli\\bin\\opencode.exe","acp"]`, or
+   - `ACP_BIN` (executable name/path) plus optional `ACP_ARGS` as a JSON string
+     array, for example `ACP_BIN=opencode` and `ACP_ARGS='["acp"]'`.
+3. Keep the agent's own native authentication/environment. The adapter passes
+   the merged environment through and never asks HarnessDeck for keys.
+
+`quickstart.py`, `checkpoint_resume.py` (when the agent advertises
+`sessionCapabilities.resume` or `loadSession`), `turn_control.py` (graceful
+abort via `session/cancel` only; steer/pause/force skipped), and
+`mcp/mcp_tools.py` work with `--harness acp`. `host_tools.py`,
+`model_control.py`, `approvals.py`, and `user_input.py` are not wired for the
+generic ACP profile: ACP agents execute their own tools and choose their own
+model; permissions and form elicitation are agent-driven and are covered by the
+fake-agent integration tests. The agent keeps its own default model; for
+OpenCode a temporary `OPENCODE_CONFIG` setting `{"model": "deepseek/deepseek-flash"}`
+was used during live validation.
+
 ## Layout
 
 ```text
@@ -160,7 +185,15 @@ examples/
   mcp/                          # Model Context Protocol
     mcp_tools.py                # portable McpServerSpec via Runtime.open(mcp_servers=...)
     mcp_add_server.py           # generic stdio MCP demo server used by mcp_tools.py
+  acp/                          # ACP agent template (not a --harness example script)
+    minimal_agent.py            # runnable minimal ACP v1 agent for the acp adapter
+    README.md                   # how to run/extend the template
 ```
+
+`examples/acp/minimal_agent.py` is an agent-side template (configured through
+`ACP_BIN`/`ACP_COMMAND`), analogous to `examples/mcp/mcp_add_server.py` on the
+MCP side; `examples/acp/README.md` explains how to run it with
+`--harness acp` and how to extend it into a real agent.
 
 Every folder has at least two files; shared helpers live in `_shared/` and
 contain no harness names. Each example script only does the common workflow:
@@ -175,7 +208,7 @@ create `Runtime`, load a scenario, call `Runtime.open`, and stream output.
 | Model discovery and selection | `basics/model_control.py` |
 | Checkpoint / persistent session / session deletion | `basics/checkpoint_resume.py` |
 | Host approvals (`TOOL_APPROVAL`) | `interactions/approvals.py` |
-| Host user input (`USER_INPUT`) | `interactions/user_input.py` (mock + openJiuwen; Claude does not advertise it and the generic example is not wired for Codex's model-driven `request_user_input` tool or DeepSeek's native DSH question tools) |
+| Host user input (`USER_INPUT`) | `interactions/user_input.py` (mock + openJiuwen; Claude does not advertise it and the generic example is not wired for Codex's model-driven `request_user_input` tool, DeepSeek's native DSH question tools, or ACP form elicitation) |
 | `STEER`, `GRACEFUL_ABORT`, `FORCE_ABORT`, `PAUSE_RESUME` | `interactions/turn_control.py` (each section is skipped when the harness does not advertise that capability) |
 | MCP tools (`MCP_TOOLS`) | `mcp/mcp_tools.py` (only harnesses advertising the capability are offered) |
 | Agent Skills | Adapter extension: openJiuwen `config["skills"]` / `config["remote_skills"]`, Claude `config["skills"]`; documented in the harness docs. No portable core skill contract yet, so no generic example |
@@ -192,6 +225,7 @@ src/harnessdeck/harnesses/openjiuwen/example_profile.py
 src/harnessdeck/harnesses/claude/example_profile.py
 src/harnessdeck/harnesses/codex/example_profile.py
 src/harnessdeck/harnesses/deepseek/example_profile.py
+src/harnessdeck/harnesses/acp/example_profile.py
 ```
 
 `_shared.cli.load_scenario(runtime, harness, name, **options)` loads that module
@@ -265,6 +299,15 @@ $env:DEEPSEEK_MODEL = "deepseek-v4-flash"       # optional model override
 python examples/basics/checkpoint_resume.py --harness deepseek  # uses a temporary DSH home
 python examples/interactions/turn_control.py --harness deepseek # steer/abort/pause skipped
 python examples/mcp/mcp_tools.py --harness deepseek
+
+# Real ACP agent (PowerShell; no extra; configure any installed ACP agent command)
+$env:ACP_BIN = "opencode"
+$env:ACP_ARGS = '["acp"]'
+# or: $env:ACP_COMMAND = '["C:\\path\\to\\agent.exe","acp"]'
+python examples/basics/quickstart.py --harness acp
+python examples/basics/checkpoint_resume.py --harness acp
+python examples/interactions/turn_control.py --harness acp      # graceful abort only
+python examples/mcp/mcp_tools.py --harness acp
 ```
 
 The examples read openJiuwen credentials only from the environment and never
@@ -291,6 +334,8 @@ print or persist API keys.
   startup route configuration (`DEEPSEEK_PROVIDER`, `DEEPSEEK_MODEL`,
   `DEEPSEEK_REASONING_EFFORT`) and the SDK exposes no runtime discovery or
   selection API.
+- ACP profile: not wired for `model_control.py`; the agent chooses and
+  configures its own model (for OpenCode, via its native config/environment).
 
 Switching reuses the configured provider, base URL, and API key and only changes
 the model name. For configured allowlists (openJiuwen/Claude), the alternate id
@@ -299,6 +344,6 @@ serve it, the next model call fails. Codex validates the model/effort against
 the catalog returned by `model/list`.
 
 See `docs/harnesses/openjiuwen.md`, `docs/harnesses/claude.md`,
-`docs/harnesses/codex.md`, `docs/harnesses/deepseek.md`, and
-`docs/harnesses/mock.md` for the full capability, configuration, approval,
-checkpoint, and MCP reference.
+`docs/harnesses/codex.md`, `docs/harnesses/deepseek.md`,
+`docs/harnesses/acp.md`, and `docs/harnesses/mock.md` for the full capability,
+configuration, approval, checkpoint, and MCP reference.

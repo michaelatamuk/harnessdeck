@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -64,8 +65,18 @@ class FakeDeepSeekState:
             "launches": self.launches[-_MAX_LOG:],
         }
         temp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
-        temp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(temp, self.path)
+        text = json.dumps(payload, ensure_ascii=False, indent=1)
+        for attempt in range(50):
+            try:
+                temp.write_text(text, encoding="utf-8")
+                os.replace(temp, self.path)
+                return
+            except OSError:
+                if attempt == 49:
+                    # Never let a transient Windows sharing violation in the
+                    # diagnostic state file drop a JSON-RPC response.
+                    return
+                time.sleep(0.01)
 
     def log_request(self, method: str, params: Any) -> None:
         self.requests.append({"method": method, "params": params})
