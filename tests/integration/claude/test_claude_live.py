@@ -150,7 +150,7 @@ async def test_claude_live_resume(tmp_path: Path) -> None:
     await forked.start(
         _context(
             agent_id="claude-live-agent",
-            host_session_id="claude-live-fork",
+            host_session_id="claude-live-host",
             checkpoint=checkpoint,
             resume_policy=ResumePolicy.REQUIRE,
         )
