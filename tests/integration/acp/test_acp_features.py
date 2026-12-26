@@ -272,7 +272,7 @@ async def test_mcp_servers_are_mapped_with_secret_safety(
         params = requests_for(state, "session/new")[-1]["params"]
         servers = {item["name"]: item for item in params["mcpServers"]}
         assert set(servers) == {"local", "remote", "ctx"}
-        assert Path(servers["local"]["command"]) == Path(sys.executable).resolve()
+        assert Path(servers["local"]["command"]).resolve() == Path(sys.executable).resolve()
         assert servers["local"]["args"] == ["server.py"]
         assert servers["local"]["env"] == [{"name": "K", "value": "V"}]
         assert servers["remote"] == {
