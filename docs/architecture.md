@@ -216,13 +216,13 @@ cleanup. Adapter hooks must not emit events after `_run_turn` returns.
 | `openjiuwen` | `openjiuwen` Python SDK (`ReActAgent`, agent session + `agent.stream`, injected persistence checkpointer) | **Implemented.** Streaming, native + MCP tools (stdio and Streamable HTTP), tool lifecycle + approval rails, host approvals and user input, steering, graceful abort, model selection, durable SQLite checkpoint/resume, safe error classification, log routing. Details: [harnesses/openjiuwen.md](harnesses/openjiuwen.md). |
 | `mock` | In-process deterministic simulator | **Built in.** Full contract coverage for tests and CLI demos, including pause/resume and host approvals/user input. Details: [harnesses/mock.md](harnesses/mock.md). |
 | `claude` | Claude Agent SDK (Python) | **Implemented.** Streamed text/reasoning, HostTool in-process MCP, portable MCP, `can_use_tool` → approvals, hooks, structured output/budgets config, `interrupt()`, session resume/fork/delete, model selection. Details: [harnesses/claude.md](harnesses/claude.md). |
-| `codex` | Codex app-server JSON-RPC or `openai-codex` | Planned: thread/turn notifications, approval server requests, dynamic tools |
+| `codex` | Direct `codex app-server --listen stdio://` JSON-RPC over stdio | **Implemented.** Thread start/resume/fork/delete, streaming text/reasoning, tool items, HostTool dynamic tools, portable MCP, command/file/dynamic approvals, user input, model discovery + per-turn model/effort, structured output, steer, graceful + force abort, cumulative usage; pause/budgets/hooks not advertised. Details: [harnesses/codex.md](harnesses/codex.md). |
 | `deepseek` | `deepseek-harness-sdk` (Python) | Planned: start with MCP tools + streaming + resume; add control features only as the SDK exposes them |
 | `acp` | Agent Client Protocol over stdio | Planned: one adapter for Gemini CLI, OpenCode, OpenHands, Goose, and other ACP agents |
 
 Every real harness adapter must have an integration profile that exercises the
-same contract assertions run against `mock`, `openjiuwen`, and the Claude
-adapter's fake-SDK profile.
+same contract assertions run against `mock`, `openjiuwen`, the Claude adapter's
+fake-SDK profile, and the Codex adapter's fake app-server profile.
 
 ### openJiuwen adapter control flow
 

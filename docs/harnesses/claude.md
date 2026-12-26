@@ -196,7 +196,8 @@ because Claude's adapter does not advertise `USER_INPUT`.
   resume/fork/delete, graceful/force abort, approval allow/deny).
 
 Full offline suite passes on openJiuwen `0.1.19` and `0.1.23.post1` plus the
-Claude fake-SDK suite: **392 passed, 3 skipped** (opt-in live modules).
+Claude fake-SDK and Codex fake app-server suites: **493 passed, 5 skipped**
+(opt-in live modules).
 
 ## Known limitations
 

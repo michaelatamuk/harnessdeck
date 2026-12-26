@@ -2,12 +2,12 @@
 
 Every example is **harness-neutral** and grouped by capability. Each accepts
 `--harness mock` (default) or any registered real adapter (`openjiuwen`,
-`claude`); available harness names come from the runtime registry. Set
+`claude`, `codex`); available harness names come from the runtime registry. Set
 `HARNESSDECK_EXAMPLE_HARNESS` to change the default. Mock needs no credentials;
 openJiuwen needs the optional extra and `OPENJIUWEN_*` credentials; Claude needs
-the optional extra and Claude Code auth or `ANTHROPIC_API_KEY`. Some examples
-skip automatically when the selected harness does not advertise a capability
-or supports the workflow.
+the optional extra and Claude Code auth or `ANTHROPIC_API_KEY`; Codex needs an
+external authenticated Codex CLI. Some examples skip automatically when the
+selected harness does not advertise a capability or supports the workflow.
 
 Run them from the repository root with the project virtual environment active.
 
@@ -73,6 +73,24 @@ The `user_input` example is not supported on Claude because the adapter does not
 advertise `USER_INPUT`; `turn_control.py` runs graceful + force abort on Claude
 (steer and pause/resume are skipped).
 
+### Codex prerequisites
+
+1. Install the Codex CLI separately so `codex` is on `PATH` (or set
+   `CODEX_BIN` to an explicit path). No HarnessDeck extra is required; the
+   adapter speaks `codex app-server` JSON-RPC directly.
+2. Authenticate Codex natively (existing ChatGPT login or API key in
+   `CODEX_HOME`). No API key is stored by the examples.
+3. Optional variables:
+   - `CODEX_MODEL` — model id; overrides Codex's default model
+   - `CODEX_BIN` — Codex executable path
+   - `CODEX_HOME` — isolated Codex config/session home (inherited by the CLI)
+
+`turn_control.py` runs steer, graceful abort, and force abort on Codex; pause/resume
+is skipped. `model_control.py` discovers Codex models from the live `model/list`
+catalog. The `user_input` example is not wired for the generic Codex profile:
+Codex host user input comes from Codex's own `request_user_input` tool calls
+(typically plan mode), not the generic `record_color` tool.
+
 ## Layout
 
 ```text
@@ -110,11 +128,11 @@ create `Runtime`, load a scenario, call `Runtime.open`, and stream output.
 | Model discovery and selection | `basics/model_control.py` |
 | Checkpoint / persistent session / session deletion | `basics/checkpoint_resume.py` |
 | Host approvals (`TOOL_APPROVAL`) | `interactions/approvals.py` |
-| Host user input (`USER_INPUT`) | `interactions/user_input.py` |
+| Host user input (`USER_INPUT`) | `interactions/user_input.py` (mock + openJiuwen; Claude does not advertise it and the generic example is not wired for Codex's model-driven `request_user_input` tool) |
 | `STEER`, `GRACEFUL_ABORT`, `FORCE_ABORT`, `PAUSE_RESUME` | `interactions/turn_control.py` (each section is skipped when the harness does not advertise that capability) |
 | MCP tools (`MCP_TOOLS`) | `mcp/mcp_tools.py` (only harnesses advertising the capability are offered) |
 | Agent Skills | Adapter extension: openJiuwen `config["skills"]` / `config["remote_skills"]`, Claude `config["skills"]`; documented in the harness docs. No portable core skill contract yet, so no generic example |
-| `HOOKS`, `STRUCTURED_OUTPUT`, `BUDGETS` | Claude supports them via adapter config (`hooks`, `output_format`, `max_budget_usd`/`task_budget`), documented in `docs/harnesses/claude.md`; no generic example yet because there is no portable per-turn core contract and mock/openJiuwen do not implement them |
+| `HOOKS`, `STRUCTURED_OUTPUT`, `BUDGETS` | Claude supports them via adapter config (`hooks`, `output_format`, `max_budget_usd`/`task_budget`), documented in `docs/harnesses/claude.md`; Codex supports `structured_output` via config `output_schema` (no hooks/budgets), documented in `docs/harnesses/codex.md`; no generic example yet because there is no portable per-turn core contract and mock/openJiuwen do not implement them |
 
 ## Where harness differences live
 
@@ -125,6 +143,7 @@ Harness-specific setup is owned by each adapter in an optional
 src/harnessdeck/harnesses/mock/example_profile.py
 src/harnessdeck/harnesses/openjiuwen/example_profile.py
 src/harnessdeck/harnesses/claude/example_profile.py
+src/harnessdeck/harnesses/codex/example_profile.py
 ```
 
 `_shared.cli.load_scenario(runtime, harness, name, **options)` loads that module
@@ -181,17 +200,24 @@ python examples/basics/checkpoint_resume.py --harness claude
 python examples/interactions/approvals.py --harness claude
 python examples/interactions/turn_control.py --harness claude  # graceful + force abort
 python examples/mcp/mcp_tools.py --harness claude
+
+# Real Codex (PowerShell; install + authenticate Codex CLI separately)
+python examples/basics/quickstart.py --harness codex
+python examples/basics/host_tools.py --harness codex
+$env:CODEX_MODEL = "gpt-6.3-astra"             # optional model override
+python examples/basics/model_control.py --harness codex
+python examples/basics/checkpoint_resume.py --harness codex
+python examples/interactions/approvals.py --harness codex
+python examples/interactions/turn_control.py --harness codex  # steer + graceful/force abort; pause skipped
+python examples/mcp/mcp_tools.py --harness codex
 ```
 
 The examples read openJiuwen credentials only from the environment and never
 print or persist API keys.
 
-## Model control is configured, not discovered
+## Model control sources
 
-`list_models()` and `set_model()` operate on the model allowlist supplied in
-adapter config (`config["models"]`), not on a provider's model catalog.
-openJiuwen has no built-in model, so every openJiuwen example scenario configures
-one.
+`list_models()` and `set_model()` use whatever source each adapter owns:
 
 - Mock profile: two built-in ids (`mock-fast`, `mock-smart`); `model_control.py`
   selects the second and runs the turn.
@@ -203,11 +229,16 @@ one.
 - Claude profile: requires `CLAUDE_MODEL` (sets `config["model"]`) and exposes
   `[CLAUDE_MODEL]` or `[CLAUDE_MODEL, CLAUDE_ALT_MODEL]`; no offline catalog
   query is performed.
+- Codex profile: queries Codex's live `model/list` catalog through the app
+  server (including advertised reasoning efforts) and selects the last listed
+  model; `CODEX_MODEL` only sets the initial model.
 
 Switching reuses the configured provider, base URL, and API key and only changes
-the model name. The alternate id is not verified against the provider before
-switching; if the endpoint does not serve it, the next model call fails.
+the model name. For configured allowlists (openJiuwen/Claude), the alternate id
+is not verified against the provider before switching; if the endpoint does not
+serve it, the next model call fails. Codex validates the model/effort against
+the catalog returned by `model/list`.
 
-See `docs/harnesses/openjiuwen.md`, `docs/harnesses/claude.md`, and
-`docs/harnesses/mock.md` for the full capability, configuration, approval,
-checkpoint, and MCP reference.
+See `docs/harnesses/openjiuwen.md`, `docs/harnesses/claude.md`,
+`docs/harnesses/codex.md`, and `docs/harnesses/mock.md` for the full capability,
+configuration, approval, checkpoint, and MCP reference.

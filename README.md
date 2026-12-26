@@ -7,10 +7,11 @@ harnesses behind one contract. A caller works with the same session, turn,
 event, approval, and checkpoint concepts regardless of which harness adapter
 executes the work.
 
-> **Status: v0.1.x with two real harness adapters.** The core contract, shared
+> **Status: v0.1.x with three real harness adapters.** The core contract, shared
 > supervisor, deterministic `mock` adapter, **openJiuwen ReActAgent adapter**,
-> **Claude Agent SDK adapter**, packaged conformance suite, and `hd` CLI are
-> implemented. Codex, DeepSeek Harness, and generic ACP adapters are next.
+> **Claude Agent SDK adapter**, **Codex app-server adapter**, packaged
+> conformance suite, and `hd` CLI are implemented. DeepSeek Harness and generic
+> ACP adapters are next.
 
 ```
 C:\workspace\openjiuwen-trc\harnessdeck
@@ -48,6 +49,10 @@ For the Claude harness adapter, install its optional dependency:
 python -m pip install -e ".[claude]"
 ```
 
+The Codex harness adapter needs no Python extra: install the Codex CLI
+separately (`codex` on `PATH` or `config["codex_bin"]`) and authenticate it
+natively. See [docs/harnesses/codex.md](docs/harnesses/codex.md).
+
 ## Python API
 
 ```python
@@ -57,7 +62,7 @@ from harnessdeck import Runtime
 
 
 async def main() -> None:
-    runtime = Runtime()  # built-in harnesses: mock, openjiuwen
+    runtime = Runtime()  # built-in harnesses: mock, openjiuwen, claude, codex
 
     async with await runtime.open(
         "mock",
@@ -96,7 +101,7 @@ async for envelope in session.turn_events(receipt.turn_id):
 | `mock` | Built in, fully tested | Streaming, steer, abort, pause/resume, tool lifecycle, approvals, user input, checkpoint/resume, model selection |
 | `openjiuwen` | Implemented, integration-tested, live-tested | Real openJiuwen `ReActAgent`; streaming, usage, native + MCP tools (stdio and Streamable HTTP), tool lifecycle, steering, graceful abort, host approvals and user input, model/reasoning selection, local + remote skills, durable SQLite checkpoint/resume/delete, structured/safe errors |
 | `claude` | Implemented, fake-SDK conformance-tested, live opt-in | Claude Agent SDK (`ClaudeSDKClient`); streamed text/reasoning, HostTool in-process MCP, portable MCP, approvals via `can_use_tool`, hooks, agents/skills/sandbox config, structured output/budgets config, session resume/fork/delete, session_store, model + effort selection, graceful + force abort; steering/pause/user input not advertised |
-| `codex` | Planned | Codex app-server JSON-RPC / `openai-codex` adapter |
+| `codex` | Implemented, fake app-server conformance-tested, live opt-in | Direct `codex app-server --listen stdio://` JSON-RPC (CLI 0.180.0 protocol); thread start/resume/fork/delete, streaming text/reasoning, portable MCP, HostTool dynamic tools, command/file/dynamic approvals, user input, model discovery + per-turn model/effort, structured output, steer, graceful + force abort, cumulative usage; pause/budgets/hooks not advertised |
 | `deepseek` | Planned | DeepSeek Harness SDK adapter |
 | `acp` | Planned | Generic Agent Client Protocol adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers |
 
@@ -315,6 +320,15 @@ src/harnessdeck/
       session/               # resume validation, session planning, deletion
       streaming/             # message/stream mappers, result builder, turn runner, errors
       support/               # lazy SDK loader, serialization, constants
+    codex/
+      adapter.py, harness.py, connection.py, model_controls.py, metadata.py, example_profile.py
+      app_server/            # codex app-server JSON-RPC stdio client, launcher
+      config/                # CodexConfig + field parsers (config/fields/)
+      options/               # thread/turn params, MCP config, dynamic tools, input items
+      requests/              # approval, user-input, dynamic-tool, router bridges
+      session/               # start/resume/fork planning, checkpoint settings restore
+      streaming/             # notification mapper, tool events, usage, result builder, runner
+      support/               # constants, serialization/redaction, version checks
     mock/
       adapter.py, harness.py, session_state.py, metadata.py
     openjiuwen/
@@ -335,12 +349,15 @@ docs/
   harnesses/mock.md
   harnesses/openjiuwen.md
   harnesses/claude.md
+  harnesses/codex.md
 tests/
   contract/    # packaged conformance suite against mock + mock-specific behavior tests
   unit/        # event codec, registry/runtime, CLI, config, checkpoint, lease, logging
   integration/
-    fixtures/  # fake OpenAI server (HTTP/TLS), stdio/HTTP MCP fixtures, worker scripts
+    fixtures/  # fake OpenAI server (HTTP/TLS), stdio/HTTP MCP fixtures, fake Claude SDK, fake Codex app-server
     openjiuwen/ # real openJiuwen integration tests + opt-in live DeepSeek tests
+    claude/     # fake-SDK integration/conformance tests + opt-in live Claude tests
+    codex/      # fake app-server integration/conformance tests + opt-in live Codex tests
 examples/      # feature-grouped generic --harness examples; adapter-owned example_profile.py modules
 ```
 
@@ -357,9 +374,8 @@ The detailed, checkbox-driven backlog with acceptance criteria and a self-critiq
 lives in [`docs/plan.md`](docs/plan.md). Summary:
 
 1. Add JSON-RPC/HTTP transport and a multi-session runtime service.
-2. Add the remaining real harness adapters in this order: `codex`,
-   `deepseek`.
-3. Add a generic ACP adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers.
+2. Add the remaining real harness adapters: `deepseek`, then the generic ACP
+   adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers.
 4. Extend the contract with session `fork`, `list`, `delete`, budgets, and
    durable event replay.
 

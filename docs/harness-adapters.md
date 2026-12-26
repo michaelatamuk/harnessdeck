@@ -118,7 +118,7 @@ it cannot verify your behavior.
 
 2. **Runtime creates a registry.** `Runtime()` calls `default_registry()`,
    which:
-   - registers built-in adapters (`mock`, `openjiuwen`);
+   - registers built-in adapters (`mock`, `openjiuwen`, `claude`, `codex`);
    - iterates entry points in the `harnessdeck.harnesses` group;
    - skips names already registered (built-ins win);
    - calls `HarnessRegistry.register(loaded_value)`.

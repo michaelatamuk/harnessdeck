@@ -314,29 +314,30 @@ Build under `src/harnessdeck/harnesses/codex/`.
 
 ### E1. Transport and config
 
-- [ ] Decide transport: official `openai-codex` Python SDK (if it exposes needed controls) vs direct `codex app-server` JSON-RPC over stdio (likely needed for approvals/dynamic tools/history). Prefer direct JSON-RPC or thin wrapper around the SDK client.
-- [ ] Pin supported Codex CLI/app-server versions; generate/pin JSON schemas from `codex app-server generate-json-schema` or TS schema for tests.
-- [ ] Config: `codex_bin`, `cwd`, `sandbox` (read-only/workspace-write/full-access/legacy), approval policy, model, reasoning effort, MCP servers, dynamic tools, config/TOML overrides, `CODEX_HOME` isolation, env, images/input attachments.
-- [ ] Handle native login (ChatGPT account, API key) and report auth/rate-limit errors clearly; never persist secrets in checkpoints.
+- [x] Decision: direct `codex app-server --listen stdio://` JSON-RPC over stdio (newline-delimited JSON) instead of an SDK wrapper; the adapter speaks the protocol itself, spawns one subprocess per cycle, and sends `capabilities.experimentalApi = true` for dynamic tools (2026-12-26).
+- [x] Pinned/tested against Codex CLI `0.180.0` app-server protocol; minimum enforced version `0.180.0` parsed from initialize `userAgent` (`codex_version_unsupported` below it); generated JSON schemas from `codex app-server generate-json-schema --experimental` were used to pin request/notification/server-request shapes, and the fake fixture mirrors them without vendoring large schema files (2026-12-26).
+- [x] Config: `codex_bin`, `codex_home` (`CODEX_HOME` isolation), `cwd`, `env`, `sandbox` (`read-only`/`workspace-write`/`danger-full-access`, alias `full-access`), approval policy (string or `granular` mapping), `model`, `model_provider`, `effort`, `base_instructions`, `developer_instructions`, `config_overrides`, portable `mcp_servers`, `fork_session`, `ephemeral`, `require_tool_approval`, `output_schema`, timeouts, event buffer; portable `HostTool`s are the dynamic tools; `HarnessInput` supports text + image/localImage/audio/skill/mention attachments (2026-12-26).
+- [x] Auth: native Codex login/API-key environment is inherited; auth/rate-limit/usage/overload failures are classified safely; `env`/MCP headers are repr-hidden and never written to checkpoints or events (2026-12-26).
 
 ### E2. Protocol mapping
 
-- [ ] Thread lifecycle: `thread/start`, `thread/resume`, `thread/fork`, `thread/read`, title/source metadata.
-- [ ] Turn lifecycle: `turn/start`, `turn/steer` if available, `turn/interrupt`, `turn/completed`/failed statuses.
-- [ ] Event mapping: item started/updated/completed types (agent message, reasoning, command execution, file changes, MCP tool call, web search, plan, subagent, etc.) → normalized payloads + `RawEvent` for unknown items.
-- [ ] Server-initiated requests: command/file approval, user input, dynamic tool calls → interaction channel with responses/denials, fail closed.
-- [ ] Dynamic host tools if supported by app-server; preserve tool definitions across resume per Codex rules.
-- [ ] Usage/rate-limit mapping; cost if available.
-- [ ] Structured output and output schema per turn if supported.
-- [ ] Model list and selection per turn/thread; model/provider switching semantics.
-- [ ] Checkpoints: thread ID + saved provider/config; resume/fork; verify `threadSource` and workspace isolation.
+- [x] Thread lifecycle: `thread/start`, `thread/resume`, `thread/fork`, `thread/delete`; dynamic tools only on start (Codex persists them in rollout metadata; fake tests cover restore across resume/fork); checkpoint metadata captures selected model/effort, provider, sandbox, approval policy, cwd, fork parent (2026-12-26).
+- [ ] `thread/read` + title/source metadata exposure — deferred until the Harness contract has a thread-metadata surface (not faked; resume/fork responses still populate checkpoint/turn metadata) (2026-12-26).
+- [x] Turn lifecycle: `turn/start`, `turn/steer` (`expectedTurnId`), `turn/interrupt`, `turn/completed` completed/failed/interrupted statuses, bounded abort grace with force teardown fallback (2026-12-26).
+- [x] Event mapping: agent message deltas/completion, reasoning deltas/completion, tool items (`commandExecution`, `fileChange`, `mcpToolCall`, `dynamicToolCall`, `webSearch`) → `ToolEvent`s; `plan`/collab/unknown items and unknown notifications → `RawEvent`; `model/rerouted` updates metadata; stable item ids dedupe tool lifecycle (2026-12-26).
+- [x] Server-initiated requests: modern + legacy command/file approvals, `item/tool/requestUserInput` user input, `item/tool/call` dynamic tools; fail closed without handlers; abort cancels pending approvals/user input; permissions/elicitation requests declined; unknown requests receive a JSON-RPC error (2026-12-26).
+- [x] Dynamic host tools: `context.tools` → `thread/start.dynamicTools`; `item/tool/call` executes `HostTool`s with optional `require_tool_approval`; completion/error events and safe failure payloads tested; definitions preserved across resume/fork through Codex rollout metadata and adapter registry rebuild from context (2026-12-26).
+- [x] Usage/rate-limit mapping: cumulative thread `total` delta from turn baseline with `last` call fallback; usage event emitted; cost stays zero (app-server exposes no per-turn USD cost); provider rate/usage-limit error info classified (2026-12-26).
+- [x] Structured output: `output_schema` → `turn/start.outputSchema`; JSON-object final answer populates `TurnResult.structured_output` (2026-12-26).
+- [x] Model list/selection: `model/list` cursor pagination, live model ids/display names/efforts cached per cycle, `set_model` validates model + effort and applies model/effort overrides on subsequent `turn/start`s; provider-not-configured errors become `ConfigurationError` (2026-12-26).
+- [x] Checkpoints: thread id + saved model/effort/provider/sandbox/approval policy/cwd/fork parent; checkpoint restore only fills fields config leaves unset; REQUIRE/IF_AVAILABLE resume failures, provider mismatch, fork parent links, ephemeral delete failure, and secret-free checkpoint data tested (2026-12-26).
 
 ### E3. Tests and docs
 
-- [ ] Fake app-server JSON-RPC harness for deterministic protocol tests (no real Codex required): start, turn stream, approval requests, failure, interrupt, resume.
-- [ ] Contract tests + live opt-in tests with real Codex auth.
-- [ ] Subprocess cleanup, stderr containment, JSONL framing, large-message limits.
-- [ ] Version compatibility matrix and docs.
+- [x] Fake app-server JSON-RPC subprocess harness (`tests/integration/fixtures/codex_fake/`) with persistent state: initialize/initialized handshake, thread start/resume/fork/read/delete, turn stream, steer, interrupt, approvals, user input, dynamic tools, failures, model pagination, crash, large unicode, cumulative usage (2026-12-26).
+- [x] All 28 packaged conformance checks pass against the Codex profile plus Codex unit and fake app-server integration tests; opt-in live tests (`test_codex_live.py`, `test_codex_live_controls.py`, gated by `HARNESSDECK_CODEX_LIVE=1`) cover plain turn, checkpoint resume/delete, models, host-tool approval allow/deny, and graceful/force abort recovery. Real CLI 0.180.0 handshake/thread/start/model/list/turn/start error classification was smoke-tested on Windows; a successful live model turn awaits an authenticated environment (2026-12-26).
+- [x] Subprocess cleanup (graceful stdin close then Windows `taskkill /F /T` process-tree kill / POSIX process-group kill), stderr tail containment + redaction, JSONL framing with 16 MiB line limit, large unicode message test, unexpected-crash-to-failure + lazy reconnect/resume test (2026-12-26).
+- [x] Version compatibility matrix and docs: `docs/harnesses/codex.md` covers requirements/version pin, config, capabilities, protocol mapping, error table, examples, limitations, and tests; README/architecture/examples docs updated (2026-12-26).
 
 ---
 
