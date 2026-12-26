@@ -1,23 +1,44 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "harnessdeck"
 version = "0.1.0"
-description = "One control deck for every agent harness."
+description = "One Runtime API for agent harnesses."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Michael Atamuk" }]
 requires-python = ">=3.11"
 dependencies = []
-keywords = ["agents", "harness", "runtime", "claude", "codex", "deepseek", "openjiuwen"]
+keywords = [
+    "agents",
+    "harness",
+    "runtime",
+    "claude",
+    "codex",
+    "deepseek",
+    "openjiuwen",
+    "acp",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Framework :: AsyncIO",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Typing :: Typed",
 ]
+
+[project.urls]
+Homepage = "https://github.com/michaelatamuk/harnessdeck"
+Repository = "https://github.com/michaelatamuk/harnessdeck"
+Issues = "https://github.com/michaelatamuk/harnessdeck/issues"
+Documentation = "https://github.com/michaelatamuk/harnessdeck/tree/main/docs"
 
 [project.optional-dependencies]
 openjiuwen = [
@@ -36,6 +57,7 @@ dev = [
     "pytest-asyncio>=0.24",
     "ruff>=0.8",
     "mypy>=1.13",
+    "jsonschema>=4.0",
 ]
 
 [project.scripts]

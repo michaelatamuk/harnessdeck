@@ -15,6 +15,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/michaelatamuk/harnessdeck/actions/workflows/ci.yml"><img src="https://github.com/michaelatamuk/harnessdeck/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License: MIT"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+"></a>
   <a href="#how-it-works"><img src="https://img.shields.io/badge/core_dependencies-0-22C55E?style=flat-square" alt="Core dependencies: none"></a>
   <a href="#supported-harnesses"><img src="https://img.shields.io/badge/adapters-5-4F46E5?style=flat-square" alt="Adapters: 5"></a>
@@ -174,6 +176,10 @@ See [examples/README.md](examples/README.md) for every script, prerequisites, an
 ## Project status
 
 HarnessDeck is **v0.1 alpha** and not yet published to PyPI. Every adapter is covered by the deterministic offline suite and contract checks; opt-in live tests have passed for **openJiuwen**, **DeepSeek**, and **ACP with OpenCode 2.1.4**. Claude and Codex need their native credentials for live model turns. APIs may change before 1.0.
+
+## License
+
+MIT © 2026 HarnessDeck contributors. See [LICENSE](LICENSE).
 
 <p align="center">
   <sub>One control deck. Any harness. · <a href="#top">Back to top ↑</a></sub>
