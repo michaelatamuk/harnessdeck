@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="430" viewBox="0 0 1000 430" role="img" aria-labelledby="title desc">
-  <title id="title">HarnessDeck terminal demo</title>
-  <desc id="desc">A terminal running the checkpoint_resume example with the mock harness: streamed answer, exported checkpoint, resumed session, history recall, and session deletion.</desc>
+  <title id="title">HarnessDeck checkpoint demo with DeepSeek Harness</title>
+  <desc id="desc">A real terminal transcript from checkpoint_resume.py with the deepseek adapter: the agent stores the codeword COBALT-42, exports a checkpoint, resumes the same native session, and recalls COBALT-42.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0D1424"/>
@@ -13,35 +13,33 @@
   <circle cx="28" cy="23" r="6" fill="#FF5F57"/>
   <circle cx="50" cy="23" r="6" fill="#FEBC2E"/>
   <circle cx="72" cy="23" r="6" fill="#28C840"/>
-  <text x="500" y="28" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#94A3B8">checkpoint_resume.py — mock adapter</text>
+  <text x="500" y="28" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#94A3B8">checkpoint_resume.py — deepseek adapter</text>
 
   <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14">
     <text x="32" y="84" fill="#22D3EE">$</text>
-    <text x="48" y="84" fill="#E2E8F0">python examples/basics/checkpoint_resume.py --harness mock</text>
+    <text x="48" y="84" fill="#E2E8F0">python examples/basics/checkpoint_resume.py --harness deepseek</text>
 
-    <text x="32" y="118" fill="#A78BFA">user&gt;</text>
-    <text x="88" y="118" fill="#F8FAFC">remember cobalt</text>
+    <text x="32" y="122" fill="#A78BFA">user&gt;</text>
+    <text x="88" y="122" fill="#F8FAFC">Remember this codeword exactly: COBALT-42. Reply with OK only.</text>
 
-    <text x="32" y="142" fill="#34D399">assistant&gt;</text>
-    <text x="128" y="142" fill="#F8FAFC">Stored: cobalt</text>
+    <text x="32" y="148" fill="#34D399">assistant&gt;</text>
+    <text x="128" y="148" fill="#F8FAFC">OK</text>
 
-    <text x="56" y="166" fill="#64748B">[finished] usage=4 tokens duration=43 ms</text>
+    <text x="56" y="172" fill="#64748B">[finished] usage=10414 tokens duration=2786 ms</text>
 
-    <text x="32" y="204" fill="#FBBF24">checkpoint:</text>
-    <text x="128" y="204" fill="#E2E8F0">harness=mock sequence=2 native_session=mock-d92ad07bff4a</text>
+    <text x="32" y="210" fill="#FBBF24">checkpoint:</text>
+    <text x="128" y="210" fill="#E2E8F0">harness=deepseek sequence=2 native_session=session-8886839c51284d4e854897d9054a8d8d</text>
 
-    <text x="32" y="242" fill="#A78BFA">user&gt;</text>
-    <text x="88" y="242" fill="#F8FAFC">recall</text>
+    <text x="32" y="248" fill="#A78BFA">user&gt;</text>
+    <text x="88" y="248" fill="#F8FAFC">What was the codeword? Reply with the codeword only.</text>
 
-    <text x="32" y="266" fill="#34D399">assistant&gt;</text>
-    <text x="128" y="266" fill="#F8FAFC">Memory: cobalt</text>
+    <text x="32" y="274" fill="#34D399">assistant&gt;</text>
+    <text x="128" y="274" fill="#F8FAFC">COBALT-42</text>
 
-    <text x="56" y="290" fill="#64748B">[finished] usage=3 tokens duration=46 ms</text>
+    <text x="56" y="298" fill="#64748B">[finished] usage=10448 tokens duration=1759 ms</text>
 
-    <text x="32" y="328" fill="#34D399">resumed</text>
-    <text x="96" y="328" fill="#E2E8F0">native_session=mock-d92ad07bff4a</text>
-    <text x="32" y="352" fill="#22D3EE">session deleted;</text>
-    <text x="168" y="352" fill="#E2E8F0">checkpoint: None</text>
+    <text x="32" y="336" fill="#34D399">resumed</text>
+    <text x="96" y="336" fill="#E2E8F0">native_session=session-8886839c51284d4e854897d9054a8d8d</text>
   </g>
-  <text x="968" y="404" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#475569">mock adapter · no credentials required</text>
+  <text x="968" y="404" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#64748B">deepseek adapter · DeepSeek Harness</text>
 </svg>
