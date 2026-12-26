@@ -43,11 +43,16 @@ Your app makes the same calls for every harness: start and resume sessions, stre
   <img src="docs/assets/why-boundary.svg" alt="Same calls from your app — start a session, stream messages, offer your tools, connect MCP servers, ask before acting, save a checkpoint — handled by HarnessDeck. Each harness keeps its own sign-in, models, tools, and runs the agent itself: Claude Code, Codex, DeepSeek, openJiuwen, and ACP. HarnessDeck connects your app to each harness; it does not replace the harness." width="100%">
 </p>
 
-**Is HarnessDeck for you?** If your app uses one harness and its SDK fits, keep it simple — you probably don't need this layer yet. HarnessDeck is for apps that use, or expect to use, more than one harness: start with one, and add a second without rewriting the app.
+Every harness reports progress in its own format. HarnessDeck adapters translate that into one ordered stream of the same event types — turn start and finish, answer text, tool calls, usage, and native passthrough — so your app reads one stream regardless of which harness produced it.
 
 <p align="center">
-  <img src="docs/assets/when-to-use.svg" alt="Good fit if: you use or expect more than one harness; you want the same approvals and saved progress across harnesses; you want to switch harnesses without a rewrite. Probably not if: you use one harness and its SDK is enough; you want a full agent framework or gateway. Built for the day a second harness shows up." width="100%">
+  <img src="docs/assets/why-events.svg" alt="Each harness's native events — Claude Code StreamEvent and ToolUseBlock, Codex item/agentMessage/delta, DeepSeek tool/call and session.event, openJiuwen llm_output and harnessdeck.tool_call, ACP session/update and tool_call — converge into one shared event stream of the same types: TurnLifecycle, OutputEvent, ToolEvent, UsageEvent, ItemEvent, DiagnosticEvent, and RawEvent." width="100%">
 </p>
+
+**Is HarnessDeck for you?**
+
+- **Good fit:** your app uses or expects more than one harness, wants the same approvals and saved progress across them, or wants to switch harnesses without a rewrite.
+- **Probably not:** you use one harness and its SDK is enough, or you want a full agent framework or model gateway — HarnessDeck is neither.
 
 ## Quick start
 
@@ -131,9 +136,23 @@ Every adapter streams normalized events. The matrix shows what each HarnessDeck 
 
 Run `hd capabilities <harness>` for the full card, including optional host services and requirements.
 
+## Stay in control
+
+Agents can call your own Python tools through HarnessDeck (on Claude, Codex, and openJiuwen), and every adapter routes tool approvals through one host handler. Nothing runs until your approval handler says yes. Write the policy once — allow staging automatically, ask for production — and the same approval flow applies on every harness. If nobody answers, the call is denied. See [`examples/host/demo_host.py`](examples/host/demo_host.py) for a working approval, checkpoint, and resume flow.
+
+<p align="center">
+  <img src="docs/assets/approval-flow.svg" alt="The agent asks to run deploy(env=&quot;prod&quot;); HarnessDeck sends your app an approval request with the exact arguments; your app allows or denies (staging can auto-allow, production can ask). On allow, the tool runs and returns the result to the agent. On deny, nothing runs and the agent is told no. One approval handler for every harness, and no answer means no action." width="100%">
+</p>
+
 ## Checkpoint. Close. Resume.
 
 Export a checkpoint with `await session.export_checkpoint()`, close the session, then reopen the same native session in a new harness cycle with `Runtime.open(..., checkpoint=checkpoint, resume_policy="require")`. A failed resume fails loudly instead of silently starting fresh.
+
+<p align="center">
+  <img src="docs/assets/checkpoint-lifecycle.svg" alt="Cycle 1 opens a session, does work, saves a checkpoint, and ends. Cycle 2, after a restart, loads the checkpoint, resumes the same session, and keeps going. The checkpoint belongs to your app; the harness process does not have to stay alive." width="100%">
+</p>
+
+The same flow in a real run:
 
 <p align="center">
   <img src="docs/assets/terminal.svg" alt="Real terminal transcript from the deepseek adapter: the agent stores COBALT-42, exports a checkpoint, resumes the same native session, and recalls COBALT-42." width="92%">

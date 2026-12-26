@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="420" viewBox="0 0 960 420" role="img" aria-labelledby="title desc">
+  <title id="title">The agent asks. Your app decides.</title>
+  <desc id="desc">On Claude Code, Codex, DeepSeek, openJiuwen, or ACP, an agent wants to call deploy(env="prod"). HarnessDeck sends your app an approval request with the exact arguments. Your app allows or denies; staging can auto-allow and production can ask. On allow, the tool runs and returns the result to the agent. On deny, nothing runs and the agent is told no. One approval handler for every harness, and no answer means no action.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#22D3EE"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="959" height="419" rx="26" fill="#0B1220" stroke="#1E293B"/>
+  <g font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif">
+    <text x="44" y="46" font-size="22" font-weight="800" fill="#F8FAFC">The agent asks. Your app decides.</text>
+    <text x="916" y="44" text-anchor="end" font-size="12.5" fill="#64748B">Claude Code · Codex · DeepSeek · openJiuwen · ACP</text>
+
+    <!-- Step 1: Agent -->
+    <rect x="44" y="78" width="200" height="242" rx="18" fill="#111827" stroke="#334155" stroke-width="2"/>
+    <rect x="64" y="78" width="88" height="4" rx="2" fill="#FB923C"/>
+    <text x="64" y="117" font-size="19" font-weight="800" fill="#F8FAFC">Agent</text>
+    <text x="64" y="147" font-size="14" fill="#94A3B8">wants to call</text>
+    <rect x="60" y="162" width="168" height="42" rx="12" fill="#0B1220" stroke="#334155"/>
+    <text x="144" y="188.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#E2E8F0">deploy(env="prod")</text>
+
+    <line x1="248" y1="199" x2="263" y2="199" stroke="#22D3EE" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+    <!-- Step 2: HarnessDeck -->
+    <rect x="268" y="78" width="200" height="242" rx="18" fill="#111827" stroke="#334155" stroke-width="2"/>
+    <rect x="288" y="78" width="112" height="4" rx="2" fill="#22D3EE"/>
+    <text x="288" y="117" font-size="19" font-weight="800" fill="#F8FAFC">HarnessDeck</text>
+    <text x="288" y="151" font-size="14" fill="#CBD5E1">sends your app</text>
+    <text x="288" y="175" font-size="14" fill="#CBD5E1">an approval request</text>
+    <text x="288" y="199" font-size="14" fill="#CBD5E1">with the exact arguments</text>
+
+    <line x1="472" y1="199" x2="487" y2="199" stroke="#22D3EE" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+    <!-- Step 3: Your app -->
+    <rect x="492" y="78" width="200" height="242" rx="18" fill="#111827" stroke="#334155" stroke-width="2"/>
+    <rect x="512" y="78" width="88" height="4" rx="2" fill="#34D399"/>
+    <text x="512" y="117" font-size="19" font-weight="800" fill="#F8FAFC">Your app</text>
+    <text x="512" y="147" font-size="14" fill="#94A3B8">checks its policy</text>
+    <rect x="512" y="162" width="76" height="36" rx="10" fill="#0B1220" stroke="#34D399"/>
+    <text x="550" y="185.5" text-anchor="middle" font-size="14.5" font-weight="700" fill="#34D399">Allow</text>
+    <rect x="600" y="162" width="76" height="36" rx="10" fill="#0B1220" stroke="#FB923C"/>
+    <text x="638" y="185.5" text-anchor="middle" font-size="14.5" font-weight="700" fill="#FB923C">Deny</text>
+    <text x="512" y="228" font-size="12.5" fill="#94A3B8">staging can auto-allow</text>
+    <text x="512" y="248" font-size="12.5" fill="#94A3B8">production can ask</text>
+
+    <line x1="696" y1="199" x2="711" y2="199" stroke="#22D3EE" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+    <!-- Step 4: Outcome -->
+    <rect x="716" y="78" width="200" height="242" rx="18" fill="#111827" stroke="#334155" stroke-width="2"/>
+    <rect x="736" y="78" width="88" height="4" rx="2" fill="#34D399"/>
+    <text x="736" y="117" font-size="19" font-weight="800" fill="#F8FAFC">Outcome</text>
+    <text x="736" y="151" font-size="14.5" font-weight="700" fill="#34D399">Allow → tool runs</text>
+    <text x="736" y="173" font-size="13" fill="#94A3B8">result goes to the agent</text>
+    <line x1="736" y1="190" x2="896" y2="190" stroke="#1E293B" stroke-width="2"/>
+    <text x="736" y="217" font-size="14.5" font-weight="700" fill="#FB923C">Deny → nothing runs</text>
+    <text x="736" y="239" font-size="13" fill="#94A3B8">the agent is told no</text>
+
+    <text x="480" y="374" text-anchor="middle" font-size="15.5" fill="#94A3B8">One approval handler for every harness — and no answer means no action.</text>
+  </g>
+</svg>

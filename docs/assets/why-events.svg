@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="420" viewBox="0 0 960 420" role="img" aria-labelledby="title desc">
+  <title id="title">Many native event streams, one shared event stream</title>
+  <desc id="desc">Each harness emits its own native events: Claude Code sends StreamEvent and ToolUseBlock, Codex sends item/agentMessage/delta, DeepSeek sends tool/call and session.event, openJiuwen emits llm_output and harnessdeck.tool_call, and ACP sends session/update and tool_call. HarnessDeck adapters translate them into one ordered stream of shared payload types: TurnLifecycle, OutputEvent, ToolEvent, UsageEvent, ItemEvent, DiagnosticEvent, and RawEvent.</desc>
+  <defs>
+    <linearGradient id="flow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#22D3EE"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="959" height="419" rx="26" fill="#0B1220" stroke="#1E293B"/>
+  <g font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif">
+
+    <!-- Native events -->
+    <rect x="32" y="36" width="360" height="320" rx="20" fill="#111827" stroke="#334155" stroke-width="2"/>
+    <rect x="54" y="36" width="120" height="5" rx="2.5" fill="#64748B"/>
+    <text x="54" y="82" font-size="20" font-weight="800" fill="#F8FAFC">Each harness's own events</text>
+
+    <rect x="52" y="100" width="320" height="42" rx="12" fill="#0B1220" stroke="#334155"/>
+    <circle cx="70" cy="121" r="4" fill="#FB923C"/>
+    <text x="84" y="117" font-size="14.5" font-weight="700" fill="#E2E8F0">Claude Code</text>
+    <text x="84" y="134" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#94A3B8">StreamEvent · ToolUseBlock</text>
+
+    <rect x="52" y="150" width="320" height="42" rx="12" fill="#0B1220" stroke="#334155"/>
+    <circle cx="70" cy="171" r="4" fill="#2DD4BF"/>
+    <text x="84" y="167" font-size="14.5" font-weight="700" fill="#E2E8F0">Codex</text>
+    <text x="84" y="184" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#94A3B8">item/agentMessage/delta</text>
+
+    <rect x="52" y="200" width="320" height="42" rx="12" fill="#0B1220" stroke="#334155"/>
+    <circle cx="70" cy="221" r="4" fill="#60A5FA"/>
+    <text x="84" y="217" font-size="14.5" font-weight="700" fill="#E2E8F0">DeepSeek</text>
+    <text x="84" y="234" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#94A3B8">tool/call · session.event</text>
+
+    <rect x="52" y="250" width="320" height="42" rx="12" fill="#0B1220" stroke="#334155"/>
+    <circle cx="70" cy="271" r="4" fill="#34D399"/>
+    <text x="84" y="267" font-size="14.5" font-weight="700" fill="#E2E8F0">openJiuwen</text>
+    <text x="84" y="284" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#94A3B8">llm_output · harnessdeck.tool_call</text>
+
+    <rect x="52" y="300" width="320" height="42" rx="12" fill="#0B1220" stroke="#334155"/>
+    <circle cx="70" cy="321" r="4" fill="#A78BFA"/>
+    <text x="84" y="317" font-size="14.5" font-weight="700" fill="#E2E8F0">ACP</text>
+    <text x="84" y="334" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#94A3B8">session/update · tool_call</text>
+
+    <!-- Convergence -->
+    <path d="M 372 121 C 412 121, 420 221, 452 221" fill="none" stroke="#FB923C" stroke-width="1.6" opacity="0.75"/>
+    <path d="M 372 171 C 412 171, 420 221, 452 221" fill="none" stroke="#2DD4BF" stroke-width="1.6" opacity="0.75"/>
+    <path d="M 372 221 L 452 221" fill="none" stroke="#60A5FA" stroke-width="1.6" opacity="0.75"/>
+    <path d="M 372 271 C 412 271, 420 221, 452 221" fill="none" stroke="#34D399" stroke-width="1.6" opacity="0.75"/>
+    <path d="M 372 321 C 412 321, 420 221, 452 221" fill="none" stroke="#A78BFA" stroke-width="1.6" opacity="0.75"/>
+    <line x1="450" y1="221" x2="478" y2="221" stroke="#22D3EE" stroke-width="3" marker-end="url(#arrow)"/>
+
+    <!-- Shared stream -->
+    <rect x="488" y="36" width="440" height="320" rx="20" fill="#111827" stroke="#334155" stroke-width="2"/>
+    <rect x="510" y="36" width="160" height="5" rx="2.5" fill="url(#flow)"/>
+    <text x="510" y="82" font-size="20" font-weight="800" fill="#22D3EE">One shared event stream</text>
+
+    <line x1="526" y1="114" x2="526" y2="306" stroke="#334155" stroke-width="2"/>
+
+    <circle cx="526" cy="114" r="4.5" fill="#94A3B8"/>
+    <rect x="546" y="101.5" width="142" height="25" rx="12.5" fill="#0B1220" stroke="#94A3B8"/>
+    <text x="617" y="118" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" fill="#CBD5E1">TurnLifecycle</text>
+    <text x="702" y="118.5" font-size="12.5" fill="#E2E8F0">turn starts / finishes</text>
+
+    <circle cx="526" cy="146" r="4.5" fill="#22D3EE"/>
+    <rect x="546" y="133.5" width="142" height="25" rx="12.5" fill="#0B1220" stroke="#22D3EE"/>
+    <text x="617" y="150" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" fill="#22D3EE">OutputEvent</text>
+    <text x="702" y="150.5" font-size="12.5" fill="#E2E8F0">answer and reasoning text</text>
+
+    <circle cx="526" cy="178" r="4.5" fill="#60A5FA"/>
+    <rect x="546" y="165.5" width="142" height="25" rx="12.5" fill="#0B1220" stroke="#60A5FA"/>
+    <text x="617" y="182" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" fill="#60A5FA">ToolEvent</text>
+    <text x="702" y="182.5" font-size="12.5" fill="#E2E8F0">tool started / done / failed</text>
+
+    <circle cx="526" cy="210" r="4.5" fill="#A78BFA"/>
+    <rect x="546" y="197.5" width="142" height="25" rx="12.5" fill="#0B1220" stroke="#A78BFA"/>
+    <text x="617" y="214" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" fill="#A78BFA">UsageEvent</text>
+    <text x="702" y="214.5" font-size="12.5" fill="#E2E8F0">tokens and cost</text>
+
+    <circle cx="526" cy="242" r="4.5" fill="#FBBF24"/>
+    <rect x="546" y="229.5" width="142" height="25" rx="12.5" fill="#0B1220" stroke="#FBBF24"/>
+    <text x="617" y="246" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" fill="#FBBF24">ItemEvent</text>
+    <text x="702" y="246.5" font-size="12.5" fill="#E2E8F0">steps, plans, subagents</text>
+
+    <circle cx="526" cy="274" r="4.5" fill="#FB923C"/>
+    <rect x="546" y="261.5" width="142" height="25" rx="12.5" fill="#0B1220" stroke="#FB923C"/>
+    <text x="617" y="278" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" fill="#FB923C">DiagnosticEvent</text>
+    <text x="702" y="278.5" font-size="12.5" fill="#E2E8F0">safe, redacted messages</text>
+
+    <circle cx="526" cy="306" r="4.5" fill="#64748B"/>
+    <rect x="546" y="293.5" width="142" height="25" rx="12.5" fill="#0B1220" stroke="#64748B"/>
+    <text x="617" y="310" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" fill="#94A3B8">RawEvent</text>
+    <text x="702" y="310.5" font-size="12.5" fill="#E2E8F0">native passthrough</text>
+
+    <text x="480" y="394" text-anchor="middle" font-size="15.5" fill="#94A3B8">Adapters translate each harness's native stream into the same event types.</text>
+  </g>
+</svg>

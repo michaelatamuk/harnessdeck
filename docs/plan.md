@@ -20,7 +20,7 @@ its unchecked boxes as the current backlog.
 | End-to-end host demo | **Done.** `examples/host/demo_host.py`: host-owned deploy approval, checkpoint file, and resume in a new cycle. Covered by a mock integration test and a live openJiuwen/DeepSeek run. |
 | Packaging | **Done:** MIT `LICENSE`, PEP 621 metadata, project URLs, sdist/wheel build and `twine check`. **Not on PyPI by decision.** |
 | CI | **Green** on GitHub Actions: lint (`ruff`, `mypy`), 6-cell test matrix (Ubuntu/Windows × Python 3.11–3.13), and openJiuwen job (Ubuntu/Windows, Python 3.13). Verified through validation commit `4d3baf2` (run `52000259825`). Local full offline suite: **822 passed, 7 skipped** on both openJiuwen `0.1.23.post1` and `0.1.19` (2026-12-26). |
-| Public README | **Done.** Compact hero, three single-idea Why visuals (realistic second-harness scenario, three-part architecture, four principles), capability matrix, quick start, examples, and honest status. |
+| Public README | **Done.** Compact hero, plain-language Why section with three single-idea visuals (five-integration contrast, what HarnessDeck handles vs what the harness keeps, native streams converging into one shared stream), fit/not-fit as text, "Stay in control" approval flow, checkpoint lifecycle, capability matrix, quick start, examples, and honest status. |
 | Live-validation handoff | **Used successfully.** [live-validation.md](live-validation.md) + `scripts/live_validate.py --harness all` produced a passing bundle on macOS arm64 (Claude 5/5, Codex 6/6; validation commit `ddda299`, Claude fork test fixed in `4d3baf2`). |
 
 ## v0.1 exit criteria
@@ -86,7 +86,7 @@ transport or adapter live path.
 | 2026-12-26 | **Do not publish to PyPI yet**; install from checkout. |
 | 2026-12-26 | README lists five adapters (four native + generic ACP); `mock` is presented as a test harness, not a product harness. |
 | 2026-12-26 | Hero uses brand names (Claude Code, Codex, DeepSeek, openJiuwen) plus “and more”; no side illustration. |
-| 2026-12-26 | README visuals use one idea per image, plain wording (no “control surface” or “native runtime” jargon), large labels, and sparse text. The architecture picture sits before “Why”; the Why section uses three distinct pictures: the five-integration contrast, what HarnessDeck handles vs what the harness keeps, and when HarnessDeck is (and isn't) a good fit. |
+| 2026-12-26 | README visuals use one idea per image, plain wording (no jargon), large labels, and sparse text. Visuals show the five-integration contrast, what HarnessDeck handles vs what the harness keeps, native streams converging into one shared event stream, the host approval flow, and the checkpoint/resume lifecycle. Fit/not-fit is plain text, not a picture; text-only lists don't earn an image. |
 | 2026-12-26 | openJiuwen structured output uses openJiuwen's native pattern: reserved `structured_output` tool + finish rail. |
 
 ## Definition of done for an adapter
