@@ -37,16 +37,16 @@ Most teams start with one harness. Then a second need appears: another model, an
   <img src="docs/assets/why-problem.svg" alt="Without HarnessDeck, your app needs five separate integrations for Claude Code, Codex, DeepSeek, openJiuwen, and ACP. With HarnessDeck, your app connects once to one Runtime API and its adapters connect to all five harnesses." width="100%">
 </p>
 
-HarnessDeck normalizes the control surface; the harness keeps its native runtime.
+Your app makes the same calls for every harness: start and resume sessions, stream messages, offer your tools, connect MCP servers, ask for approval, and save checkpoints. Each harness keeps its own sign-in, models, and tools, and still runs the agent itself.
 
 <p align="center">
-  <img src="docs/assets/why-boundary.svg" alt="HarnessDeck normalizes the control surface — sessions, streaming events, host tools, MCP servers, approvals, and checkpoints — while the harness keeps native auth, models, tools, and its agent loop. The adapter translates the control surface; it does not replace Claude Code, Codex, DeepSeek, openJiuwen, or ACP." width="100%">
+  <img src="docs/assets/why-boundary.svg" alt="Same calls from your app — start a session, stream messages, offer your tools, connect MCP servers, ask before acting, save a checkpoint — handled by HarnessDeck. Each harness keeps its own sign-in, models, tools, and runs the agent itself: Claude Code, Codex, DeepSeek, openJiuwen, and ACP. HarnessDeck connects your app to each harness; it does not replace the harness." width="100%">
 </p>
 
-Four principles shape the design.
+**Is HarnessDeck for you?** If your app uses one harness and its SDK fits, keep it simple — you probably don't need this layer yet. HarnessDeck is for apps that use, or expect to use, more than one harness: start with one, and add a second without rewriting the app.
 
 <p align="center">
-  <img src="docs/assets/why-principles.svg" alt="Four principles: one host integration; native harnesses stay native; capabilities are explicit; testable offline with a mock test harness, fake runtimes, and 28 conformance checks." width="100%">
+  <img src="docs/assets/when-to-use.svg" alt="Good fit if: you use or expect more than one harness; you want the same approvals and saved progress across harnesses; you want to test offline without credentials. Probably not if: you use one harness and its SDK is enough; you want a full agent framework or gateway. Built for the day a second harness shows up." width="100%">
 </p>
 
 ## Quick start

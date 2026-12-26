@@ -46,7 +46,7 @@
     <rect x="456" y="250" width="132" height="34" rx="10" fill="#0B1220" stroke="#334155"/>
     <text x="522" y="272.5">Checkpoints</text>
   </g>
-  <text x="448" y="320" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="14.5" fill="#94A3B8">normalizes what surrounds the model loop</text>
+  <text x="448" y="320" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="14.5" fill="#94A3B8">one API between your app and every harness</text>
 
   <line x1="610" y1="210" x2="634" y2="210" stroke="url(#flow)" stroke-width="3" marker-end="url(#flowArrow)"/>
 
@@ -86,5 +86,5 @@
     <text x="694" y="349" font-size="13.5" fill="#94A3B8">any ACP v1 agent</text>
   </g>
 
-  <text x="480" y="396" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="15.5" fill="#94A3B8">Adapters wrap the native SDK, CLI, or protocol — models, tools, and auth stay with the harness.</text>
+  <text x="480" y="396" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="15.5" fill="#94A3B8">Adapters wrap the real SDK, CLI, or protocol — models, tools, and sign-in stay with the harness.</text>
 </svg>
