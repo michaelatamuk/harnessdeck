@@ -87,8 +87,8 @@ async for envelope in session.turn_events(receipt.turn_id):
 
 | Harness | Status | Highlights |
 |---|---|---|
-| `mock` | Built in, fully tested | Streaming, steer, abort, tool lifecycle, approvals, checkpoint/resume, model selection |
-| `openjiuwen` | Implemented, integration-tested, live-tested | Real openJiuwen `ReActAgent`; streaming, usage, native + MCP tools, tool lifecycle, steering, graceful abort, durable SQLite checkpoint/resume, structured harness errors |
+| `mock` | Built in, fully tested | Streaming, steer, abort, pause/resume, tool lifecycle, approvals, user input, checkpoint/resume, model selection |
+| `openjiuwen` | Implemented, integration-tested, live-tested | Real openJiuwen `ReActAgent`; streaming, usage, native + MCP tools (stdio and Streamable HTTP), tool lifecycle, steering, graceful abort, host approvals and user input, model selection, durable SQLite checkpoint/resume, structured/safe errors |
 | `claude` | Planned | Claude Agent SDK adapter |
 | `codex` | Planned | Codex app-server JSON-RPC / `openai-codex` adapter |
 | `deepseek` | Planned | DeepSeek Harness SDK adapter |
@@ -107,9 +107,15 @@ installed. It is tested against both openJiuwen `0.1.19` and `0.1.23.post1`,
 including opt-in live tests against DeepSeek V4 Flash.
 
 Current capabilities: `steer`, `graceful_abort`, `checkpoint` /
-`persistent_session` (durable SQLite store), `host_tools`, and `mcp_tools`
-(portable stdio/Streamable HTTP declarations or native `McpServerConfig`).
-Host approval/interactions and model switching are the remaining gaps.
+`persistent_session` (durable SQLite store), `host_tools`, `mcp_tools`
+(portable stdio/Streamable HTTP declarations or native `McpServerConfig`),
+`model_discovery` / `model_selection` for configured models, optional host
+`tool_approval` and `user_input` handlers, safe error classification, and
+log/stdout hygiene.
+
+`pause_resume`, structured output, budgets, and skills/templates remain
+unsupported and are documented in
+[`docs/harnesses/openjiuwen.md`](docs/harnesses/openjiuwen.md).
 
 ```python
 import os
@@ -159,17 +165,30 @@ Checkpoint resume uses the same contract as any harness adapter:
 
 ```python
 checkpoint = await session.export_checkpoint()
+# Reuse the same adapter config, including checkpoint_db_path when it is not the default.
 async with await runtime.open(
     "openjiuwen",
     checkpoint=checkpoint,
     resume_policy="require",
+    config=config,
 ) as resumed:
     ...
 ```
 
-Common config keys can also come from environment variables. See
-[`docs/harnesses/openjiuwen.md`](docs/harnesses/openjiuwen.md) for the full
-table and current limitations.
+Common config keys can also come from `OPENJIUWEN_*` environment variables;
+generic `API_KEY`/`MODEL_NAME` names are intentionally ignored. Set
+`require_tool_approval=True` and pass `approvals=handler` to gate every tool
+call through the host, `allowed_tools=[...]` to filter tools, `models=[...]` to
+enable model switching, and `rails=[...]` to register native openJiuwen rails.
+See [`docs/harnesses/openjiuwen.md`](docs/harnesses/openjiuwen.md) for the full
+configuration table, interaction semantics, checkpoint trust rules, logging,
+and current limitations.
+
+Building native tools imports openJiuwen before the harness opens, and
+openJiuwen logs INFO records to stdout by default. For clean program output call
+`OpenJiuwenLogging.apply(console_logs=False)` (exported from
+`harnessdeck.harnesses.openjiuwen`) before importing openJiuwen tool classes, or
+pass `log_dir`/`console_logs` in the adapter config.
 
 ## CLI
 
@@ -184,8 +203,10 @@ In human mode, answer text goes to stdout; tool and failure notices go to
 stderr. `--json` emits one JSON event envelope per line on stdout.
 
 To use `hd run --harness openjiuwen`, set `OPENJIUWEN_MODEL_NAME`,
-`OPENJIUWEN_API_KEY`, and `OPENJIUWEN_API_BASE` (the adapter also accepts the
-standard `MODEL_NAME`/`API_KEY`/`API_BASE` fallbacks).
+`OPENJIUWEN_API_KEY`, and `OPENJIUWEN_API_BASE` (and optionally
+`OPENJIUWEN_MODEL_PROVIDER`, `OPENJIUWEN_VERIFY_SSL`, or
+`OPENJIUWEN_CHECKPOINT_DB`). Generic `API_KEY`/`MODEL_NAME` variables are not
+inherited.
 
 ## Mock harness command language
 
@@ -196,10 +217,14 @@ exercise the contract, CLI, and examples.
 |---|---|
 | `hello` | Streams `Echo: hello` |
 | `remember cobalt` / `recall` | Stores or reads session memory (survives checkpoints) |
-| `slow 0.02 40` | Emits 40 timed chunks; supports `STEER` and abort |
+| `slow 0.02 40` | Emits 40 timed chunks; supports `STEER`, pause/resume, and abort |
 | `tool:echo {"value": 7}` | Emits matching tool STARTED/COMPLETED events |
 | `tool:guarded {"approval": true}` | Requests host approval; fails closed without a handler |
+| `ask:Your question` | Requests a `UserInputHandler` answer |
 | `fail boom` | Produces a structured FAILED turn without killing the session |
+
+See [`docs/harnesses/mock.md`](docs/harnesses/mock.md) for pause/resume,
+approval, and user-input semantics.
 
 ## Core contract at a glance
 
@@ -207,16 +232,18 @@ exercise the contract, CLI, and examples.
 - **Harness** (`Harness`): one single-agent cycle with `start`, `stop`, `send`,
   `abort`, `events`, `turn_events`, `export_checkpoint`, and optional pause,
   model discovery, and model selection.
-- **State machine:** `NEW -> IDLE <-> RUNNING -> STOPPED` (plus `PAUSED` and
-  `FAILED` reserved by the contract).
+- **State machine:** `NEW -> IDLE <-> RUNNING -> STOPPED`, plus `PAUSED`
+  (`RUNNING <-> PAUSED` for pause-capable adapters) and `FAILED` for supervisor
+  failure.
 - **Turns:** `send` returns immediately with a `SendReceipt`. A turn emits one
   `STARTED` event, ordered output/tool/usage events, and exactly one terminal
   `FINISHED`, `ABORTED`, or `FAILED` event carrying a `TurnResult`.
 - **Events:** one single-consumer, bounded, ordered stream. `turn_events()` is
   a finite convenience view over the same channel. Unknown harness payloads
   travel in `RawEvent(harness=..., name=..., data=...)`.
-- **Approvals:** request/response callbacks are separate from observation
-  events and fail closed when no handler is configured.
+- **Host interactions:** approval and user-input callbacks are separate from
+  observation events, cancel on abort, and fail closed when no handler is
+  configured.
 - **Checkpoints:** opaque, versioned, harness-owned resume tokens. Hosts store
   and return them; they never interpret native harness state.
 
@@ -242,7 +269,9 @@ src/harnessdeck/
       activity/              # ToolEvent, ItemEvent
       telemetry/             # DiagnosticEvent, UsageEvent
       codec.py
-    interactions/            # approvals and policies
+    interactions/
+      approvals/             # approval request/response/handler + policies
+      user_inputs/           # user-input request/response/handler
     models/
       harness/               # HarnessContext, HarnessInfo, HarnessInput, new_context
       model/                 # ModelOption, ModelSelection
@@ -258,10 +287,12 @@ src/harnessdeck/
     mock/
       adapter.py, harness.py, session_state.py, metadata.py
     openjiuwen/
-      adapter.py, config.py, harness.py, metadata.py
+      adapter.py, config.py, config_parser.py, harness.py, metadata.py
+      checkpoint/            # store trust/fingerprints, validation, shared pool, disposal
       mcp/                   # OpenJiuwenMcpServer, McpServerRegistrar
-      streaming/             # frame mapping, turn state, tool-rail factory
-      support/               # SDK loader, Runner lease, serialization, constants
+      streaming/             # frame mapper, turn runner, interactions, error classification
+        rails/               # native openJiuwen tool-observation + approval/policy rails
+      support/               # SDK loader, Runner lease, logging, serialization, constants
   cli/                       # hd / hdeck
 docs/
   plan.md              # detailed checklist backlog and self-critique
@@ -269,13 +300,15 @@ docs/
   harness-adapters.md
   adr/0001-core-contract.md
   adr/0002-harness-adapter-naming.md
+  harnesses/mock.md
   harnesses/openjiuwen.md
 tests/
   contract/    # executable conformance checks against the mock harness
-  unit/        # event codec, registry/runtime, CLI, config validation
-  integration/ # real openjiuwen harness against fake OpenAI + stdio MCP fixtures
-               # plus opt-in live DeepSeek tests (env-configured)
-examples/
+  unit/        # event codec, registry/runtime, CLI, config, checkpoint, lease, logging
+  integration/
+    fixtures/  # fake OpenAI server (HTTP/TLS), stdio/HTTP MCP fixtures, worker scripts
+    openjiuwen/ # real openJiuwen integration tests + opt-in live DeepSeek tests
+examples/      # runnable mock/openJiuwen examples; see examples/README.md
 ```
 
 ## Independence
@@ -294,11 +327,9 @@ lives in [`docs/plan.md`](docs/plan.md). Summary:
 2. Add the remaining real harness adapters in this order: `claude`, `codex`,
    `deepseek`.
 3. Add a generic ACP adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers.
-4. Extend the openJiuwen adapter with host approval/interaction handling and
-   model switching.
-5. Extend the contract with session `fork`, `list`, `delete`, budgets, and
+4. Extend the contract with session `fork`, `list`, `delete`, budgets, and
    durable event replay.
-6. Generalize the conformance suite into a reusable `harnessdeck.testing` kit
+5. Generalize the conformance suite into a reusable `harnessdeck.testing` kit
    with per-harness prompt profiles.
 
 ## License

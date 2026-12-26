@@ -111,7 +111,30 @@ class MockHarness(BaseHarness):
             return await self._run_slow(turn, text)
         if text.startswith("tool:"):
             return await self._run_tool(turn, text)
+        if text.startswith("ask:"):
+            return await self._run_ask(turn, text)
         return await self._run_text(turn, text)
+
+    async def _run_ask(self, turn: ActiveTurn, text: str) -> TurnResult:
+        session = self._require_session()
+        question = text[len("ask:") :].strip()
+        if not question:
+            raise HarnessTurnError("ask syntax is: ask:<question>", code="bad_request")
+        response = await self.request_user_input(prompt=question)
+        if response.text is not None:
+            answer = response.text
+        elif response.answers:
+            answer = json.dumps(dict(response.answers), sort_keys=True, ensure_ascii=False)
+        else:
+            answer = ""
+        final = f"User answered: {answer}"
+        session.history.extend(
+            [
+                {"role": "user", "content": text},
+                {"role": "assistant", "content": final},
+            ]
+        )
+        return await self._complete_text(turn, text, final)
 
     async def _run_text(self, turn: ActiveTurn, text: str) -> TurnResult:
         session = self._require_session()
@@ -245,6 +268,7 @@ class MockHarness(BaseHarness):
         turn.abort_event.set()
 
     async def _sleep_or_abort(self, turn: ActiveTurn, delay: float) -> None:
+        await self.wait_until_resumed(turn)
         if turn.abort_event.is_set():
             raise TurnAborted("aborted")
         if delay <= 0:

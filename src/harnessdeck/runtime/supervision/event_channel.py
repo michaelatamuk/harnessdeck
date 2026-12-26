@@ -105,7 +105,10 @@ class EventChannel:
                         selected = envelope.turn_id
                     else:
                         continue
-                yield envelope
+                # A turn view carries only events belonging to that turn; cycle-level
+                # events such as state changes are available on the events() view.
+                if envelope.turn_id == selected:
+                    yield envelope
                 if (
                     isinstance(payload, TurnLifecycle)
                     and payload.phase in TERMINAL_TURN_PHASES

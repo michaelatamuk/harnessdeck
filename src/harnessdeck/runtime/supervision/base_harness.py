@@ -6,15 +6,16 @@ import asyncio
 import uuid
 from abc import ABC, abstractmethod
 from collections import deque
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Mapping, Sequence
 from contextlib import suppress
-from typing import Any
+from typing import Any, TypeVar
 
 from ...core.enums.lifecycle.harness_state import HarnessState
 from ...core.enums.operations.abort_mode import AbortMode
 from ...core.enums.operations.capability import Capability
 from ...core.enums.operations.delivery_mode import DeliveryMode
 from ...core.errors.harness.harness_turn_error import HarnessTurnError
+from ...core.errors.harness.turn_aborted import TurnAborted
 from ...core.errors.harness.unsupported_capability_error import UnsupportedCapabilityError
 from ...core.errors.system.checkpoint_error import CheckpointError
 from ...core.errors.system.protocol_error import ProtocolError
@@ -30,8 +31,10 @@ from ...core.events.output.output_channel import OutputChannel
 from ...core.events.output.output_event import OutputEvent
 from ...core.events.output.output_kind import OutputKind
 from ...core.events.output.output_operation import OutputOperation
-from ...core.interactions.approval_request import ApprovalRequest
-from ...core.interactions.approval_response import ApprovalResponse
+from ...core.interactions.approvals.approval_request import ApprovalRequest
+from ...core.interactions.approvals.approval_response import ApprovalResponse
+from ...core.interactions.user_inputs.user_input_request import UserInputRequest
+from ...core.interactions.user_inputs.user_input_response import UserInputResponse
 from ...core.models.checkpoint import Checkpoint
 from ...core.models.constants import PROTOCOL_VERSION
 from ...core.models.harness.harness_context import HarnessContext
@@ -51,6 +54,8 @@ from .turn_results import (
     result_from_exception,
     terminal_phase,
 )
+
+_InteractionResult = TypeVar("_InteractionResult")
 
 
 class BaseHarness(ABC):
@@ -75,6 +80,8 @@ class BaseHarness(ABC):
         self._supervisor_task: asyncio.Task[None] | None = None
         self._stop_lock = asyncio.Lock()
         self._stopping = False
+        self._pause_gate = asyncio.Event()
+        self._pause_gate.set()
         self._session_open = False
         self._latest_checkpoint: Checkpoint | None = None
         self._checkpoint_sequence = 0
@@ -120,6 +127,7 @@ class BaseHarness(ABC):
 
         self._context = context
         self._pending.clear()
+        self._pause_gate.set()
         try:
             native_id = await self._open(context)
         except (CheckpointError, UnsupportedCapabilityError, HarnessTurnError):
@@ -153,7 +161,7 @@ class BaseHarness(ABC):
         self._stopping = True
         self._pending.clear()
 
-        if self._state is HarnessState.RUNNING:
+        if self._state in {HarnessState.RUNNING, HarnessState.PAUSED}:
             active = self._active
             task = self._supervisor_task
             if active is not None and not active.terminal_emitted:
@@ -168,6 +176,7 @@ class BaseHarness(ABC):
                         if not active.started_emitted:
                             await self._emit_started(active)
                         await self._emit_terminal(active, aborted_result(active))
+            self._pause_gate.set()
             if task is not None and not task.done():
                 with suppress(asyncio.CancelledError):
                     await task
@@ -250,15 +259,37 @@ class BaseHarness(ABC):
         if mode is AbortMode.FORCE and not self.info.supports(Capability.FORCE_ABORT):
             raise UnsupportedCapabilityError("harness adapter does not support forced abort")
         active = self._active
-        if self._state is not HarnessState.RUNNING or active is None:
+        if self._state not in {HarnessState.RUNNING, HarnessState.PAUSED} or active is None:
             raise StateError("no active turn to abort")
         await self._abort(active, mode)
 
     async def pause(self) -> None:
-        raise UnsupportedCapabilityError("harness adapter does not support pause/resume")
+        """Pause the active turn and settle in PAUSED when supported."""
+
+        if not self.info.supports(Capability.PAUSE_RESUME):
+            raise UnsupportedCapabilityError("harness adapter does not support pause/resume")
+        if self._state is not HarnessState.RUNNING or self._active is None:
+            raise StateError("pause requires an active turn")
+        if not self._pause_gate.is_set():
+            raise StateError("harness is already paused")
+        self._pause_gate.clear()
+        self._set_state(HarnessState.PAUSED)
+        await self._emit_payload(
+            StateChanged(HarnessState.RUNNING, HarnessState.PAUSED), turn_id=None
+        )
 
     async def resume(self) -> None:
-        raise UnsupportedCapabilityError("harness adapter does not support pause/resume")
+        """Resume a paused active turn and settle in RUNNING when supported."""
+
+        if not self.info.supports(Capability.PAUSE_RESUME):
+            raise UnsupportedCapabilityError("harness adapter does not support pause/resume")
+        if self._state is not HarnessState.PAUSED:
+            raise StateError("harness is not paused")
+        self._set_state(HarnessState.RUNNING)
+        self._pause_gate.set()
+        await self._emit_payload(
+            StateChanged(HarnessState.PAUSED, HarnessState.RUNNING), turn_id=None
+        )
 
     async def export_checkpoint(self) -> Checkpoint | None:
         """Return the latest checkpoint published during this cycle."""
@@ -335,11 +366,18 @@ class BaseHarness(ABC):
         tool_name: str,
         arguments: Mapping[str, Any] | None = None,
         reason: str | None = None,
+        cancel_on_abort: bool = True,
     ) -> ApprovalResponse:
-        """Ask the host to approve one tool call, failing closed if unavailable."""
+        """Ask the host to approve one tool call, failing closed if unavailable.
 
-        turn = self._active
-        if turn is None:
+        A missing handler denies the call. A handler exception also fails
+        closed and does not leak the exception text to the event stream.
+        Aborting the active turn cancels a pending handler call when
+        ``cancel_on_abort`` is true; adapter callbacks that run inside an
+        SDK hook chain may pass false and rely on turn-level cancellation.
+        """
+
+        if self._active is None:
             raise StateError("approval can only be requested during an active turn")
         request = ApprovalRequest(
             request_id=f"approval-{uuid.uuid4().hex}",
@@ -355,10 +393,108 @@ class BaseHarness(ABC):
                 approved=False,
                 reason="no approval handler is configured",
             )
-        response = await handler(request)
+        try:
+            if cancel_on_abort:
+                response = await self._await_host_callback(handler(request))
+            else:
+                response = await handler(request)
+        except TurnAborted:
+            raise
+        except Exception:
+            return ApprovalResponse(
+                request_id=request.request_id,
+                approved=False,
+                reason="approval handler failed",
+            )
         if response.request_id != request.request_id:
             raise ProtocolError("approval handler returned a mismatched request_id")
         return response
+
+    async def request_user_input(
+        self,
+        *,
+        prompt: str,
+        questions: Sequence[Mapping[str, Any]] = (),
+        metadata: Mapping[str, Any] | None = None,
+    ) -> UserInputResponse:
+        """Ask the host for user input, aborting if the turn is cancelled."""
+
+        if self._active is None:
+            raise StateError("user input can only be requested during an active turn")
+        request = UserInputRequest(
+            request_id=f"input-{uuid.uuid4().hex}",
+            prompt=prompt,
+            questions=tuple(dict(question) for question in questions),
+            metadata=dict(metadata or {}),
+        )
+        handler = self._context.user_inputs if self._context is not None else None
+        if handler is None:
+            raise HarnessTurnError(
+                "no user-input handler is configured",
+                code="user_input_unavailable",
+                category="interaction",
+            )
+        try:
+            response = await self._await_host_callback(handler(request))
+        except TurnAborted:
+            raise
+        except Exception:
+            raise HarnessTurnError(
+                "user-input handler failed",
+                code="user_input_handler_failed",
+                category="interaction",
+            ) from None
+        if response.request_id != request.request_id:
+            raise ProtocolError("user-input handler returned a mismatched request_id")
+        return response
+
+    async def _await_host_callback(self, callback: Awaitable[_InteractionResult]) -> _InteractionResult:
+        """Await one host interaction, cancelling it when the active turn aborts."""
+
+        turn = self._active
+        if turn is None:
+            raise StateError("host interaction requires an active turn")
+        task: asyncio.Task[_InteractionResult] = asyncio.ensure_future(callback)
+        abort_waiter = asyncio.create_task(turn.abort_event.wait())
+        try:
+            done, _ = await asyncio.wait(
+                {task, abort_waiter}, return_when=asyncio.FIRST_COMPLETED
+            )
+            if task in done:
+                return task.result()
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            raise TurnAborted("aborted")
+        finally:
+            if not abort_waiter.done():
+                abort_waiter.cancel()
+                with suppress(asyncio.CancelledError):
+                    await abort_waiter
+
+    async def wait_until_resumed(self, turn: ActiveTurn | None = None) -> None:
+        """Block while the harness is paused; adapters call this at safe points."""
+
+        active = turn if turn is not None else self._active
+        if active is None:
+            return
+        while not self._pause_gate.is_set():
+            if active.abort_event.is_set():
+                raise TurnAborted("aborted")
+            gate_waiter = asyncio.create_task(self._pause_gate.wait())
+            abort_waiter = asyncio.create_task(active.abort_event.wait())
+            try:
+                await asyncio.wait(
+                    {gate_waiter, abort_waiter}, return_when=asyncio.FIRST_COMPLETED
+                )
+            finally:
+                for waiter in (gate_waiter, abort_waiter):
+                    if not waiter.done():
+                        waiter.cancel()
+                await asyncio.gather(gate_waiter, abort_waiter, return_exceptions=True)
+            if active.abort_event.is_set():
+                raise TurnAborted("aborted")
+        if active.abort_event.is_set():
+            raise TurnAborted("aborted")
 
     async def emit_tool(
         self,
@@ -422,10 +558,12 @@ class BaseHarness(ABC):
                 self._active = None
                 await self._publish_checkpoint()
 
-            if self._state is HarnessState.RUNNING:
+            if self._state in {HarnessState.RUNNING, HarnessState.PAUSED}:
+                previous = self._state
+                self._pause_gate.set()
                 self._set_state(HarnessState.IDLE)
                 await self._emit_payload(
-                    StateChanged(HarnessState.RUNNING, HarnessState.IDLE), turn_id=None
+                    StateChanged(previous, HarnessState.IDLE), turn_id=None
                 )
         except asyncio.CancelledError:
             raise

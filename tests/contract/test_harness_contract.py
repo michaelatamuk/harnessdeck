@@ -29,13 +29,15 @@ from harnessdeck.core import (
     HarnessState,
     LifecyclePhase,
     ModelSelection,
+    OutputEvent,
     ResumePolicy,
     StateError,
     ToolEvent,
     TurnLifecycle,
     TurnPhase,
-    UnsupportedCapabilityError,
     UsageEvent,
+    UserInputRequest,
+    UserInputResponse,
 )
 
 from .helpers import (
@@ -480,15 +482,15 @@ async def test_model_discovery_and_selection(adapter) -> None:
 async def test_unsupported_capabilities_fail_loudly(adapter) -> None:
     harness = adapter.create()
     await harness.start(_context())
-    with pytest.raises(UnsupportedCapabilityError):
-        await harness.pause()
-    with pytest.raises(UnsupportedCapabilityError):
-        await harness.resume()
+    assert harness.info.supports(Capability.PAUSE_RESUME) is True
+    with pytest.raises(StateError):
+        await harness.pause()  # no active turn
+    with pytest.raises(StateError):
+        await harness.resume()  # not paused
     with pytest.raises(StateError):
         await harness.abort()
     with pytest.raises(StateError):
         await harness.send(HarnessInput("steer with no active turn"), mode=DeliveryMode.STEER)
-    assert harness.info.supports(Capability.PAUSE_RESUME) is False
     await harness.stop()
 
 
@@ -516,3 +518,185 @@ async def test_stop_during_active_turn_aborts_and_closes(adapter) -> None:
     first_terminal = terminal_of(first_envelopes)
     assert first_terminal.phase is TurnPhase.ABORTED
     assert first_terminal.result is not None and first_terminal.result.finish_reason == "aborted"
+
+
+async def test_pause_resume_suspends_and_continues_active_turn(adapter) -> None:
+    harness = adapter.create()
+    await harness.start(_context())
+    receipt = await harness.send(HarnessInput("slow 0.005 200"))
+    seen: list[Any] = []
+
+    async def _collect() -> list[Any]:
+        async for envelope in harness.turn_events(receipt.turn_id):
+            seen.append(envelope)
+        return seen
+
+    collecting = asyncio.create_task(_collect())
+    for _ in range(200):
+        if any(
+            isinstance(item.payload, OutputEvent) and item.payload.operation.value == "delta"
+            for item in seen
+        ):
+            break
+        await asyncio.sleep(0.005)
+
+    await harness.pause()
+    assert harness.state is HarnessState.PAUSED
+    await asyncio.sleep(0.03)
+    paused_count = len(seen)
+    await asyncio.sleep(0.05)
+    assert len(seen) == paused_count, "turn emitted events while paused"
+    with pytest.raises(StateError):
+        await harness.pause()
+    with pytest.raises(StateError):
+        await harness.send(HarnessInput("not accepted while paused"))
+
+    await harness.resume()
+    assert harness.state is HarnessState.RUNNING
+    events = await asyncio.wait_for(collecting, timeout=5)
+    assert_turn_invariants(events, receipt.turn_id)
+    terminal = terminal_of(events)
+    assert terminal.phase is TurnPhase.FINISHED
+    assert terminal.result is not None and terminal.result.final_text == "Slow done."
+    assert harness.state is HarnessState.IDLE
+    await harness.stop()
+
+
+async def test_abort_while_paused_ends_turn_and_recovers(adapter) -> None:
+    harness = adapter.create()
+    await harness.start(_context())
+    receipt = await harness.send(HarnessInput("slow 0.005 500"))
+    collecting = asyncio.create_task(collect_turn(harness, receipt.turn_id))
+    await asyncio.sleep(0.02)
+    await harness.pause()
+    assert harness.state is HarnessState.PAUSED
+    await harness.abort(mode=AbortMode.GRACEFUL)
+    events = await asyncio.wait_for(collecting, timeout=5)
+    assert_turn_invariants(events, receipt.turn_id)
+    assert terminal_of(events).phase is TurnPhase.ABORTED
+    assert harness.state is HarnessState.IDLE
+
+    follow_up = await harness.send(HarnessInput("after paused abort"))
+    after = await collect_turn(harness, follow_up.turn_id)
+    assert terminal_of(after).phase is TurnPhase.FINISHED
+    await harness.stop()
+
+
+async def test_stop_while_paused_finishes_cycle(adapter) -> None:
+    harness = adapter.create()
+    await harness.start(_context())
+    receipt = await harness.send(HarnessInput("slow 0.005 500"))
+    collecting = asyncio.create_task(collect_turn(harness, receipt.turn_id))
+    await asyncio.sleep(0.02)
+    await harness.pause()
+    await harness.stop()
+    assert harness.state is HarnessState.STOPPED
+    events = await asyncio.wait_for(collecting, timeout=5)
+    assert terminal_of(events).phase is TurnPhase.ABORTED
+    assert harness.active_turn is None
+
+
+async def test_user_input_request_receives_host_answer(adapter) -> None:
+    seen: list[UserInputRequest] = []
+
+    async def handler(request: UserInputRequest) -> UserInputResponse:
+        seen.append(request)
+        return UserInputResponse(request_id=request.request_id, text="blue")
+
+    harness = adapter.create()
+    await harness.start(_context(user_inputs=handler))
+    receipt = await harness.send(HarnessInput("ask:What is your favorite color?"))
+    events = await collect_turn(harness, receipt.turn_id)
+    assert_turn_invariants(events, receipt.turn_id)
+    terminal = terminal_of(events)
+    assert terminal.phase is TurnPhase.FINISHED
+    assert terminal.result is not None and terminal.result.final_text == "User answered: blue"
+    assert len(seen) == 1
+    assert seen[0].prompt == "What is your favorite color?"
+    await harness.stop()
+
+
+async def test_user_input_fails_loudly_without_handler(adapter) -> None:
+    harness = adapter.create()
+    await harness.start(_context())
+    receipt = await harness.send(HarnessInput("ask:Anyone there?"))
+    events = await collect_turn(harness, receipt.turn_id)
+    assert_turn_invariants(events, receipt.turn_id)
+    terminal = terminal_of(events)
+    assert terminal.phase is TurnPhase.FAILED
+    assert terminal.result is not None and terminal.result.error is not None
+    assert terminal.result.error.code == "user_input_unavailable"
+    assert harness.state is HarnessState.IDLE
+    await harness.stop()
+
+
+async def test_abort_cancels_pending_user_input(adapter) -> None:
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def handler(request: UserInputRequest) -> UserInputResponse:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        return UserInputResponse(request_id=request.request_id, text="never")
+
+    harness = adapter.create()
+    await harness.start(_context(user_inputs=handler))
+    receipt = await harness.send(HarnessInput("ask:wait forever"))
+    collecting = asyncio.create_task(collect_turn(harness, receipt.turn_id))
+    await asyncio.wait_for(started.wait(), timeout=2)
+    await harness.abort(mode=AbortMode.GRACEFUL)
+    events = await asyncio.wait_for(collecting, timeout=5)
+    assert terminal_of(events).phase is TurnPhase.ABORTED
+    assert cancelled.is_set()
+    assert harness.state is HarnessState.IDLE
+    await harness.stop()
+
+
+async def test_approval_handler_exception_fails_closed(adapter) -> None:
+    async def handler(request: ApprovalRequest) -> ApprovalResponse:
+        raise RuntimeError("handler secret should not leak")
+
+    harness = adapter.create()
+    await harness.start(_context(approvals=handler))
+    receipt = await harness.send(HarnessInput('tool:guarded {"approval": true}'))
+    events = await collect_turn(harness, receipt.turn_id)
+    assert_turn_invariants(events, receipt.turn_id)
+    tools = [envelope.payload for envelope in events if isinstance(envelope.payload, ToolEvent)]
+    assert [tool.phase for tool in tools] == [LifecyclePhase.STARTED, LifecyclePhase.FAILED]
+    assert tools[1].error == "approval denied: approval handler failed"
+    terminal = terminal_of(events)
+    assert terminal.phase is TurnPhase.FINISHED
+    assert terminal.result is not None and terminal.result.final_text is not None
+    assert "Tool denied: guarded" in terminal.result.final_text
+    assert "handler secret" not in terminal.result.final_text
+    await harness.stop()
+
+
+async def test_abort_cancels_pending_approval(adapter) -> None:
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def handler(request: ApprovalRequest) -> ApprovalResponse:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+        return ApprovalResponse(request_id=request.request_id, approved=True)
+
+    harness = adapter.create()
+    await harness.start(_context(approvals=handler))
+    receipt = await harness.send(HarnessInput('tool:guarded {"approval": true}'))
+    collecting = asyncio.create_task(collect_turn(harness, receipt.turn_id))
+    await asyncio.wait_for(started.wait(), timeout=2)
+    await harness.abort(mode=AbortMode.GRACEFUL)
+    events = await asyncio.wait_for(collecting, timeout=5)
+    assert terminal_of(events).phase is TurnPhase.ABORTED
+    assert cancelled.is_set()
+    assert harness.state is HarnessState.IDLE
+    await harness.stop()

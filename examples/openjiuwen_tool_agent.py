@@ -1,30 +1,24 @@
-"""Run a real openJiuwen ReActAgent through HarnessDeck.
+"""Run a real openJiuwen tool call through HarnessDeck with host approval.
 
-Requires the optional extra and model configuration in the environment:
+Requires OPENJIUWEN_MODEL_NAME, OPENJIUWEN_API_KEY and OPENJIUWEN_API_BASE in
+the environment and the optional openjiuwen extra installed. Run from the
+repository root:
 
-    python -m pip install -e ".[openjiuwen]"
-    $env:OPENJIUWEN_MODEL_NAME = "your-model"
-    $env:OPENJIUWEN_API_KEY = "sk-..."
-    $env:OPENJIUWEN_API_BASE = "https://api.example.com/v1"
     python examples/openjiuwen_tool_agent.py
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
-import sys
+from typing import Any
 
-from harnessdeck import (
-    OutputChannel,
-    OutputEvent,
-    OutputOperation,
-    Runtime,
-    TurnLifecycle,
-)
+from _support import openjiuwen_config, stream_and_print
+
+from harnessdeck import ApprovalRequest, ApprovalResponse, Runtime
+from harnessdeck.harnesses.openjiuwen import OpenJiuwenLogging
 
 
-def _make_add_tool():
+def make_add_tool() -> Any:
     from openjiuwen.core.foundation.tool import LocalFunction, ToolCard
 
     card = ToolCard(
@@ -42,34 +36,31 @@ def _make_add_tool():
     return LocalFunction(card=card, func=lambda a, b: a + b)
 
 
-async def main() -> None:
-    if not os.getenv("OPENJIUWEN_MODEL_NAME"):
-        print(
-            "Set OPENJIUWEN_MODEL_NAME, OPENJIUWEN_API_KEY and OPENJIUWEN_API_BASE first.",
-            file=sys.stderr,
-        )
-        raise SystemExit(2)
+async def approve(request: ApprovalRequest) -> ApprovalResponse:
+    print(f"  [approval] {request.tool_name} {dict(request.arguments)}")
+    return ApprovalResponse(request_id=request.request_id, approved=True, reason="example approval")
 
+
+async def main() -> None:
+    # Building native tools imports openJiuwen before the harness opens. Route
+    # its process-global logs away from stdout first so the transcript stays clean.
+    OpenJiuwenLogging.apply(console_logs=False)
+    config = openjiuwen_config(
+        tools=[make_add_tool()],
+        allowed_tools=["add"],
+        require_tool_approval=True,
+        max_iterations=4,
+    )
     runtime = Runtime()
-    add_tool = _make_add_tool()
     async with await runtime.open(
         "openjiuwen",
-        agent_name="openjiuwen-math-demo",
+        agent_name="openjiuwen-tool-demo",
         workspace=".",
-        instructions="Use the add tool for arithmetic and answer briefly.",
-        config={"tools": [add_tool], "max_iterations": 4},
+        instructions="Use the add tool for arithmetic and reply briefly.",
+        config=config,
+        approvals=approve,
     ) as session:
-        receipt = await session.send("Use the add tool to compute 12 + 30.")
-        async for envelope in session.turn_events(receipt.turn_id):
-            payload = envelope.payload
-            if (
-                isinstance(payload, OutputEvent)
-                and payload.channel is OutputChannel.ANSWER
-                and payload.operation is OutputOperation.DELTA
-            ):
-                print(payload.content, end="", flush=True)
-            elif isinstance(payload, TurnLifecycle) and payload.result is not None:
-                print(f"\n[{payload.phase.value}] {payload.result.final_text}")
+        await stream_and_print(session, "Use the add tool to compute 12 + 30.")
 
 
 if __name__ == "__main__":

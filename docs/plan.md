@@ -56,7 +56,8 @@ These are not code tasks, but they affect everything below.
 - [x] `HarnessRegistry`: built-in registration, class/factory/instance handling, entry-point discovery (`harnessdeck.harnesses`), `.info`/`.create` validation, created-harness surface validation in `Runtime.open`.
 - [x] `Runtime` / `RuntimeSession` facade with `open`, `run`, `send`, streaming, approval handler, checkpoint resume, model controls.
 - [x] “One primary class per module” refactor: zero files with more than one top-level class.
-- [x] Domain subpackages: large folders split into subfolders (`core/events/*`, `core/models/*`, `core/errors/*`, `core/enums/*`, `runtime/facade/`, `runtime/supervision/`, `harnesses/openjiuwen/{mcp,streaming,support}/`); no folder has more than 7 Python files (including `__init__.py`).
+- [x] Domain subpackages: large folders split into subfolders (`core/events/*`, `core/models/*`, `core/errors/*`, `core/enums/*`, `core/interactions/{approvals,user_inputs}/`, `runtime/{facade,supervision}/`, `harnesses/openjiuwen/{checkpoint,mcp,streaming,streaming/rails,support}/`); no source folder has more than 7 Python files (including `__init__.py`).
+- [x] `UserInputHandler`/`UserInputRequest`/`UserInputResponse` added to core interactions and `HarnessContext.user_inputs`; `Runtime.open` passes `user_inputs` through; approval/user-input handlers cancel on abort and fail closed on missing/erroring handlers (2026-12-26).
 - [x] `HarnessProvider`/`ProviderInfo`/`ProviderRegistry`/`Driver*` naming replaced by harness/adapter vocabulary.
 
 ### 1.2 Mock adapter
@@ -64,6 +65,8 @@ These are not code tasks, but they affect everything below.
 - [x] Streaming text, tool events, approvals (allow/deny/fail-closed), follow-ups, steering, graceful abort, forced-stop path.
 - [x] Checkpoint/resume, model discovery/selection, structured failed turns.
 - [x] Reference contract tests (mock) covering event invariants, single-consumer lease, checkpoints, interactions, stop races.
+- [x] Pause/resume (`PAUSED` state, wait points, abort/stop while paused), user-input `ask:` command, approval/user-input handler exception/timeout fail-closed behavior, and abort cancellation of pending interactions added and contract-tested (2026-12-26).
+- [x] Mock documentation and unified examples added (`docs/harnesses/mock.md`, `examples/` README + matching mock/openJiuwen scripts, 2026-12-26).
 
 ### 1.3 openJiuwen adapter
 
@@ -77,6 +80,7 @@ These are not code tasks, but they affect everything below.
 - [x] Verified against openJiuwen `0.1.19` and `0.1.23.post1`.
 - [x] Live tests passed against DeepSeek V4 Flash (plain turn, tool call, follow-up memory, abort, durable resume across harness cycles) using credentials loaded at runtime from `C:\Users\m00645993\Documents\opencode.jsonc`; credentials are never committed.
 - [x] Adapter split into focused modules (`adapter`, `harness`, `config`, `turn_mapper`, `turn_state`, `mcp_server`, `mcp_registrar`, `tool_rail`, `runner_lease`, `sdk`, `serialization`, `metadata`, `constants`).
+- [x] openJiuwen completion pass (2026-12-26): host approvals + user input with resume, model discovery/selection, request options/custom headers/TLS, MCP HTTP + timeout/cleanup/allowlist, pooled checkpointer validation/disposal/cross-process/concurrency, Runner lease hardening/atexit/log routing, safe error classification, env/secret redaction, docs/examples; see Workstream C notes and `docs/harnesses/openjiuwen.md`.
 
 ### 1.4 CLI, docs, tests
 
@@ -196,70 +200,70 @@ These are not code tasks, but they affect everything below.
 
 ### C1. Host interactions and approvals (P0/P1)
 
-- [ ] Investigate and map openJiuwen ReActAgent interrupts (`result_type=interrupt`) to the HarnessDeck approval/user-input channel:
-  - approval/permission interrupts → `ApprovalRequest` and fail-closed behavior;
-  - ask-user interrupts → user-input interaction;
-  - workflow/external-tool interrupts → typed interaction or explicit unsupported error.
-- [ ] Resume the paused openJiuwen turn/session with the host response; keep the same HarnessDeck turn alive while waiting (no fake terminal failure).
-- [ ] Cancel pending interactions on abort/stop; test handler exceptions, handler timeout, denied approvals, and missing handler.
-- [ ] Verify whether approvals are available on plain `ReActAgent` or require rails/DeepAgent; document exact supported scope.
-- [ ] Add deterministic tests and at least one live test if the SDK supports it.
-- [ ] Add capability flags for interaction support if needed, or document host capability requirements.
+- [x] Map openJiuwen ReActAgent interrupts (`__interaction__` frames / `result_type=interrupt`) to the HarnessDeck approval/user-input channel (2026-12-26):
+  - [x] approval/permission/confirm/skill/team interrupts → `ApprovalRequest` and fail-closed behavior;
+  - [x] ask-user interrupts → `request_user_input` (`UserInputRequest`/`UserInputResponse`);
+  - [x] workflow/external-tool/client-tool interrupts → explicit `openjiuwen_interaction_unsupported` error and paused SDK state cleared.
+- [x] Resume the paused openJiuwen turn/session with the host response; `OpenJiuwenTurnRunner` keeps the same HarnessDeck turn alive across rounds (2026-12-26).
+- [x] Cancel pending interactions on abort/stop; tests cover handler exceptions/timeouts, denied approvals, missing handlers, and abort cancellation (2026-12-26).
+- [x] Verified/documented scope: plain ReActAgent tools are not approval-gated by default; the adapter adds an optional `require_tool_approval` rail and handles native rail interrupts (2026-12-26).
+- [x] Added deterministic interaction tests and an opt-in live tool-approval-gate test (2026-12-26).
+- [x] Declared `HostCapability.TOOL_APPROVAL`/`USER_INPUT` as optional host capabilities and documented requirements (2026-12-26).
 
 ### C2. Model and lifecycle controls (P1/P2)
 
-- [ ] Model discovery/selection: check whether openJiuwen supports safe runtime model config changes or re-creation with preserved session; implement `MODEL_DISCOVERY`/`MODEL_SELECTION` only if behavior is reliable.
-- [ ] Pause/resume: implement only if openJiuwen exposes a real pause mechanism; otherwise keep `UnsupportedCapabilityError` and document.
-- [ ] Structured output and per-turn budgets: map if openJiuwen exposes them; otherwise keep unsupported.
-- [ ] Expose config knobs for temperature/top_p/max_tokens/custom headers if supported by `ReActAgentConfig`; validate and document.
+- [x] Implemented model discovery/selection for configured `models` via `Model`/`agent.set_llm`; selected model is checkpointed and restored; reasoning efforts are rejected (2026-12-26).
+- [x] openJiuwen exposes no real pause mechanism; `pause_resume` remains unsupported and documented (2026-12-26).
+- [x] Structured output and per-turn budgets remain unsupported and documented (2026-12-26).
+- [x] Added validated `temperature`, `top_p`, `max_tokens`, `custom_headers`, and `ssl_cert` options with forwarding tests (2026-12-26).
 
 ### C3. MCP hardening (P1)
 
-- [ ] End-to-end test Streamable HTTP MCP against a local HTTP MCP fixture; test auth headers and timeout.
-- [ ] Test MCP failure cleanup: unreachable server, handshake timeout, tool registration failure, duplicate server names; ensure no leaked subprocesses or `Runner` resources.
-- [ ] Verify unmount actually terminates stdio child processes; add a process-leak test.
-- [ ] Support tool allowlists/filtering (equivalent of `set_mcp_tool_allowlist`) if needed.
-- [ ] Decide whether temporary Cordis overlays / profile patches are needed instead of global `Runner.resource_mgr` registration for multi-session isolation.
-- [ ] Add docs for portable MCP JSON schema; validate HTTP fields; consider native-object-only for advanced transports.
+- [x] Streamable HTTP MCP tested end-to-end against a local FastMCP HTTP fixture with bearer auth headers; wrong auth/unreachable endpoints fail cleanly; stdio handshake timeout tested (2026-12-26).
+- [x] Tested MCP failure cleanup: unreachable HTTP, wrong auth, handshake timeout, partial-mount failure, duplicate-name config rejection, and no leaked child processes (2026-12-26).
+- [x] Verified stdio child processes terminate on close/unmount and after timeout via PID files; process-leak tests added (2026-12-26).
+- [x] Added `allowed_tools` allowlist enforcement for native and MCP tools with allow/deny tests (2026-12-26).
+- [x] Decision: keep global `Runner.resource_mgr` with unique server ids and `harnessdeck` tags; concurrent harnesses tested; documented that openJiuwen 0.1.x provides no full per-session MCP isolation (2026-12-26).
+- [x] Documented portable stdio/HTTP schema, validation rules, and native `McpServerConfig` escape hatch (2026-12-26).
 
 ### C4. Checkpoint hardening (P0/P1)
 
-- [ ] Explicitly dispose/close the SQLite checkpointer/engine when a harness closes (investigate public API in openJiuwen; if none, document lifecycle and test resource cleanup).
-- [ ] Add test for missing checkpoint DB file path, corrupt DB, empty DB, missing session inside existing DB; fail clearly when `REQUIRE`.
-- [ ] Add **cross-process** resume test: create checkpoint in subprocess A, resume in subprocess B using the same DB path and checkpoint JSON.
-- [ ] Stress test multiple concurrent harnesses sharing one DB (SQLite locking/timeouts) and different workspaces/homes.
-- [ ] Decide default DB location; ensure parent directory permissions are appropriate; avoid leaking local absolute paths in checkpoints exposed remotely.
-- [ ] Add retention/cleanup story for old sessions; document that `delete_session` is not yet available.
-- [ ] Document checkpoint schema/version migration expectations and openJiuwen version compatibility limits.
+- [x] Checkpointer engine is disposed when the last pooled user closes; no public SDK close exists, so lifecycle is documented and disposal is tested (2026-12-26).
+- [x] Added unit/integration tests for missing, empty, corrupt, no-table, and wrong-session stores; `REQUIRE` fails clearly before SDK startup (2026-12-26).
+- [x] Added cross-process resume test using worker subprocesses for create and resume (2026-12-26).
+- [x] Tested concurrent harnesses sharing one SQLite store with a pooled checkpointer/engine; different workspaces are not forwarded by the adapter (2026-12-26).
+- [x] Kept default `~/.harnessdeck/openjiuwen/checkpoints.db`; POSIX parent chmod 0700; checkpoints store only a SHA-256 store fingerprint, never absolute paths (2026-12-26).
+- [x] Documented retention: openJiuwen 0.1.x exposes no `delete_session`; delete SQLite file/rows offline (2026-12-26).
+- [x] Documented checkpoint schema v1, tolerance for extra data keys, and one-compatible-SDK-minor-per-DB expectation (2026-12-26).
 
 ### C5. Runner and process lifecycle (P1)
 
-- [ ] Test multiple concurrently open openJiuwen harnesses on one event loop; verify Runner is started once and stopped only after the last closes.
-- [ ] Test `Runner.start()` failure, `Runner.stop()` failure, cancellation during acquire/release, and `Runtime` created on different event loops in the same process.
-- [ ] Decide behavior when another library in the process already configured openJiuwen's global Runner; avoid or explicitly guard global config assumptions.
-- [ ] Add shutdown/atexit best-effort to stop the Runner.
-- [ ] Verify openJiuwen log routing: its file logs and stdout/stderr behavior, especially `hd run --json` purity; add a test or route logs away from stdout.
+- [x] Runner lease unit tests + concurrent harness integration test verify start-once/stop-after-last behavior (2026-12-26).
+- [x] Tests cover start false/exception, stop exception, acquire cancellation, logging restoration, and separate event loops (2026-12-26).
+- [x] Pre-started external Runner is shared and left running on release; unit-tested (2026-12-26).
+- [x] Added atexit best-effort owned-Runner stop, unit-tested (2026-12-26).
+- [x] Console/file logs suppressed by default; optional `log_dir`/`console_logs`; tests verify log routing, cwd hygiene, restore snapshot, and import-time logging caveat documented (2026-12-26).
 
 ### C6. Native tools, skills, and performance (P1/P2)
 
-- [ ] Validate native tool objects more deeply (card fields, async functions, duplicate names) and surface clear `ConfigurationError`.
-- [ ] Decide how openJiuwen skills/agent templates/rails are exposed in config; test at least one template/skill path.
-- [ ] Measure latency/token overhead of the rail/streaming/turn creation and document.
-- [ ] Add test for openJiuwen-native `on_tool_exception` path (tool raises) and confirm `ToolEvent(FAILED)`.
-- [ ] Add conformance suite execution for openJiuwen beyond scenario tests.
-- [ ] Track openJiuwen 0.2 changes; pin upper bound and add compatibility tests for each supported version (`0.1.19`, `0.1.23.post1`, future).
-- [ ] Update README/docs whenever openJiuwen log/API behavior changes.
+- [x] Tool validation covers `.card`, non-empty name, description type, input_params shape, callable invoke, and duplicate names; async tools tested (2026-12-26).
+- [ ] Decide how openJiuwen skills/agent templates/rails are exposed in config; test at least one template/skill path. (DECIDED 2026-12-26: native rails exposed via `config["rails"]` and tested; skills/agent templates deferred because they require SDK `sys_operation` wiring and are documented as unsupported; no skill/template fixture test yet.)
+- [x] Measured and documented latency/token snapshot: first open ~10 s incl. SDK import, first turn ~380 ms, follow-ups median ~44 ms; usage equals provider tokens (2026-12-26).
+- [x] Added exploding-tool integration test confirming `ToolEvent(FAILED)` without crashing the turn (2026-12-26).
+- [ ] Add conformance suite execution for openJiuwen beyond scenario tests. (PARTIAL 2026-12-26: openJiuwen integration scenarios reuse `tests/contract/helpers` invariants; packaged reusable conformance kit remains Workstream B.)
+- [x] Upper bound pinned `<0.2`; full offline suite passes on `0.1.19` and `0.1.23.post1` (2026-12-26); continue tracking 0.2 when released.
+- [x] Updated README, architecture, harness docs (openjiuwen + mock), examples README, and plan (2026-12-26).
 
 ### C7. Security, auth, and environment hardening (P0/P1)
 
-- [ ] **Untrusted checkpoint path risk:** when no `checkpoint_db_path` is configured, the adapter currently follows `checkpoint.data["checkpoint_db_path"]`. Restrict/validate this (explicit configured store wins; path allowlist/trusted checkpoints; never accept arbitrary paths from remote/untrusted checkpoint JSON).
-- [ ] Add TLS/proxy/custom-CA configuration tests (`verify_ssl`, corporate proxy env, self-signed cert guidance) and redact errors safely.
-- [ ] Validate auth failures (401/403/429) map to clear, safe error categories with retry hints where appropriate.
-- [ ] Verify no API keys/headers appear in logs, events, checkpoints, or raised error messages with explicit redaction tests.
-- [ ] Test SQLite store permissions/Windows ACL implications and cleanup behavior.
-- [ ] Confirm openJiuwen logs do not leak prompts/secrets unexpectedly and can be routed/disabled via documented config.
-- [ ] Add `OPENJIUWEN_*` env-var precedence tests and avoid accidental inheritance of unrelated `API_KEY`/`MODEL_NAME` values in multi-harness environments; document fallback order.
-- [ ] Test large tool outputs, unicode/non-ASCII paths, long Windows paths, read-only workspaces, and missing cwd.
+- [x] Fixed untrusted checkpoint path risk: checkpoint data only carries a store fingerprint and is never followed as a path; explicit config is required for non-default stores; legacy path values are compared only, never opened (2026-12-26).
+- [x] Added TLS tests (custom CA where supported, `SSL_CERT_FILE` workaround on Windows, `verify_ssl` off/rejection of untrusted cert) and `NO_PROXY` loopback test; errors redact credentials (2026-12-26).
+- [x] 401/403/429/5xx/generic errors are classified into safe codes/categories/retryable flags and tested (2026-12-26).
+- [x] Redaction tests cover config `repr`, checkpoints, events, log files, and error messages; MCP env/header fields are repr-hidden (2026-12-26).
+- [x] Parent directory created with 0700 on POSIX; Windows inherits user-profile ACLs; cleanup/disposal and platform behavior documented (2026-12-26).
+- [x] Verified generated openJiuwen logs contain no API key/header secrets and can be suppressed or routed via config; import-time logging caveat documented (2026-12-26).
+- [x] Fallback restricted to `OPENJIUWEN_*` only; generic `API_KEY`/`MODEL_NAME`/`OPENAI_*` values are ignored and tested; precedence documented (2026-12-26).
+- [ ] Test large tool outputs, unicode/non-ASCII paths, long Windows paths, read-only workspaces, and missing cwd. (PARTIAL 2026-12-26: 20k tool output and Unicode/nested checkpoint paths covered; `context.workspace` is not forwarded by the adapter; long-path/read-only cases remain open.)
 
 ---
 

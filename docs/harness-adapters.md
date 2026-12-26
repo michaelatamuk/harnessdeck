@@ -200,18 +200,30 @@ environment before it is considered supported.
   harnesses/openjiuwen/
     adapter.py            # OpenJiuwenAdapter only
     harness.py            # OpenJiuwenHarness
-    config.py             # OpenJiuwenConfig
+    config.py             # OpenJiuwenConfig dataclass
+    config_parser.py      # validation + OPENJIUWEN_* fallbacks
     metadata.py           # static capability card
+    checkpoint/
+      paths.py            # store path resolution + fingerprints
+      store.py            # SQLite validation + disposal
+      pool.py             # shared checkpointer/engine per store and event loop
     mcp/
       mcp_server.py       # OpenJiuwenMcpServer + parse_mcp_server
       mcp_registrar.py    # McpServerRegistrar
     streaming/
       turn_mapper.py      # OpenJiuwenTurnMapper
+      turn_runner.py      # multi-round stream + interaction resumes
       turn_state.py       # OpenJiuwenTurnState
-      tool_rail.py        # tool lifecycle rail factory
+      interaction_request.py
+      error_classifier.py
+      rails/
+        tool_stream_state.py
+        tool_rail.py      # tool lifecycle rail factory
+        policy_rail.py    # allowlist + host approval rail
     support/
       runner_lease.py     # OpenJiuwenRunnerLease
       sdk.py              # lazy SDK loader
+      logging.py          # openJiuwen log routing snapshot/restore
       serialization.py    # JSON-safe helpers
       constants.py
   ```

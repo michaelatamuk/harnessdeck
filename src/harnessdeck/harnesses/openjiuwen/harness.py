@@ -6,27 +6,38 @@ import asyncio
 import uuid
 from collections.abc import Mapping
 from contextlib import suppress
-from pathlib import Path
 from typing import Any
 
 from ...core.enums.lifecycle.resume_policy import ResumePolicy
 from ...core.enums.operations.abort_mode import AbortMode
 from ...core.errors.harness.harness_turn_error import HarnessTurnError
-from ...core.errors.harness.turn_aborted import TurnAborted
 from ...core.errors.system.checkpoint_error import CheckpointError
+from ...core.errors.system.configuration_error import ConfigurationError
+from ...core.errors.system.state_error import StateError
 from ...core.models.harness.harness_context import HarnessContext
 from ...core.models.harness.harness_input import HarnessInput
+from ...core.models.model.model_option import ModelOption
+from ...core.models.model.model_selection import ModelSelection
 from ...core.models.turn.turn_result import TurnResult
 from ...runtime.supervision.active_turn import ActiveTurn
 from ...runtime.supervision.base_harness import BaseHarness
 from ...runtime.supervision.emitter import Emit
-from .config import OpenJiuwenConfig, normalize_checkpoint_db_path
+from .checkpoint.paths import checkpoint_db_fingerprint, resolve_checkpoint_db_path
+from .checkpoint.pool import OpenJiuwenCheckpointerPool
+from .checkpoint.store import validate_checkpoint_store
+from .config import OpenJiuwenConfig
 from .mcp.mcp_registrar import McpServerRegistrar
 from .metadata import OPENJIUWEN_HARNESS_INFO
-from .streaming.tool_rail import make_tool_rail
-from .streaming.turn_mapper import OpenJiuwenTurnMapper
-from .streaming.turn_state import OpenJiuwenTurnState
-from .support.constants import DEFAULT_CHECKPOINT_DB, DEFAULT_SYSTEM_PROMPT
+from .streaming.rails import (
+    OpenJiuwenToolStreamState,
+    make_tool_policy_rail,
+    make_tool_rail,
+)
+from .streaming.turn_runner import OpenJiuwenTurnRunner
+from .support.constants import (
+    CHECKPOINT_STORE_KIND,
+    DEFAULT_SYSTEM_PROMPT,
+)
 from .support.runner_lease import OpenJiuwenRunnerLease
 from .support.sdk import load_openjiuwen_sdk
 from .support.serialization import safe_error_message
@@ -48,6 +59,8 @@ class OpenJiuwenHarness(BaseHarness):
         self._mcp: McpServerRegistrar | None = None
         self._checkpointer: Any = None
         self._resolved_checkpoint_db: str | None = None
+        self._model_name = config.model_name
+        self._tool_stream_state = OpenJiuwenToolStreamState()
 
     @property
     def agent(self) -> Any:
@@ -55,26 +68,47 @@ class OpenJiuwenHarness(BaseHarness):
 
         return self._agent
 
+    @property
+    def current_model(self) -> str:
+        """Model used for the next turn (may change through ``set_model``)."""
+
+        return self._model_name
+
     # ------------------------------------------------------------------
     # Lifecycle hooks
     # ------------------------------------------------------------------
 
     async def _open(self, context: HarnessContext) -> str:
         resume_checkpoint = self.validate_checkpoint(context, self.info)
-        db_path = self._resolve_checkpoint_db(resume_checkpoint)
-        if (
-            resume_checkpoint is not None
-            and context.resume_policy is ResumePolicy.REQUIRE
-            and db_path != ":memory:"
-            and not Path(db_path).is_file()
-        ):
-            raise CheckpointError("openjiuwen checkpoint store does not exist")
-        sdk = load_openjiuwen_sdk()
-        self._sdk = sdk
-        await OpenJiuwenRunnerLease.acquire()
+        db_path = resolve_checkpoint_db_path(self._config.checkpoint_db_path, resume_checkpoint)
+        session_id = (
+            resume_checkpoint.native_session_id
+            if resume_checkpoint is not None and resume_checkpoint.native_session_id
+            else None
+        )
+        if resume_checkpoint is not None and context.resume_policy is ResumePolicy.REQUIRE:
+            if not session_id:
+                raise CheckpointError("checkpoint does not contain a native_session_id")
+            validate_checkpoint_store(db_path, session_id=session_id, agent_id=context.agent_id)
+        elif resume_checkpoint is not None and session_id is not None:
+            try:
+                validate_checkpoint_store(db_path, session_id=session_id, agent_id=context.agent_id)
+            except CheckpointError:
+                session_id = None
+        if not session_id:
+            session_id = self._config.session_id or f"harnessdeck-{uuid.uuid4().hex[:16]}"
+
+        # Apply openJiuwen log routing before importing heavy SDK modules: some
+        # modules emit registration logs at import time.
+        await OpenJiuwenRunnerLease.acquire(
+            console_logs=self._config.console_logs, log_dir=self._config.log_dir
+        )
         self._lease_held = True
         try:
-            self._agent = self._build_agent(context, sdk)
+            sdk = load_openjiuwen_sdk()
+            self._sdk = sdk
+            self._model_name = self._resume_model(resume_checkpoint) or self._config.model_name
+            self._agent = self._build_agent(context, sdk, model_name=self._model_name)
             self._steering_queue = asyncio.Queue()
             for tool in self._config.tools:
                 ability_manager = self._agent.ability_manager
@@ -82,14 +116,22 @@ class OpenJiuwenHarness(BaseHarness):
                     ability_manager.add_ability(tool.card, tool)
                 else:  # pragma: no cover - compatibility with older SDK snapshots
                     ability_manager.add(tool.card)
-            await self._agent.register_rail(make_tool_rail(sdk))
+            self._tool_stream_state = OpenJiuwenToolStreamState()
+            await self._agent.register_rail(make_tool_rail(sdk, self._tool_stream_state))
+            if self._config.require_tool_approval or self._config.allowed_tools is not None:
+                await self._agent.register_rail(
+                    make_tool_policy_rail(
+                        sdk,
+                        self._tool_stream_state,
+                        harness=self,
+                        require_approval=self._config.require_tool_approval,
+                        allowed_tools=self._config.allowed_tools,
+                    )
+                )
+            for rail in self._config.rails:
+                await self._agent.register_rail(rail)
             self._checkpointer = await self._create_checkpointer(sdk, db_path)
             self._resolved_checkpoint_db = db_path
-            session_id = None
-            if resume_checkpoint is not None and resume_checkpoint.native_session_id:
-                session_id = resume_checkpoint.native_session_id
-            if not session_id:
-                session_id = self._config.session_id or f"harnessdeck-{uuid.uuid4().hex[:16]}"
             self._session_id = session_id
             self._mcp = McpServerRegistrar(sdk, self._agent.ability_manager)
             await self._mcp.mount_all(self._config.mcp_servers)
@@ -98,34 +140,18 @@ class OpenJiuwenHarness(BaseHarness):
             await self._cleanup_open_failure()
             raise
 
-    def _resolve_checkpoint_db(self, resume: Any) -> str:
-        configured = self._config.checkpoint_db_path
-        saved: Any = None
-        if resume is not None:
-            raw_saved = resume.data.get("checkpoint_db_path")
-            if isinstance(raw_saved, str) and raw_saved:
-                saved = normalize_checkpoint_db_path(raw_saved)
-        if configured is not None:
-            if saved is not None and saved != configured:
-                raise CheckpointError(
-                    "checkpoint was created with a different checkpoint_db_path"
-                )
-            return configured
-        if saved is not None:
-            return str(saved)
-        return normalize_checkpoint_db_path(str(DEFAULT_CHECKPOINT_DB))
+    def _resume_model(self, resume_checkpoint: Any) -> str | None:
+        if resume_checkpoint is None:
+            return None
+        saved = resume_checkpoint.data.get("model")
+        if isinstance(saved, str) and any(option.id == saved for option in self._config.models):
+            return saved
+        return None
 
     async def _create_checkpointer(self, sdk: dict[str, Any], db_path: str) -> Any:
         try:
-            if db_path != ":memory:":
-                Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-            return await sdk["CheckpointerFactory"].create(
-                sdk["CheckpointerConfig"](
-                    type="persistence",
-                    conf={"db_type": "sqlite", "db_path": db_path},
-                )
-            )
-        except ModuleNotFoundError:  # pragma: no cover - optional harness extra installs aiosqlite
+            return await OpenJiuwenCheckpointerPool.acquire(sdk, db_path)
+        except ModuleNotFoundError:  # pragma: no cover - optional extra installs aiosqlite
             raise HarnessTurnError(
                 "the openjiuwen checkpoint store requires aiosqlite; install "
                 "`pip install 'harnessdeck[openjiuwen]'`",
@@ -143,11 +169,12 @@ class OpenJiuwenHarness(BaseHarness):
         if self._resolved_checkpoint_db is None:
             return {}
         return {
-            "checkpoint_db_path": self._resolved_checkpoint_db,
-            "checkpoint_store": "openjiuwen.persistence.sqlite",
+            "checkpoint_store": CHECKPOINT_STORE_KIND,
+            "checkpoint_store_fingerprint": checkpoint_db_fingerprint(self._resolved_checkpoint_db),
+            "model": self._model_name,
         }
 
-    def _build_agent(self, context: HarnessContext, sdk: dict[str, Any]) -> Any:
+    def _build_agent(self, context: HarnessContext, sdk: dict[str, Any], *, model_name: str) -> Any:
         config = self._config
         card = sdk["AgentCard"](
             id=context.agent_id,
@@ -161,13 +188,27 @@ class OpenJiuwenHarness(BaseHarness):
             or DEFAULT_SYSTEM_PROMPT
         )
         react_config = sdk["ReActAgentConfig"]()
+        if config.custom_headers:
+            react_config.configure_custom_headers(dict(config.custom_headers))
         react_config.configure_model_client(
             provider=config.model_provider,
             api_key=config.api_key or "",
             api_base=config.api_base or "",
-            model_name=config.model_name,
+            model_name=model_name,
             verify_ssl=config.verify_ssl,
         )
+        client_config = getattr(react_config, "model_client_config", None)
+        if config.ssl_cert is not None:
+            if client_config is None or not hasattr(client_config, "ssl_cert"):
+                raise ConfigurationError("this openjiuwen version does not support ssl_cert")
+            client_config.ssl_cert = config.ssl_cert
+        if config.temperature is not None or config.top_p is not None or config.max_tokens is not None:
+            react_config.model_config_obj = sdk["ModelRequestConfig"](
+                model_name=model_name,
+                temperature=config.temperature,
+                top_p=config.top_p,
+                max_tokens=config.max_tokens,
+            )
         react_config.configure_prompt_template([{"role": "system", "content": system_prompt}])
         react_config.configure_max_iterations(config.max_iterations)
         agent.configure(react_config)
@@ -178,15 +219,23 @@ class OpenJiuwenHarness(BaseHarness):
             with suppress(Exception):
                 await self._mcp.unmount_all()
             self._mcp = None
+        await self._release_checkpointer()
         self._agent = None
         self._session_id = None
         self._steering_queue = None
-        self._checkpointer = None
-        self._resolved_checkpoint_db = None
         if self._lease_held:
             self._lease_held = False
             with suppress(Exception):
                 await OpenJiuwenRunnerLease.release()
+
+    async def _release_checkpointer(self) -> None:
+        checkpointer = self._checkpointer
+        db_path = self._resolved_checkpoint_db
+        self._checkpointer = None
+        self._resolved_checkpoint_db = None
+        if checkpointer is not None and db_path is not None:
+            with suppress(Exception):
+                await OpenJiuwenCheckpointerPool.release(db_path, checkpointer)
 
     async def _close(self) -> None:
         try:
@@ -197,11 +246,10 @@ class OpenJiuwenHarness(BaseHarness):
         finally:
             # Do not clear the openJiuwen session: its persistent checkpointer
             # is the resume source for a future harness cycle.
+            await self._release_checkpointer()
             self._agent = None
             self._session_id = None
             self._steering_queue = None
-            self._checkpointer = None
-            self._resolved_checkpoint_db = None
         if self._lease_held:
             self._lease_held = False
             with suppress(Exception):
@@ -215,78 +263,23 @@ class OpenJiuwenHarness(BaseHarness):
         agent = self._agent
         sdk = self._sdk
         session_id = self._session_id
+        steering_queue = self._steering_queue
         if agent is None or sdk is None or session_id is None:  # pragma: no cover - guarded by base
             raise HarnessTurnError("openjiuwen harness is not open", code="not_started")
-        steering_queue = self._steering_queue
         if steering_queue is None:  # pragma: no cover - guarded by _open
             raise HarnessTurnError("openjiuwen steering queue is not initialized", code="not_started")
 
-        state = OpenJiuwenTurnState()
-        mapper = OpenJiuwenTurnMapper(model_name=self._config.model_name)
-        inputs: dict[str, Any] = {
-            "query": turn.content.text(),
-            "conversation_id": session_id,
-            # openJiuwen's ReActAgent drains this queue before its next model call.
-            "_steering_queue": steering_queue,
-        }
-
-        checkpointer = self._checkpointer
-
-        async def _consume() -> None:
-            # Runner.run_agent_streaming creates a default-checkpointer session.
-            # Creating the session here keeps the openJiuwen agent loop intact
-            # while injecting the durable SQLite checkpointer for this session.
-            session = sdk["create_agent_session"](
-                session_id=session_id,
-                card=agent.card,
-                checkpointer=checkpointer,
-            )
-            await session.pre_run(inputs=inputs)
-            stream = agent.stream(inputs, session=session)
-            try:
-                async for chunk in stream:
-                    await mapper.handle_chunk(chunk, state, emit)
-            finally:
-                with suppress(Exception):
-                    await stream.aclose()
-                with suppress(Exception):
-                    await session.post_run()
-
-        task: asyncio.Task[None] = asyncio.create_task(_consume())
-        abort_waiter: asyncio.Task[bool] = asyncio.create_task(turn.abort_event.wait())
-        try:
-            done, _ = await asyncio.wait(
-                {task, abort_waiter}, return_when=asyncio.FIRST_COMPLETED
-            )
-            if task in done:
-                task.result()
-            else:
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-                self._clear_steering()
-                raise TurnAborted("aborted")
-        except (TurnAborted, HarnessTurnError, asyncio.CancelledError):
-            self._clear_steering()
-            raise
-        except Exception as exc:
-            self._clear_steering()
-            # Harness SDK exceptions can be long and may echo request details;
-            # expose a bounded, single-line message as a structured turn error.
-            raise HarnessTurnError(
-                safe_error_message(exc),
-                code="openjiuwen_runtime_error",
-                category="harness",
-                details={"exception_type": type(exc).__name__},
-            ) from None
-        finally:
-            if not abort_waiter.done():
-                abort_waiter.cancel()
-                with suppress(asyncio.CancelledError):
-                    await abort_waiter
-
-        self._clear_steering()
-        return await mapper.finalize(state, emit)
-
+        runner = OpenJiuwenTurnRunner(
+            sdk=sdk,
+            agent=agent,
+            session_id=session_id,
+            steering_queue=steering_queue,
+            checkpointer=self._checkpointer,
+            model_name=self._model_name,
+            approve=self.request_approval,
+            ask_user=self.request_user_input,
+        )
+        return await runner.run(turn, emit)
 
     async def _steer(self, turn: ActiveTurn, content: HarnessInput) -> None:
         queue = self._steering_queue
@@ -297,18 +290,42 @@ class OpenJiuwenHarness(BaseHarness):
         # the model had otherwise finished while steering was pending).
         queue.put_nowait(content.text())
 
-    def _clear_steering(self) -> None:
-        queue = self._steering_queue
-        if queue is None:
-            return
-        while True:
-            try:
-                queue.get_nowait()
-            except asyncio.QueueEmpty:
-                return
-
     async def _abort(self, turn: ActiveTurn, mode: AbortMode) -> None:
         # The turn runner races the agent stream against this event, cancels
         # the stream task, and lets openJiuwen's cancellation hooks save context.
         turn.abort_mode = mode
         turn.abort_event.set()
+
+    # ------------------------------------------------------------------
+    # Model controls
+    # ------------------------------------------------------------------
+
+    async def _list_models(self) -> tuple[ModelOption, ...]:
+        return self._config.models
+
+    async def _apply_model(self, selection: ModelSelection) -> None:
+        if selection.effort is not None:
+            raise ConfigurationError("openjiuwen adapter does not support reasoning effort selection")
+        options = {option.id: option for option in self._config.models}
+        target = selection.model or self._model_name
+        if target not in options:
+            raise ConfigurationError(f"unknown openjiuwen model {target!r}")
+        agent = self._agent
+        sdk = self._sdk
+        if agent is None or sdk is None:
+            raise StateError("openjiuwen harness is not open")
+        if target == self._model_name:
+            return
+        react_config = getattr(agent, "config", None)
+        client_config = getattr(react_config, "model_client_config", None)
+        current_model_config = getattr(react_config, "model_config_obj", None)
+        if client_config is None or current_model_config is None:
+            raise HarnessTurnError(
+                "openjiuwen model configuration is unavailable",
+                code="openjiuwen_model_unavailable",
+                category="configuration",
+            )
+        updated_model_config = current_model_config.model_copy(update={"model_name": target})
+        model = sdk["Model"](model_client_config=client_config, model_config=updated_model_config)
+        agent.set_llm(model)
+        self._model_name = target

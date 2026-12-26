@@ -38,7 +38,7 @@ from tests.contract.helpers import (
     collect_turn,
     terminal_of,
 )
-from tests.integration.fake_openai import FakeOpenAIServer
+from tests.integration.fixtures.fake_openai import FakeOpenAIServer
 
 
 @pytest.fixture
@@ -192,7 +192,7 @@ async def test_follow_up_turn_reuses_conversation_context(fake_openai: FakeOpenA
 
 
 async def test_mcp_stdio_server_tool_turn(fake_openai: FakeOpenAIServer) -> None:
-    fixture_script = Path(__file__).with_name("mcp_fixture_server.py")
+    fixture_script = Path(__file__).resolve().parent.parent / "fixtures" / "mcp_fixture_server.py"
     mcp_server = {
         "name": "fixture",
         "transport": "stdio",
@@ -340,14 +340,34 @@ async def test_checkpoint_resume_with_new_adapter_instance(
         assert checkpoint is not None
         assert checkpoint.native_session_id == native_id
         assert checkpoint.sequence >= 2
-        assert checkpoint.data["checkpoint_db_path"] == config["checkpoint_db_path"]
+        assert checkpoint.data["checkpoint_store"] == "openjiuwen.persistence.sqlite"
+        assert checkpoint.data["checkpoint_store_fingerprint"]
+        assert checkpoint.data["model"] == "fake-model"
+        assert "checkpoint_db_path" not in checkpoint.data
+        assert config["checkpoint_db_path"] not in repr(checkpoint.data)
     finally:
         await first.stop()
 
-    # A brand-new adapter instance with no explicit DB path must follow the
-    # DB path stored in the opaque checkpoint and restore the conversation.
+    # Checkpoints never select a store path. Without an explicit
+    # checkpoint_db_path the adapter refuses non-default stores instead of
+    # opening an arbitrary absolute path from checkpoint data.
     second_config = {key: value for key, value in config.items() if key != "checkpoint_db_path"}
-    second = OpenJiuwenAdapter().create(second_config)
+    unconfigured = OpenJiuwenAdapter().create(second_config)
+    with pytest.raises(CheckpointError, match="configure checkpoint_db_path"):
+        await unconfigured.start(
+            HarnessContext(
+                agent_id="agent-ckpt",
+                host_session_id="host-ckpt",
+                workspace=".",
+                instructions="Remember user details.",
+                checkpoint=checkpoint,
+                resume_policy=ResumePolicy.REQUIRE,
+            )
+        )
+    assert unconfigured.state.value == "new"
+
+    # A configured store restores the conversation and keeps the native session.
+    second = OpenJiuwenAdapter().create(config)
     second_context = HarnessContext(
         agent_id="agent-ckpt",
         host_session_id="host-ckpt",

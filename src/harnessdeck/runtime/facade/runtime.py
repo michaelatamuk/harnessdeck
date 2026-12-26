@@ -9,7 +9,8 @@ from typing import Any
 
 from ...core.enums.lifecycle.resume_policy import ResumePolicy
 from ...core.errors.system.configuration_error import ConfigurationError
-from ...core.interactions.approval_handler import ApprovalHandler
+from ...core.interactions.approvals.approval_handler import ApprovalHandler
+from ...core.interactions.user_inputs.user_input_handler import UserInputHandler
 from ...core.models.checkpoint import Checkpoint
 from ...core.models.harness.harness_context import HarnessContext
 from ...core.models.harness.harness_info import HarnessInfo
@@ -47,6 +48,7 @@ class Runtime:
         env: Mapping[str, str] | None = None,
         metadata: Mapping[str, Any] | None = None,
         approvals: ApprovalHandler | None = None,
+        user_inputs: UserInputHandler | None = None,
         checkpoint: Checkpoint | None = None,
         resume_policy: ResumePolicy | str = ResumePolicy.NEW,
         config: Mapping[str, Any] | None = None,
@@ -85,6 +87,7 @@ class Runtime:
             checkpoint=checkpoint,
             resume_policy=resume_policy,
             approvals=approvals,
+            user_inputs=user_inputs,
         )
         await harness_instance.start(context)
         return RuntimeSession(harness_instance, context)

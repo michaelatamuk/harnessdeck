@@ -138,12 +138,18 @@ tagged payload union. Unknown payload types are rejected at decode time.
 ## Interactions
 
 `HarnessContext.approvals` is an async callback receiving `ApprovalRequest` and
-returning `ApprovalResponse` with the same `request_id`. `BaseHarness` derives
-`HostCapability.TOOL_APPROVAL` from its presence and exposes
-`request_approval(...)` to adapter hooks. A missing handler returns a denial.
+returning `ApprovalResponse` with the same `request_id`.
+`HarnessContext.user_inputs` is an async callback receiving `UserInputRequest`
+and returning `UserInputResponse`. `BaseHarness` derives
+`HostCapability.TOOL_APPROVAL` and `HostCapability.USER_INPUT` from their
+presence and exposes `request_approval(...)` and `request_user_input(...)` to
+adapters. Missing approval handlers and failing approval handlers deny
+(`fail closed`); a missing user-input handler surfaces a structured
+interaction error. Pending host callbacks are cancelled when the active turn is
+aborted.
 
-Future interactions (`UserInputRequest`, `McpElicitationRequest`,
-`DynamicToolCallRequest`) belong on the same channel, not in the event queue.
+Future interactions (`McpElicitationRequest`, `DynamicToolCallRequest`) belong
+on the same channel, not in the event queue.
 
 ## Checkpoints and resume
 
@@ -186,8 +192,8 @@ cleanup. Adapter hooks must not emit events after `_run_turn` returns.
 
 | Harness | Primary integration surface | Status / notes |
 |---|---|---|
-| `openjiuwen` | `openjiuwen` Python SDK (`ReActAgent`, agent session + `agent.stream`, injected persistence checkpointer) | **Implemented.** Streaming, native + MCP tools, tool lifecycle rail, steering, graceful abort, durable SQLite checkpoint/resume, structured errors. Details: [harnesses/openjiuwen.md](harnesses/openjiuwen.md). |
-| `mock` | In-process deterministic simulator | **Built in.** Full contract coverage for tests and CLI demos. |
+| `openjiuwen` | `openjiuwen` Python SDK (`ReActAgent`, agent session + `agent.stream`, injected persistence checkpointer) | **Implemented.** Streaming, native + MCP tools (stdio and Streamable HTTP), tool lifecycle + approval rails, host approvals and user input, steering, graceful abort, model selection, durable SQLite checkpoint/resume, safe error classification, log routing. Details: [harnesses/openjiuwen.md](harnesses/openjiuwen.md). |
+| `mock` | In-process deterministic simulator | **Built in.** Full contract coverage for tests and CLI demos, including pause/resume and host approvals/user input. Details: [harnesses/mock.md](harnesses/mock.md). |
 | `claude` | Claude Agent SDK (Python) | Planned: stream messages, `can_use_tool` → approvals, `interrupt()`, session resume/fork |
 | `codex` | Codex app-server JSON-RPC or `openai-codex` | Planned: thread/turn notifications, approval server requests, dynamic tools |
 | `deepseek` | `deepseek-harness-sdk` (Python) | Planned: start with MCP tools + streaming + resume; add control features only as the SDK exposes them |
@@ -200,26 +206,32 @@ same contract assertions currently run against `mock`.
 
 ```text
 OpenJiuwenHarness._open
-  -> validate checkpoint + resolve SQLite checkpoint DB path
-  -> lease Runner (start once per event loop)
+  -> validate checkpoint ownership + resolve trusted SQLite path
+     (fingerprint check; never follows a path from checkpoint data)
+  -> REQUIRE: validate store file/table/session before starting anything
+  -> lease Runner (apply log routing, start once per event loop)
   -> build AgentCard(id=agent_id) + ReActAgent + ReActAgentConfig
-  -> register native tools through ability_manager
-  -> register tool-observation rail
-  -> create persistence checkpointer and inject it per agent session
+     (model client, TLS, headers, request options, prompt, max iterations)
+  -> register native tools and configured native rails
+  -> register tool-observation rail and optional allowlist/approval rail
+  -> acquire shared persistence checkpointer from the per-store pool
   -> native session id = resumed harness session id or generated id
   -> mount MCP servers and attach them to the agent
 
-OpenJiuwenHarness._run_turn
-  -> create openJiuwen agent session with injected checkpointer
+OpenJiuwenHarness._run_turn -> OpenJiuwenTurnRunner.run
+  -> create agent session with the shared checkpointer
   -> session.pre_run -> agent.stream -> session.post_run
   -> map llm_output / llm_reasoning / llm_usage / answer / rail frames
   -> race stream task against turn.abort_event
-  -> steering push goes to openJiuwen's native _steering_queue
-  -> emit FINAL answer, return TurnResult
+  -> on __interaction__ frames: ask ApprovalHandler/UserInputHandler,
+     resume with InteractiveInput in the same HarnessDeck turn
+  -> on close: unmount MCP servers, release/dispose checkpointer pool ref,
+     release Runner lease and restore log routing
 ```
 
-Remaining gaps for openJiuwen are tracked in the adapter document: host
-interaction/approval wiring and model switching.
+Unsupported openJiuwen features (pause/resume, structured output/budgets,
+skills/templates, reasoning efforts, `delete_session`) are documented in
+[harnesses/openjiuwen.md](harnesses/openjiuwen.md).
 
 ## Planned contract extensions
 

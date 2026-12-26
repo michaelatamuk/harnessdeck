@@ -16,14 +16,29 @@ def load_openjiuwen_sdk() -> dict[str, Any]:
     if _SDK is not None:
         return _SDK
     try:
+        from openjiuwen.core.foundation.llm import (
+            Model,
+            ModelRequestConfig,
+            ToolMessage,
+        )
         from openjiuwen.core.foundation.tool import McpServerConfig
         from openjiuwen.core.runner import Runner
+        from openjiuwen.core.runner.callback import AbortError
+        from openjiuwen.core.session import InteractiveInput
         from openjiuwen.core.session.agent import create_agent_session
         from openjiuwen.core.session.checkpointer.checkpointer import (
             CheckpointerConfig,
             CheckpointerFactory,
         )
         from openjiuwen.core.single_agent import AgentCard, ReActAgent, ReActAgentConfig
+        from openjiuwen.core.single_agent.interrupt import (
+            InterruptKind,
+            InterruptRequest,
+            ToolInterruptException,
+            interrupt_answer,
+            is_approval_kind,
+        )
+        from openjiuwen.core.single_agent.interrupt.state import INTERRUPTION_KEY
         from openjiuwen.core.single_agent.rail.base import AgentRail, ToolCallInputs
     except ImportError:  # pragma: no cover - depends on optional package
         raise HarnessTurnError(
@@ -49,5 +64,16 @@ def load_openjiuwen_sdk() -> dict[str, Any]:
         "create_agent_session": create_agent_session,
         "CheckpointerConfig": CheckpointerConfig,
         "CheckpointerFactory": CheckpointerFactory,
+        "Model": Model,
+        "ModelRequestConfig": ModelRequestConfig,
+        "ToolMessage": ToolMessage,
+        "AbortError": AbortError,
+        "InteractiveInput": InteractiveInput,
+        "InterruptKind": InterruptKind,
+        "InterruptRequest": InterruptRequest,
+        "ToolInterruptException": ToolInterruptException,
+        "interrupt_answer": interrupt_answer,
+        "is_approval_kind": is_approval_kind,
+        "INTERRUPTION_KEY": INTERRUPTION_KEY,
     }
     return _SDK

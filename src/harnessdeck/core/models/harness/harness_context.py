@@ -6,7 +6,8 @@ from typing import Any
 
 from ...enums.lifecycle.resume_policy import ResumePolicy
 from ...enums.operations.host_capability import HostCapability
-from ...interactions.approval_handler import ApprovalHandler
+from ...interactions.approvals.approval_handler import ApprovalHandler
+from ...interactions.user_inputs.user_input_handler import UserInputHandler
 from ..checkpoint import Checkpoint
 
 
@@ -24,6 +25,7 @@ class HarnessContext:
     checkpoint: Checkpoint | None = None
     resume_policy: ResumePolicy = ResumePolicy.NEW
     approvals: ApprovalHandler | None = None
+    user_inputs: UserInputHandler | None = None
 
     def __post_init__(self) -> None:
         if not self.agent_id.strip():
@@ -41,4 +43,6 @@ class HarnessContext:
         capabilities: set[HostCapability] = set()
         if self.approvals is not None:
             capabilities.add(HostCapability.TOOL_APPROVAL)
+        if self.user_inputs is not None:
+            capabilities.add(HostCapability.USER_INPUT)
         return frozenset(capabilities)

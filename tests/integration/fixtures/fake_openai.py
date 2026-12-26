@@ -17,6 +17,7 @@ from typing import Any
 class FakeOpenAIState:
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
+        self.headers: list[dict[str, str]] = []
         self.release_slow = threading.Event()
 
 
@@ -42,11 +43,18 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": {"message": "invalid body", "type": "invalid_request_error"}})
             return
         self.state.requests.append(body)
+        self.state.headers.append({str(key): str(value) for key, value in self.headers.items()})
         messages = body.get("messages") or []
         last_user = self._last_user_text(messages)
+        lowered = last_user.lower()
         has_tool_result = any(message.get("role") == "tool" for message in messages)
+        last_tool_text = ""
+        for message in reversed(messages):
+            if isinstance(message, dict) and message.get("role") == "tool":
+                last_tool_text = str(message.get("content", "")).lower()
+                break
 
-        if "please-fail" in last_user.lower():
+        if "please-fail" in lowered:
             self._send_json(
                 400,
                 {
@@ -58,38 +66,98 @@ class _Handler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if "auth-401" in lowered:
+            self._send_json(
+                401,
+                {
+                    "error": {
+                        "message": "Incorrect API key provided",
+                        "type": "authentication_error",
+                        "code": "invalid_api_key",
+                    }
+                },
+            )
+            return
+        if "auth-403" in lowered:
+            self._send_json(
+                403,
+                {
+                    "error": {
+                        "message": "Access denied for this model",
+                        "type": "permission_error",
+                        "code": "model_access_denied",
+                    }
+                },
+            )
+            return
+        if "rate-429" in lowered:
+            self._send_json(
+                429,
+                {
+                    "error": {
+                        "message": "Rate limit reached, retry later",
+                        "type": "rate_limit_error",
+                        "code": "rate_limit_exceeded",
+                    }
+                },
+            )
+            return
+        if "server-500" in lowered:
+            self._send_json(
+                500,
+                {
+                    "error": {
+                        "message": "Upstream provider failure",
+                        "type": "server_error",
+                    }
+                },
+            )
+            return
 
         has_steering = any("STEER-TARGET" in str(message.get("content", "")) for message in messages)
-        wants_mcp = "mcp" in last_user.lower()
+        wants_mcp = "mcp" in lowered
         if has_steering:
             kind = "steered"
+        elif has_tool_result and any(
+            token in last_tool_text for token in ("denied", "approval", "rejected")
+        ):
+            kind = "tool_denied"
         elif wants_mcp and has_tool_result:
             kind = "mcp_result"
         elif wants_mcp:
             kind = "mcp_tool"
         elif has_tool_result:
             kind = "tool_result"
-        elif "slow" in last_user.lower():
+        elif "slow" in lowered:
             kind = "slow"
-        elif "tool" in last_user.lower():
+        elif "tool" in lowered:
             kind = "tool"
         else:
             kind = "text"
 
-        tool_name = self._pick_tool_name(body, default="add")
+        tool_name = self._pick_tool_name(body, default="add", prompt=lowered)
         if body.get("stream"):
             self._send_stream(kind, tool_name=tool_name)
         else:
             self._send_json(200, self._completion(kind, tool_name=tool_name))
 
     @staticmethod
-    def _pick_tool_name(body: dict[str, Any], *, default: str) -> str:
+    def _pick_tool_name(body: dict[str, Any], *, default: str, prompt: str = "") -> str:
+        names: list[str] = []
         for tool in body.get("tools") or []:
             if not isinstance(tool, dict):
                 continue
             function = tool.get("function") if isinstance(tool.get("function"), dict) else tool
             name = str(function.get("name", ""))
-            if "add" in name.lower() and name:
+            if name:
+                names.append(name)
+        for keyword in ("explode", "blowup", "add"):
+            if keyword in prompt:
+                for name in names:
+                    if keyword in name.lower():
+                        return name
+        for name in names:
+            if "add" in name.lower():
                 return name
         return default
 
@@ -137,7 +205,7 @@ class _Handler(BaseHTTPRequestHandler):
                     {
                         "id": "call_1",
                         "type": "function",
-                        "function": {"name": "add", "arguments": '{"a": 1, "b": 2}'},
+                        "function": {"name": tool_name, "arguments": '{"a": 1, "b": 2}'},
                     }
                 ],
             }
@@ -160,6 +228,9 @@ class _Handler(BaseHTTPRequestHandler):
             finish_reason = "stop"
         elif kind == "tool_result":
             message = {"role": "assistant", "content": "The answer is 3."}
+            finish_reason = "stop"
+        elif kind == "tool_denied":
+            message = {"role": "assistant", "content": "The tool call was denied."}
             finish_reason = "stop"
         elif kind == "steered":
             message = {"role": "assistant", "content": "Steered answer."}
@@ -202,7 +273,7 @@ class _Handler(BaseHTTPRequestHandler):
                                     "index": 0,
                                     "id": "call_1",
                                     "type": "function",
-                                    "function": {"name": "add", "arguments": '{"a": 1,'},
+                                    "function": {"name": tool_name, "arguments": '{"a": 1,'},
                                 }
                             ],
                         }
@@ -245,6 +316,11 @@ class _Handler(BaseHTTPRequestHandler):
             elif kind == "tool_result":
                 self._write_sse(self._chunk({"role": "assistant", "content": "The answer is 3."}))
                 self._write_sse(self._chunk({}, "stop", self._usage()))
+            elif kind == "tool_denied":
+                self._write_sse(
+                    self._chunk({"role": "assistant", "content": "The tool call was denied."})
+                )
+                self._write_sse(self._chunk({}, "stop", self._usage()))
             elif kind == "steered":
                 self._write_sse(self._chunk({"role": "assistant", "content": "Steered answer."}))
                 self._write_sse(self._chunk({}, "stop", self._usage()))
@@ -279,9 +355,11 @@ class _Server(ThreadingHTTPServer):
 class FakeOpenAIServer:
     """Context manager exposing an OpenAI-compatible base URL on localhost."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, ssl_certfile: str | None = None, ssl_keyfile: str | None = None) -> None:
         self.state = FakeOpenAIState()
         self.checkpoint_db = ""
+        self._ssl_certfile = ssl_certfile
+        self._ssl_keyfile = ssl_keyfile
         self._server: _Server | None = None
         self._thread: threading.Thread | None = None
 
@@ -290,10 +368,17 @@ class FakeOpenAIServer:
         if self._server is None:
             raise RuntimeError("server is not started")
         host, port = self._server.server_address[:2]
-        return f"http://{host}:{port}/v1"
+        scheme = "https" if self._ssl_certfile else "http"
+        return f"{scheme}://{host}:{port}/v1"
 
     def __enter__(self) -> FakeOpenAIServer:
         self._server = _Server(("127.0.0.1", 0), self.state)
+        if self._ssl_certfile is not None:
+            import ssl
+
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(certfile=self._ssl_certfile, keyfile=self._ssl_keyfile)
+            self._server.socket = context.wrap_socket(self._server.socket, server_side=True)
         self._thread = threading.Thread(
             target=self._server.serve_forever,
             kwargs={"poll_interval": 0.05},

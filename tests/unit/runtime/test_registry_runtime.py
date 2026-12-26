@@ -16,6 +16,8 @@ from harnessdeck import (
     Runtime,
     StateError,
     TurnStatus,
+    UserInputRequest,
+    UserInputResponse,
 )
 from harnessdeck.harnesses.mock import MockAdapter
 from harnessdeck.runtime import HarnessRegistry, default_registry
@@ -189,6 +191,22 @@ async def test_turn_events_rejects_wrong_turn_id(adapter) -> None:
     # A mismatched turn view consumes up to the first STARTED event and then
     # fails loudly; stop to clean up this cycle.
     await harness.stop()
+
+
+async def test_runtime_passes_user_input_handler_through() -> None:
+    seen: list[UserInputRequest] = []
+
+    async def answer(request: UserInputRequest) -> UserInputResponse:
+        seen.append(request)
+        return UserInputResponse(request_id=request.request_id, text="42")
+
+    runtime = Runtime(default_registry(load_entry_points=False))
+    async with await runtime.open("mock", user_inputs=answer) as session:
+        result = await session.run("ask:What is the answer?")
+        assert result.final_text == "User answered: 42"
+        assert len(seen) == 1
+        assert seen[0].prompt == "What is the answer?"
+        assert session.context.user_inputs is answer
 
 
 async def test_capabilities_and_model_listing_via_session() -> None:

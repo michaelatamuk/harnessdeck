@@ -22,6 +22,8 @@ pytest.importorskip("openjiuwen")
 
 from harnessdeck.core import (
     AbortMode,
+    ApprovalRequest,
+    ApprovalResponse,
     HarnessContext,
     HarnessInput,
     HarnessState,
@@ -39,7 +41,7 @@ from tests.contract.helpers import (
     collect_turn,
     terminal_of,
 )
-from tests.integration.test_openjiuwen_harness import _make_add_tool
+from tests.integration.openjiuwen.test_openjiuwen_harness import _make_add_tool
 
 _LIVE_API_KEY = os.getenv("OPENJIUWEN_API_KEY")
 _LIVE_API_BASE = os.getenv("OPENJIUWEN_API_BASE")
@@ -134,6 +136,50 @@ async def test_live_tool_turn(tmp_path: Path) -> None:
         tools = [envelope.payload for envelope in events if isinstance(envelope.payload, ToolEvent)]
         assert any(
             isinstance(tool, ToolEvent) and tool.name == "add" and tool.phase is LifecyclePhase.COMPLETED
+            for tool in tools
+        )
+    finally:
+        await harness.stop()
+
+
+async def test_live_tool_approval_gate(tmp_path: Path) -> None:
+    add_tool = _make_add_tool()
+    seen: list[ApprovalRequest] = []
+
+    async def approve(request: ApprovalRequest) -> ApprovalResponse:
+        seen.append(request)
+        return ApprovalResponse(request_id=request.request_id, approved=True, reason="live test allow")
+
+    harness = OpenJiuwenAdapter().create(
+        _live_config(
+            checkpoint_db_path=str(tmp_path / "live-checkpoints.db"),
+            tools=[add_tool],
+            require_tool_approval=True,
+            system_prompt=(
+                "You are a precise arithmetic assistant. You MUST call the provided add tool for "
+                "every arithmetic question; never compute the sum yourself. When finished, reply "
+                "with just the numeric result."
+            ),
+        )
+    )
+    await harness.start(_live_context(approvals=approve))
+    try:
+        receipt = await harness.send(
+            HarnessInput("Use the add tool to compute 19 + 23. Reply with just the number.")
+        )
+        events = await collect_turn(harness, receipt.turn_id, timeout=CONTRACT_TIMEOUT_S)
+        assert_turn_invariants(events, receipt.turn_id)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED, terminal.result
+        assert terminal.result is not None and terminal.result.final_text is not None
+        assert "42" in terminal.result.final_text
+        assert seen and seen[0].tool_name == "add"
+        assert dict(seen[0].arguments) == {"a": 19, "b": 23}
+        tools = [envelope.payload for envelope in events if isinstance(envelope.payload, ToolEvent)]
+        assert any(
+            isinstance(tool, ToolEvent)
+            and tool.name == "add"
+            and tool.phase is LifecyclePhase.COMPLETED
             for tool in tools
         )
     finally:
@@ -236,9 +282,11 @@ async def test_live_checkpoint_resume_across_harness_cycles(tmp_path: Path) -> N
     finally:
         await first.stop()
 
-    # New adapter instance, no explicit DB path: resume follows the DB path
-    # stored in the checkpoint and restores the conversation from disk.
-    second = OpenJiuwenAdapter().create(_live_config(system_prompt=system_prompt))
+    # New adapter instance configured with the same explicit DB path restores
+    # the conversation from disk; checkpoint data never selects a store path.
+    second = OpenJiuwenAdapter().create(
+        _live_config(system_prompt=system_prompt, checkpoint_db_path=db_path)
+    )
     await second.start(
         HarnessContext(
             agent_id="live-ckpt-agent",

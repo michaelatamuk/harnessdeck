@@ -15,6 +15,7 @@ MOCK_HARNESS_INFO = HarnessInfo(
             Capability.STEER,
             Capability.GRACEFUL_ABORT,
             Capability.FORCE_ABORT,
+            Capability.PAUSE_RESUME,
             Capability.CHECKPOINT,
             Capability.PERSISTENT_SESSION,
             Capability.HOST_TOOLS,
@@ -22,7 +23,9 @@ MOCK_HARNESS_INFO = HarnessInfo(
             Capability.MODEL_DISCOVERY,
         }
     ),
-    optional_host_capabilities=frozenset({HostCapability.TOOL_APPROVAL}),
+    optional_host_capabilities=frozenset(
+        {HostCapability.TOOL_APPROVAL, HostCapability.USER_INPUT}
+    ),
 )
 
 __all__ = ["MOCK_HARNESS_INFO"]

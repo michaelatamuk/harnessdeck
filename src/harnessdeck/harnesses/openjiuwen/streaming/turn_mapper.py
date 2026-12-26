@@ -18,8 +18,16 @@ from ....core.events.output.output_operation import OutputOperation
 from ....core.events.telemetry.usage_event import UsageEvent
 from ....core.models.turn.turn_result import TurnResult
 from ....runtime.supervision.emitter import Emit
-from ..support.constants import IGNORED_RAW_FRAMES, TOOL_CALL_FRAME, TOOL_ERROR_FRAME, TOOL_RESULT_FRAME
+from ..support.constants import (
+    IGNORED_RAW_FRAMES,
+    INTERACTION_FRAME,
+    TOOL_CALL_FRAME,
+    TOOL_ERROR_FRAME,
+    TOOL_RESULT_FRAME,
+)
 from ..support.serialization import as_mapping, json_safe, parse_tool_args, shorten, usage_tokens
+from .error_classifier import classify_openjiuwen_error
+from .interaction_request import OpenJiuwenInteractionRequest
 from .turn_state import OpenJiuwenTurnState
 
 
@@ -36,6 +44,10 @@ class OpenJiuwenTurnMapper:
             chunk_type = str(mapping.get("type", "")) if mapping is not None else ""
         payload_raw = getattr(chunk, "payload", None)
         payload = as_mapping(payload_raw) or {}
+
+        if chunk_type == INTERACTION_FRAME:
+            await self._handle_interaction_frame(state, payload_raw, payload, emit)
+            return
 
         if chunk_type == "llm_output":
             content = payload.get("content")
@@ -81,6 +93,7 @@ class OpenJiuwenTurnMapper:
             state.result_type = raw_result_type if isinstance(raw_result_type, str) else None
             raw_reason = payload.get("termination_reason")
             state.termination_reason = raw_reason if isinstance(raw_reason, str) else None
+            self._collect_answer_interactions(state, payload)
             return
 
         if chunk_type == TOOL_CALL_FRAME:
@@ -139,6 +152,55 @@ class OpenJiuwenTurnMapper:
             )
         )
 
+    async def _handle_interaction_frame(
+        self,
+        state: OpenJiuwenTurnState,
+        payload_raw: Any,
+        payload: Mapping[str, Any],
+        emit: Emit,
+    ) -> None:
+        value_raw = getattr(payload_raw, "value", None)
+        if value_raw is None:
+            value_raw = payload.get("value")
+        value = as_mapping(value_raw)
+        request = OpenJiuwenInteractionRequest.from_mapping(value) if value is not None else None
+        if request is not None:
+            state.add_interaction(request)
+            return
+        await emit(
+            RawEvent(
+                harness="openjiuwen",
+                name=INTERACTION_FRAME,
+                data=json_safe(payload_raw if payload_raw is not None else payload),
+            )
+        )
+
+    @staticmethod
+    def _collect_answer_interactions(
+        state: OpenJiuwenTurnState, payload: Mapping[str, Any]
+    ) -> None:
+        raw_state = payload.get("state")
+        if not isinstance(raw_state, list):
+            return
+        for item in raw_state:
+            item_map = as_mapping(item)
+            if item_map is None:
+                continue
+            inner = item_map.get("payload")
+            if isinstance(inner, Mapping):
+                value = inner.get("value")
+            else:
+                inner = item_map
+                value = inner.get("value")
+            value_map = as_mapping(value)
+            request = (
+                OpenJiuwenInteractionRequest.from_mapping(value_map)
+                if value_map is not None
+                else None
+            )
+            if request is not None:
+                state.add_interaction(request)
+
     async def finalize(self, state: OpenJiuwenTurnState, emit: Emit) -> TurnResult:
         result_type = (state.result_type or "answer").strip().lower()
         final_text = state.answer_output if state.answer_output is not None else state.streamed_answer
@@ -155,10 +217,13 @@ class OpenJiuwenTurnMapper:
             )
 
         if result_type == "error":
+            message = shorten(final_text) or "openjiuwen reported an error"
+            code, category, retryable = classify_openjiuwen_error(message)
             raise HarnessTurnError(
-                shorten(final_text) or "openjiuwen reported an error",
-                code="openjiuwen_turn_error",
-                category="harness",
+                message,
+                code=code,
+                category=category,
+                retryable=retryable,
             )
 
         if result_type not in {"answer", ""}:

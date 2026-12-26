@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ...core.enums.operations.capability import Capability
+from ...core.enums.operations.host_capability import HostCapability
 from ...core.models.harness.harness_info import HarnessInfo
 from .support.constants import ADAPTER_VERSION
 
@@ -18,7 +19,12 @@ OPENJIUWEN_HARNESS_INFO = HarnessInfo(
             Capability.PERSISTENT_SESSION,
             Capability.HOST_TOOLS,
             Capability.MCP_TOOLS,
+            Capability.MODEL_SELECTION,
+            Capability.MODEL_DISCOVERY,
         }
+    ),
+    optional_host_capabilities=frozenset(
+        {HostCapability.TOOL_APPROVAL, HostCapability.USER_INPUT}
     ),
 )
 
