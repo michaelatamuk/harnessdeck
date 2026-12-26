@@ -30,6 +30,14 @@ These are not code tasks, but they affect everything below.
 - [ ] **API stability promise:** pre-1.0, breaking changes allowed? Recommend documenting a `0.x` policy and freezing core protocol names at `0.2` or `0.3`.
 - [ ] **Telemetry defaults:** no telemetry by default; define opt-in OpenTelemetry / local diagnostics policy.
 - [ ] **Definition of “supported adapter”:** see the final checklist; agree on mandatory live tests vs opt-in live tests.
+- [ ] **Budget/cost policy:** decide default caps (time, tokens, spend), whether limits are enforced per turn/session/tenant, and what happens on exhaustion.
+- [ ] **Data retention/privacy policy:** decide how long raw events, logs, checkpoints, checkpointer DBs, and live-test artifacts are kept and how users delete them.
+- [ ] **Auth UX:** decide which login flows HarnessDeck itself owns (browser/device login, token refresh, keyring storage, multi-account profiles) vs delegating to each harness CLI.
+- [ ] **Sync vs async API:** keep async-first Python API; decide whether to add ergonomic synchronous wrappers.
+- [ ] **Out-of-scope declaration:** explicitly list non-goals (e.g., training/fine-tuning models, being an LLM gateway, emulating absent vendor features, migrating native sessions between vendors) so scope does not drift.
+- [ ] **Compatibility & deprecation policy:** define minimum supported Python/OS/adapter versions, how long deprecated fields/APIs live, and how breaking changes are announced.
+- [ ] **Documentation languages/owners:** English-first is assumed; decide whether Russian/Hebrew/Chinese docs are maintained and by whom.
+- [ ] **Support model:** community-only vs commercial support, issue response expectations, security disclosure contact, and release cadence.
 
 ---
 
@@ -146,6 +154,16 @@ These are not code tasks, but they affect everything below.
 - [ ] Add a small test that walks `__all__` of core/runtime and imports each symbol.
 - [ ] Add pre-commit hooks or a `make check`/`scripts/check.ps1` target for lint + type + tests.
 
+### A7. Error taxonomy, retry, rate-limit, and protocol-version policy (P1)
+
+- [ ] Define a stable error taxonomy (codes, categories, retryability, safe-message rules, provider details placement) and document it.
+- [ ] Define retry/backoff rules for transient failures (429/5xx/timeouts/disconnects), including `Retry-After`, jitter, caps, and which operations are never auto-retried.
+- [ ] Add optional per-turn/per-session retry policy (default off or conservative) and expose attempt history via diagnostics, not duplicate terminal events.
+- [ ] Define protocol version negotiation: currently adapter `protocol_version` must equal the runtime's exact version; add compatible-version ranges and tests for older/newer adapters.
+- [ ] Add tests/fixtures for old event/checkpoint JSON shapes and define migration/deprecation windows before external release.
+- [ ] Decide whether `HarnessInput.metadata` remains free-form or is superseded by typed options; define forward-compatibility rules for unknown fields.
+- [ ] Add a synchronization helper layer if desired (`run_sync`, context-manager convenience) without duplicating core logic.
+
 ---
 
 ## 3. Workstream B — Plugin SDK, registry, packaging, and release engineering (P0/P1)
@@ -163,6 +181,13 @@ These are not code tasks, but they affect everything below.
 - [ ] Add test coverage reporting and set a minimum threshold.
 - [ ] Add build artifacts verification (`python -m build`, wheel/sdist install test) and pre-release version bump process.
 - [ ] Consider `pyright`/`mypy` over tests as a second static check; document optional SDK typing gaps.
+- [ ] **Plugin trust & security:** entry-point loading executes third-party code at registry load. Decide trusted-by-default vs opt-in allowlist/signature policy, document it, and test failure behavior for broken/malicious plugins.
+- [ ] **Dependency-conflict audit:** test installing multiple extras together (openJiuwen pulls many dependencies); detect conflicts in CI; document recommended isolated environments/separate distributions where needed.
+- [ ] **Package bloat/size check:** measure wheel and extra install footprint; ensure optional heavy dependencies are never pulled by core.
+- [ ] **Entry-point naming/namespace review:** guard against accidental shadowing of built-ins (`mock`, `openjiuwen`), name squatting, and mismatches between entry-point name and `HarnessInfo.name`.
+- [ ] **Plugin catalog/conformance badge:** optional verified-adapter listing with SDK version compatibility and last-tested date.
+- [ ] **Docs generation:** auto-generate API reference from docstrings/type hints and validate examples in CI (doctest or executable snippets).
+- [ ] **Automated generated capability matrix:** derive per-adapter capability/version table from `HarnessInfo` + tests to prevent docs drift.
 
 ---
 
@@ -223,6 +248,17 @@ These are not code tasks, but they affect everything below.
 - [ ] Add conformance suite execution for openJiuwen beyond scenario tests.
 - [ ] Track openJiuwen 0.2 changes; pin upper bound and add compatibility tests for each supported version (`0.1.19`, `0.1.23.post1`, future).
 - [ ] Update README/docs whenever openJiuwen log/API behavior changes.
+
+### C7. Security, auth, and environment hardening (P0/P1)
+
+- [ ] **Untrusted checkpoint path risk:** when no `checkpoint_db_path` is configured, the adapter currently follows `checkpoint.data["checkpoint_db_path"]`. Restrict/validate this (explicit configured store wins; path allowlist/trusted checkpoints; never accept arbitrary paths from remote/untrusted checkpoint JSON).
+- [ ] Add TLS/proxy/custom-CA configuration tests (`verify_ssl`, corporate proxy env, self-signed cert guidance) and redact errors safely.
+- [ ] Validate auth failures (401/403/429) map to clear, safe error categories with retry hints where appropriate.
+- [ ] Verify no API keys/headers appear in logs, events, checkpoints, or raised error messages with explicit redaction tests.
+- [ ] Test SQLite store permissions/Windows ACL implications and cleanup behavior.
+- [ ] Confirm openJiuwen logs do not leak prompts/secrets unexpectedly and can be routed/disabled via documented config.
+- [ ] Add `OPENJIUWEN_*` env-var precedence tests and avoid accidental inheritance of unrelated `API_KEY`/`MODEL_NAME` values in multi-harness environments; document fallback order.
+- [ ] Test large tool outputs, unicode/non-ASCII paths, long Windows paths, read-only workspaces, and missing cwd.
 
 ---
 
@@ -382,6 +418,13 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 - [ ] Normalize cost/budget fields; map openJiuwen/Claude/Codex usage data correctly; define missing-cost semantics.
 - [ ] Structured logs with correlation IDs; keep stdout clean for CLI JSON.
 - [ ] Debug mode that records redacted event transcripts for adapter debugging; off by default.
+- [ ] **Untrusted checkpoints:** validate all checkpoint fields as untrusted input; disallow checkpoint-supplied file paths/URLs unless explicitly trusted; consider signed/encrypted checkpoints for remote use.
+- [ ] **Output safety:** truncate/redact tool and MCP results (including images/base64 and terminal escape sequences) before emitting events or rendering in CLI.
+- [ ] **Audit logs:** record approvals/denials, tool invocations, session creation/deletion, and policy changes without storing secrets.
+- [ ] **Local service security:** bind localhost by default, require auth for remote bind, validate Host/Origin/CORS, TLS for non-loopback, body/size limits.
+- [ ] **Secret storage:** optional OS keyring integration for credentials; never write keys to config/checkpoint/event files by default.
+- [ ] **Supply-chain:** lockfile/hash policy for optional extras, dependency vulnerability scanning, release provenance/signing.
+- [ ] **Workspace trust:** prompt or warn before running untrusted repositories/skills/hooks/MCP servers; document prompt-injection risks.
 
 ---
 
@@ -395,10 +438,135 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 - [ ] Docs site or MkDocs; quickstarts per adapter; migration from other tools; FAQ; troubleshooting (optional dependency install, auth, logs, checkpoints).
 - [ ] More examples: custom adapter template, checkpoint handoff, MCP stdio/HTTP, approval policy, live DeepSeek run, multi-turn CLI.
 - [ ] `CONTRIBUTING.md`, architecture diagrams, ADR index, changelog, release notes, roadmap sync with this plan.
+- [ ] Add shell completion and a concise `hd help`/error-code reference; keep argparse or adopt a CLI library only if justified by complexity.
+- [ ] Add a local web UI/dashboard prototype? Decide whether UI is in scope or explicitly deferred; if built, consume the wire protocol, not internal APIs.
+- [ ] Add sync convenience wrappers (`run_once`/`run_sync`) if user research shows async-only usage is a blocker.
+- [ ] Add docs search, versioned docs, 404/link checks, and analytics-free doc quality checks.
+- [ ] Add typed configuration file schema (JSON Schema for `config`/`AgentSpec`) and editor completion.
+- [ ] Add migration guides for every breaking change after first external release.
+- [ ] Collect user feedback channels (issues, discussions, design partners) and review plan quarterly.
 
 ---
 
-## 12. Testing and QA strategy (P0/P1 across all workstreams)
+## 12. Workstream K — Evaluation, benchmarks, and quality signals (P1)
+
+- [ ] Define representative benchmark task suites per harness class: repo bug fix, multi-file refactor, test generation, research, long-context task, tool + MCP task, approval/HITL task, abort/resume task, handoff task.
+- [ ] Pin models/providers and record adapter/SDK versions per benchmark run so comparisons are reproducible.
+- [ ] Measure success (tests passing, diff quality, artifact correctness), time-to-first-token, total latency, token usage, cost, tool-call counts, approval waits, and failure categories.
+- [ ] Build an internal leaderboard / matrix showing each harness adapter’s strengths, weaknesses, cost profile, and stability per release.
+- [ ] Add regression thresholds to CI: benchmark suites that fail on material quality/cost regressions.
+- [ ] Add live-test budgets/quotas and a dry-run mode so contributors do not accidentally spend unbounded money.
+- [ ] Add evaluation of cross-adapter switching/handoff quality: does a handoff artifact let another harness continue the task correctly?
+- [ ] Track adapter reliability metrics from local traces (startup failures, rate limits, aborts, checkpoint restore failures) in an opt-in diagnostics report.
+- [ ] Publish an honest benchmark methodology and limitations; do not market benchmarks without reproducibility notes.
+
+## 13. Workstream L — Orchestration, workflows, multi-agent, memory, and context (P1/P2)
+
+### Scope decision
+
+- [ ] Decide whether HarnessDeck stays a single-harness control plane with optional orchestration, or ships a first-class workflow/team layer. Document the boundary in an ADR.
+- [ ] Define a minimal workflow model if in scope: sequential/parallel steps, conditions, loops, retries, timeouts, approval gates, checkpoint/resume boundaries, cancellation propagation.
+- [ ] Define multi-agent team support: subagent/team hierarchy, delegation, shared workspace rules, budget inheritance, cancellation, nested approvals, team-level observability.
+- [ ] Decide whether cross-harness delegation (e.g., Codex or Claude as a tool/subagent inside another harness) is a supported feature or left to adapters; set recursion/depth limits.
+- [ ] Ensure team/subagent checkpoints are durable and do not silently lose child sessions on resume.
+
+### Memory, context, and instructions
+
+- [ ] Define session context/history ownership: what is native harness state vs HarnessDeck state; avoid duplicating transcripts as source of truth.
+- [ ] Define compaction policy and observability (compaction happened, tokens before/after) across adapters that support it.
+- [ ] Define long-term memory provider abstraction if in scope, including privacy, retention, deletion, and per-agent scoping.
+- [ ] Define portable instructions/skills discovery and precedence across `CLAUDE.md`, `AGENTS.md`, openJiuwen manifests, DSH profiles, and HarnessDeck context; make precedence visible to users.
+- [ ] Define skill bundle installation, versioning, conflict handling, and cleanup per adapter.
+- [ ] Define plan mode/goals/background jobs semantics if exposed through the common contract.
+- [ ] Add tests for instruction precedence and skill installation in at least two adapters.
+
+## 14. Workstream M — Interoperability, migration, and ecosystem protocols (P1/P2)
+
+- [ ] **Imports/exporters:** define conversions for Claude (`CLAUDE.md`, skills, settings), Codex (`AGENTS.md`, skills, config), openJiuwen agent templates/manifests, DSH profiles/patches; report lossy or unsupported fields instead of silently dropping them.
+- [ ] **Handoff artifact:** versioned JSON bundle (summary, decisions, changed files, artifacts, open tasks, verification commands) with export/import and validation; include tests for cross-harness continuation.
+- [ ] **A2A:** decide whether to expose HarnessDeck harnesses as A2A agents (Agent Card, tasks, streaming) and/or call remote A2A agents as tools.
+- [ ] **AG-UI / UI streaming:** optional event projection for web frontends; keep core event model independent.
+- [ ] **OpenAI-compatible protocols:** decide explicitly whether HarnessDeck serves OpenAI Responses/Chat Completions or only drives harnesses; avoid accidentally becoming a model gateway.
+- [ ] **MCP ecosystems:** consider MCP Registry/installed-server discovery, OAuth flows for remote MCP, and resource/prompt support beyond tools.
+- [ ] **ACP ecosystem:** track ACP v1/v2, registry entries, and client/agent compatibility; feed findings into Workstream G1.
+- [ ] **Editor/IDE integration:** decide whether to offer an ACP server/editor bridge, VS Code tasks, JetBrains/Zed integration, or leave editors to external ACP clients.
+- [ ] **Session migration:** explicitly document that native sessions cannot be migrated; provide handoff instead; never silently import a foreign transcript as native state.
+- [ ] **Third-party adapter catalog:** list community adapters with verified capability cards and version compatibility; include an “unverified/experimental” label.
+
+## 15. Workstream N — Reliability, performance, operations, and SLOs (P1/P2)
+
+### Failure injection and recovery
+
+- [ ] Add fault-injection fixtures: connection reset mid-stream, malformed JSON/SSE/JSON-RPC frames, 401/403/429/5xx responses, slow/hanging requests, duplicate or out-of-order notifications, server crash, missing final frame.
+- [ ] Define retry/backoff policy: which errors are retryable, max attempts, jitter, Retry-After handling, idempotency requirements, and no automatic retry after non-idempotent side effects.
+- [ ] Implement rate-limit awareness and clear quota/rate-limit error categories across adapters.
+- [ ] Test crash/restart recovery for runtime + adapters: in-flight turns, queued turns, pending approvals, MCP servers, checkpoints, orphaned child processes.
+- [ ] Add resource cleanup on `KeyboardInterrupt`/SIGINT/SIGTERM/Windows Ctrl+Break; kill subprocess trees/job objects; remove temp homes/worktrees/checkpoints if configured.
+- [ ] Test disk-full, read-only workspace, locked SQLite DB, corrupted checkpoint DB, missing logs directory, and unwritable default paths.
+- [ ] Add dead-letter/quarantine handling for failed scheduled/background jobs (once scheduling exists).
+
+### Performance and capacity
+
+- [ ] Define performance budgets: startup latency, time-to-first-token overhead, event mapping CPU, memory per session, max concurrent sessions, SSE/WebSocket throughput.
+- [ ] Benchmark and profile the event codec, BaseHarness queue, and each adapter’s mapping path; optimize large tool outputs and streaming chunks.
+- [ ] Limit/truncate large tool results, raw payloads, and diagnostic data with configurable caps; never hold unbounded memory per turn.
+- [ ] Soak-test long-running sessions, hundreds of turns, repeated checkpoint saves, and concurrent sessions; watch for leaks in SQLite engines, subprocesses, and event queues.
+- [ ] Define backpressure behavior when clients are slow or disconnected (pause/resume streams, spill to disk, or fail cleanly).
+
+### Operations (once a service exists)
+
+- [ ] Define SLOs (availability, turn success rate, p95 latency, approval latency) and alerting.
+- [ ] Add health/readiness endpoints, metrics, structured logs, trace correlation, and admin diagnostics.
+- [ ] Backup/restore and disaster recovery for session/checkpoint/event stores; upgrade/rollback procedure; schema migration jobs.
+- [ ] Capacity planning, queue limits, tenant quotas, and graceful degradation under provider outages.
+- [ ] Runbooks for common incidents: auth expiry, provider outage, stuck sessions, orphaned sandboxes, bad plugin rollout.
+- [ ] Data retention/cleanup jobs and storage reclamation.
+
+## 16. Workstream O — Legal, compliance, security governance, and community (P1)
+
+### Legal and compliance
+
+- [ ] Choose license and add `LICENSE`; verify compatibility with optional dependencies and any future copied/adapted code.
+- [ ] Review terms for each harness: Claude Agent SDK / Claude Code commercial terms and login constraints, Codex CLI/SDK terms, openJiuwen Apache-2.0, DeepSeek Harness MIT, model providers, MCP servers.
+- [ ] Add `THIRD_PARTY_NOTICES` / SBOM generation and dependency-license scanning in CI.
+- [ ] Confirm naming/trademark usage is descriptive only (no implied affiliation with Anthropic/OpenAI/DeepSeek/Huawei/openJiuwen).
+- [ ] Define privacy/data-processing documentation: what is stored locally, retention/deletion, telemetry opt-in, checkpoint/log contents, data residency for hosted deployments.
+- [ ] Check export-control/sanctions and enterprise security-questionnaire requirements if distributing commercially.
+- [ ] Define contributor licensing (CLA/DCO) and copyright headers if required.
+
+### Security governance
+
+- [ ] Maintain a threat model and security policy with a responsible-disclosure channel.
+- [ ] Add dependency scanning, secret scanning, SAST, and release artifact signing/provenance (e.g., SLSA/Sigstore) before public releases.
+- [ ] Plugin trust model: decide whether third-party adapters are trusted code, add optional allowlist/signature verification, protect against namespace squatting, and document that loading an entry point executes code.
+- [ ] Security review before 1.0 covering authN/Z, localhost binding/CORS/TLS, sandbox boundaries, injection paths, checkpoint integrity, MCP OAuth, and plugin supply chain.
+- [ ] Publish a security checklist for adapter authors (secrets, child processes, path handling, permission modes).
+
+### Community, docs governance, and product
+
+- [ ] Add `CONTRIBUTING.md`, code of conduct, issue/PR templates, good-first-issue list, and support policy.
+- [ ] Define release cadence and semantic versioning/deprecation policy; add `CHANGELOG.md` and release notes template.
+- [ ] Generate API reference docs (mkdocstrings/Sphinx/TypeDoc for future TS), add docs link checker + tested code snippets in CI.
+- [ ] Version the docs; archive release-specific docs; keep upgrade guides for breaking changes.
+- [ ] Decide documentation languages (English first; Russian/Hebrew/Chinese only with maintenance owners).
+- [ ] Build a docs site/landing page with clear “what HarnessDeck is / is not”; include architecture diagram and capability matrix per adapter/version.
+- [ ] Run design-partner feedback loops, publish roadmap and benchmark reports responsibly.
+- [ ] Decide commercial model/support tiers if the product is commercial; do not bake business logic into core.
+
+### ADR backlog (write before/with implementation)
+
+- [ ] ADR: protocol version negotiation and compatibility policy.
+- [ ] ADR: event and checkpoint schema versioning/evolution (including trust boundaries for checkpoint-provided paths).
+- [ ] ADR: plugin packaging, discovery, trust, and namespacing.
+- [ ] ADR: authentication/secrets handling and subscription vs API-key harnesses.
+- [ ] ADR: HITL approval/interaction semantics across adapters.
+- [ ] ADR: budgets, cost accounting, and structured output contract.
+- [ ] ADR: transport/wire protocol and multi-tenancy model.
+- [ ] ADR: workflow/team/memory scope (what stays out of core).
+- [ ] ADR: cross-harness handoff and import/export semantics.
+- [ ] ADR: error taxonomy and retry/rate-limit policy.
+
+## 17. Testing and QA strategy (P0/P1 across all workstreams)
 
 ### Test pyramid
 
@@ -422,10 +590,19 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 - [ ] Entry point real-wheel discovery + name mismatch behavior.
 - [ ] Stale docs/terminology scan (optional CI grep for `driver` outside ADR/history).
 - [ ] Flakiness policy for live tests (retry policy, timeouts, token budget, model pin).
+- [ ] Untrusted `checkpoint.data` tests: arbitrary `checkpoint_db_path`, path traversal, malformed checkpoint JSON, mismatched ownership.
+- [ ] Auth/TLS/proxy tests: invalid key, expired token, custom CA, HTTP(S)_PROXY, NO_PROXY, non-ASCII credentials failure paths (without logging secrets).
+- [ ] Fault-injection tests for every transport: truncated SSE/NDJSON/JSON-RPC, duplicate terminal, unknown event types, out-of-order updates, slow consumer, dropped connection.
+- [ ] Process-cleanup tests: MCP stdio child termination, openJiuwen Runner stop, orphan detection, Ctrl+C/SIGTERM/Windows interrupt behavior.
+- [ ] Filesystem edge tests: long Windows paths, spaces/Unicode paths, read-only workspace, missing cwd, disk-full simulation, locked SQLite.
+- [ ] Rate-limit/retry tests: 429 with Retry-After, 5xx transient, no retry after non-idempotent side effects, exhaustion behavior.
+- [ ] Cross-version tests: Python 3.11/3.12/3.13; adapter SDK lower/upper supported versions; old checkpoint/event JSON fixtures.
+- [ ] Benchmark and budget guard tests: live suite refuses to run without explicit spend cap/consent.
+- [ ] Tests that every adapter stops/cleans up even if its SDK ignores cancellation or raises in `_abort`/`_close`.
 
 ---
 
-## 13. Release milestones (suggested)
+## 18. Release milestones (suggested)
 
 ### Milestone 0.2 — Contract hardening + plugin kit (next)
 
@@ -453,6 +630,11 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 - [ ] Workstreams H/I essentials: daemon, JSON-RPC/HTTP, event replay, persistent session store, OTel, approval service, budgets.
 - [ ] Exit criteria: remote client can run/resume/approve sessions across process restart; load/backpressure tests pass.
 
+### Milestone 0.8 — Evaluation, interoperability, reliability, and compliance
+
+- [ ] Workstreams K–O essentials: benchmark suite and quality baseline, handoff/import-export prototype, A2A/AG-UI decisions, fault-injection/soak tests, SLOs if hosted, legal/license review, security review, docs site/release policy.
+- [ ] Exit criteria: reproducible benchmark report, third-party adapter conformance badge, documented security/privacy posture, no open P0 audit findings.
+
 ### Milestone 1.0 — Stable public release
 
 - [ ] Freeze protocol v1/v0.x policy, plugin API stability, docs, security review, performance baselines, support matrix, license, release process.
@@ -460,7 +642,7 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 
 ---
 
-## 14. Forgotten-item audit and self-critique
+## 19. Forgotten-item audit and self-critique
 
 ### What went well so far
 
@@ -483,6 +665,33 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 - **Test scope skew:** mock contract suite is broad; openJiuwen has scenario integration tests but does not run the full contract suite; future adapters need uniform conformance.
 - **CLI is basic:** no interactive approvals, resume, config files, session listing, or adapter diagnostics; auto-approve flag is convenient for tests but must not become a dangerous default.
 - **OpenJiuwen interrupt behavior is unresolved:** mapping interrupts to `FAILED` is safe but incomplete; HITL is a major openJiuwen capability gap.
+- **Untrusted checkpoint path handling is a concrete security gap:** a supplied checkpoint can currently direct the openJiuwen adapter to an arbitrary SQLite `checkpoint_db_path` when none is configured; treat checkpoints as untrusted input and restrict this before remote/service use.
+- **Error/retry/rate-limit policy is missing:** adapters map errors ad hoc; there is no shared taxonomy or retry/backoff/429 handling, so clients cannot reliably decide whether to retry or surface limits.
+- **No auth UX/flow plan yet:** native subscription logins, token refresh, multi-account profiles, and OS keyring storage are not designed; only env-based API keys are documented.
+- **Dependency-conflict risk is unmeasured:** openJiuwen’s large dependency tree may conflict with Claude/Codex/OpenAI SDKs in one environment; separate distributions/virtualenvs may be necessary.
+- **No workflow/team/memory layer decision:** the core is single-agent; users asking for agent teams, workflows, shared memory, compaction, or background jobs currently depend entirely on one vendor harness.
+- **No interoperability/import-export story yet:** CLAUDE.md/AGENTS.md/skills/config conversion, A2A/AG-UI surfaces, and handoff formats are not specified.
+- **No evaluation or reliability baseline:** there are tests, but no benchmark suite, quality/cost/latency baseline, SLOs, or soak/fault-injection matrix; “works on my machine” is not yet measured.
+- **Legal/ToS edge cases unexamined:** Claude Agent SDK subscription rules, vendor CLI redistribution, model ToS, MCP server terms, and trademark usage need review before commercial release.
+- **Documentation is code-adjacent and can drift:** no generated API reference, docs tests, versioned docs, or capability-matrix automation yet.
+- **Windows-first bias:** most testing happened on Windows with openJiuwen; shell behavior, signals, file permissions, and path edge cases on Linux/macOS are unproven.
+
+### Breadth audit — second pass checklist
+
+Use this checklist when reviewing whether the plan covers every dimension, not only code tasks:
+
+- [ ] **Product:** positioning, non-goals, pricing/licensing, supported personas, design partners, support model.
+- [ ] **Architecture:** contract versioning, schema evolution, transport, concurrency, global state, process/sandbox lifecycle, dependency isolation.
+- [ ] **Adapters:** mock, openJiuwen, Claude, Codex, DeepSeek Harness, ACP, framework-style adapters (OpenAI Agents SDK, Google ADK, PydanticAI, Microsoft Agent Framework, LangGraph, Mastra).
+- [ ] **Protocols:** MCP, ACP, A2A, AG-UI, OpenAI-compatible surfaces, JSON-RPC/SSE/WebSocket, NDJSON codecs, schema generation.
+- [ ] **Capabilities:** streaming, tools, MCP, steering, abort, pause/resume, checkpoints/fork/resume, model controls, structured output, budgets, multimodal, skills, subagents, memory, compaction, plan/goal flows.
+- [ ] **Reliability:** timeouts, retries, backoff, rate limits, idempotency, failure injection, crash recovery, orphan cleanup, soak/load tests, SLOs.
+- [ ] **Security/privacy:** authN/Z, secrets/keyring, redaction, untrusted checkpoints/config, prompt injection, workspace trust, sandbox boundaries, audit logs, data retention, encryption, localhost/remote exposure.
+- [ ] **Supply chain/legal:** license compatibility, third-party notices/SBOM, dependency and secret scanning, release signing, ToS, trademarks, contributor licensing, privacy policy.
+- [ ] **Evaluation:** reproducible benchmarks, success/cost/latency metrics, regression thresholds, live-test spend guards, honest reporting.
+- [ ] **Developer experience:** plugin template/conformance kit, sync + async ergonomics, CLI/UX, error catalog, docs site/API reference, tested examples, shell completion.
+- [ ] **Community/release:** contributing guide, code of conduct, issue/PR templates, changelog, semantic versioning, deprecation policy, versioned docs, release cadence, roadmap communication.
+- [ ] **Operations:** deployment, observability, backups/restore, upgrades/rollbacks, capacity, quotas, incident runbooks, multi-tenancy, data residency (if hosted).
 
 ### Things easy to forget (explicitly check these in every milestone)
 
@@ -504,6 +713,15 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 - [ ] Adapter-specific native features (hooks, skills, subagents, profiles, plugin systems) without leaking native objects into the public contract.
 - [ ] Test flakiness, live-cost budgets, timeouts, and graceful skip when credentials/harnesses are absent.
 - [ ] Backward compatibility/deprecation plan once external users exist.
+- [ ] Plugin trust model/signatures/allowlists and namespace squatting; loading an entry point executes third-party code.
+- [ ] Dependency-conflict testing across extras and a lowest/highest supported adapter-SDK version matrix.
+- [ ] Untrusted checkpoint/input path handling and checkpoint integrity for remote/hosted use.
+- [ ] Auth UX (browser/device login, token refresh, keyring, multi-account) and rate-limit handling.
+- [ ] Sync convenience API vs async-only ergonomics; interactive terminal/UI behavior on Windows/Linux.
+- [ ] Documentation generations: API reference, versioned docs, tested snippets, link checks, capability matrix automation.
+- [ ] Evaluation/benchmark and performance/soak baselines before marketing quality claims.
+- [ ] Legal review of vendor terms, third-party notices, SBOM, trademarks, privacy/data-retention policy.
+- [ ] Explicit non-goals/out-of-scope statement to prevent feature creep.
 
 ### Open questions for the product owner
 
@@ -514,10 +732,15 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 - [ ] Must-have for v0.2: HITL approvals across all adapters, or more adapters without HITL?
 - [ ] Acceptable live-test budget and which model/endpoint should CI use?
 - [ ] Windows-only or cross-platform support commitment?
+- [ ] Is a workflow/team/memory layer in scope for HarnessDeck, or should it stay adapter-native?
+- [ ] Plugin trust policy: should third-party harness adapters be trusted by default, or require explicit allowlisting/signatures?
+- [ ] Default budget/cost policy and whether HarnessDeck should enforce spend caps itself.
+- [ ] Is A2A/AG-UI/OpenAI-compatible serving in scope, or explicitly out of scope?
+- [ ] Do we need hosted/multi-tenant service at all, or is local-first the product?
 
 ---
 
-## 15. Definition of done for any harness adapter
+## 20. Definition of done for any harness adapter
 
 - [ ] Package under `harnesses/<name>/` with one primary class per module and meaningful file names.
 - [ ] `adapter.py` exposes `HarnessInfo` + `create(config)`; no vendor imports at module import time.
@@ -533,3 +756,10 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 - [ ] Adapter docs, README capability row, architecture table, changelog, and example updated.
 - [ ] `ruff`, `mypy --strict`, full pytest suite, and clean-install smoke test pass.
 - [ ] Child processes, temp homes, checkpoints, logs, MCP servers, and resources are cleaned up.
+- [ ] Auth failures, rate limits/429, 5xx, timeouts, TLS/proxy/custom-CA behavior are mapped and tested; no retries after unsafe side effects.
+- [ ] Fault-injection tests pass (truncated streams, malformed frames, duplicate/out-of-order events, dropped connection, crash/restart).
+- [ ] Large outputs, binary data, Unicode/long paths, read-only workspaces, and Windows/Linux differences are covered or explicitly documented.
+- [ ] Security checklist complete: untrusted inputs/checkpoints, redaction tests, child env allowlist, workspace trust, plugin trust, log hygiene.
+- [ ] Live tests are opt-in, spend-capped, documented, and never required for the basic offline test suite.
+- [ ] Benchmark/performance numbers captured for the adapter; no unbounded buffering or obvious leak in soak tests.
+- [ ] Capability matrix/docs generated or verified against `HarnessInfo`; examples/docs code blocks tested.
