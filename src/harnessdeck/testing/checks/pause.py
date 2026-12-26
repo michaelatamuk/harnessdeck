@@ -35,6 +35,15 @@ async def _expect(exc_type: type[BaseException], call: Callable[[], Awaitable[ob
     raise AssertionError(f"expected {exc_type.__name__}")
 
 
+async def _wait_running(harness: object, timeout: float = 5.0) -> None:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        if getattr(harness, "state", None) is HarnessState.RUNNING:
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError("timed out waiting for harness to enter RUNNING")
+
+
 async def _wait_first_delta(seen: list[object], timeout: float = 20.0) -> None:
     deadline = asyncio.get_running_loop().time() + timeout
     while asyncio.get_running_loop().time() < deadline:
@@ -128,7 +137,7 @@ async def check_abort_while_paused_ends_turn(profile: ConformanceProfile) -> Non
     try:
         receipt = await harness.send(HarnessInput(scenario.prompt))
         collecting = asyncio.create_task(collect_turn(harness, receipt.turn_id, timeout=10))
-        await asyncio.sleep(0.02)
+        await _wait_running(harness)
         await harness.pause()
         assert_harness_state(harness, HarnessState.PAUSED)
         await harness.abort(mode=AbortMode.GRACEFUL)
@@ -156,7 +165,7 @@ async def check_stop_while_paused_finishes_cycle(profile: ConformanceProfile) ->
     try:
         receipt = await harness.send(HarnessInput(scenario.prompt))
         collecting = asyncio.create_task(collect_turn(harness, receipt.turn_id, timeout=10))
-        await asyncio.sleep(0.02)
+        await _wait_running(harness)
         await harness.pause()
         await harness.stop()
         assert_harness_state(harness, HarnessState.STOPPED)
