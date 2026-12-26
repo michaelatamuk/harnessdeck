@@ -15,13 +15,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 
-from common import (
-    add_harness_argument,
-    make_add_tool,
-    openjiuwen_config,
-    prepare_openjiuwen_logging,
-    stream_and_print,
-)
+from common import add_harness_argument, stream_and_print
+from common.profiles import tools_scenario
 
 from harnessdeck import Runtime
 
@@ -30,33 +25,17 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     add_harness_argument(parser)
     args = parser.parse_args()
-
-    if args.harness == "openjiuwen":
-        prepare_openjiuwen_logging()
-        config = openjiuwen_config(
-            max_iterations=4,
-            system_prompt=(
-                "Use the add tool for arithmetic and reply briefly. "
-                "You MUST call the add tool instead of computing the sum yourself."
-            ),
-        )
-        instructions = "Use the add tool for arithmetic and reply briefly."
-        prompt = "Use the add tool to compute 12 + 30. Reply with just the number."
-    else:
-        config = None
-        instructions = ""
-        prompt = 'tool:add {"a": 12, "b": 30}'
+    scenario = tools_scenario(args.harness)
 
     runtime = Runtime()
     async with await runtime.open(
         args.harness,
         agent_name="tools-demo",
         workspace=".",
-        instructions=instructions,
-        config=config,
-        tools=[make_add_tool()],
+        **scenario.open_kwargs,
     ) as session:
-        await stream_and_print(session, prompt)
+        for prompt in scenario.prompts:
+            await stream_and_print(session, prompt)
 
 
 if __name__ == "__main__":

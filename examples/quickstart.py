@@ -13,7 +13,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 
-from common import add_harness_argument, openjiuwen_config, stream_and_print
+from common import add_harness_argument, stream_and_print
+from common.profiles import quickstart_scenario
 
 from harnessdeck import Runtime
 
@@ -22,25 +23,17 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     add_harness_argument(parser)
     args = parser.parse_args()
-
-    if args.harness == "openjiuwen":
-        config = openjiuwen_config(system_prompt="Answer briefly and exactly.")
-        instructions = "Reply with exactly the words: Hello from HarnessDeck."
-        prompt = "Say hello."
-    else:
-        config = None
-        instructions = ""
-        prompt = "hello HarnessDeck"
+    scenario = quickstart_scenario(args.harness)
 
     runtime = Runtime()
     async with await runtime.open(
         args.harness,
         agent_name="quickstart",
         workspace=".",
-        instructions=instructions,
-        config=config,
+        **scenario.open_kwargs,
     ) as session:
-        await stream_and_print(session, prompt)
+        for prompt in scenario.prompts:
+            await stream_and_print(session, prompt)
 
 
 if __name__ == "__main__":

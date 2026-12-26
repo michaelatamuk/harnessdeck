@@ -1,11 +1,12 @@
 """Persist and resume one native session across two harness cycles.
 
-Defaults to the in-memory mock harness. Pass ``--harness openjiuwen`` to use a
-real openJiuwen model with a temporary SQLite checkpoint store (requires the
-OPENJIUWEN_* environment variables).
+Works with either harness:
 
     python examples/checkpoint_resume.py
     python examples/checkpoint_resume.py --harness openjiuwen
+
+The mock harness keeps sessions in memory; openJiuwen uses a temporary SQLite
+checkpoint store created by its setup profile (requires OPENJIUWEN_* variables).
 """
 
 from __future__ import annotations
@@ -14,9 +15,9 @@ import argparse
 import asyncio
 import tempfile
 from pathlib import Path
-from typing import Any
 
-from common import add_harness_argument, openjiuwen_config, stream_and_print
+from common import add_harness_argument, stream_and_print
+from common.profiles import checkpoint_scenario
 
 from harnessdeck import ResumePolicy, Runtime
 
@@ -27,25 +28,15 @@ async def main() -> None:
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="harnessdeck-example-") as temp_dir:
-        config: dict[str, Any] | None = None
-        instructions = ""
-        if args.harness == "openjiuwen":
-            checkpoint_db = str(Path(temp_dir) / "checkpoints.db")
-            config = openjiuwen_config(checkpoint_db_path=checkpoint_db, max_iterations=4)
-            instructions = "Remember details the user asks you to remember."
-            first_prompt = "Remember this codeword exactly: COBALT-42. Reply with OK only."
-            recall_prompt = "What was the codeword? Reply with the codeword only."
-        else:
-            first_prompt = "remember cobalt"
-            recall_prompt = "recall"
-
+        scenario = checkpoint_scenario(args.harness, temp_dir=Path(temp_dir))
+        first_prompt, recall_prompt = scenario.prompts
         runtime = Runtime()
+
         async with await runtime.open(
             args.harness,
             agent_name="checkpoint-demo",
             workspace=".",
-            instructions=instructions,
-            config=config,
+            **scenario.open_kwargs,
         ) as first:
             await stream_and_print(first, first_prompt)
             checkpoint = await first.export_checkpoint()
@@ -60,10 +51,9 @@ async def main() -> None:
             args.harness,
             agent_name="checkpoint-demo",
             workspace=".",
-            instructions=instructions,
-            config=config,
             checkpoint=checkpoint,
             resume_policy=ResumePolicy.REQUIRE,
+            **scenario.open_kwargs,
         ) as resumed:
             await stream_and_print(resumed, recall_prompt)
             print(f"resumed native_session={resumed.native_session_id}")

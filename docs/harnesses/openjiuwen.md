@@ -375,7 +375,7 @@ HarnessDeck harness, openJiuwen can emit import-time INFO registration logs to
 stdout and create `./logs` before the adapter takes control. Call
 `OpenJiuwenLogging.apply(console_logs=False)` (exported from
 `harnessdeck.harnesses.openjiuwen`) before importing openJiuwen tool/module code
-when clean stdout matters; `examples/openjiuwen/native_tools.py` demonstrates this.
+when clean stdout matters; the generic examples' openJiuwen setup profile does this before creating the native ask-user rail.
 The adapter's own lazy import path applies routing before importing heavy SDK
 modules, so it is clean by default.
 
@@ -513,7 +513,7 @@ Test layout:
   checkpoint path/store helpers, Runner lease, logging rewrites.
 
 The full offline suite passed on both openJiuwen `0.1.19` and `0.1.23.post1`
-(219 passed, 1 skipped live module) at the time of writing.
+(222 passed, 1 skipped live module) at the time of writing.
 
 ### Live tests (opt-in)
 

@@ -5,9 +5,9 @@ Works with either harness:
     python examples/user_input.py
     python examples/user_input.py --harness openjiuwen
 
-The mock harness uses its ``ask:`` prompt command; openJiuwen uses a native
-``record_color`` tool and a small rail that raises an ``ask_user`` interrupt.
-Both reach the same host ``UserInputHandler``.
+The example script only supplies a host ``UserInputHandler``. The harness setup
+profile supplies the mock ``ask:`` prompt or the native openJiuwen tool/rail
+that raises an ``ask_user`` interrupt.
 """
 
 from __future__ import annotations
@@ -15,14 +15,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 
-from common import (
-    add_harness_argument,
-    make_ask_user_interrupt_rail,
-    make_record_color_tool,
-    openjiuwen_config,
-    prepare_openjiuwen_logging,
-    stream_and_print,
-)
+from common import add_harness_argument, stream_and_print
+from common.profiles import user_input_scenario
 
 from harnessdeck import Runtime, UserInputRequest, UserInputResponse
 
@@ -40,35 +34,17 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     add_harness_argument(parser)
     args = parser.parse_args()
-
-    if args.harness == "openjiuwen":
-        prepare_openjiuwen_logging()
-        config = openjiuwen_config(
-            rails=[make_ask_user_interrupt_rail()],
-            max_iterations=4,
-            system_prompt=(
-                "You are a color assistant. You MUST call the record_color tool when "
-                "asked to record a favorite color."
-            ),
-        )
-        instructions = "Use the record_color tool to record the user's favorite color."
-        prompt = "Record my favorite color using the record_color tool."
-    else:
-        config = None
-        instructions = ""
-        prompt = "ask:What is your favorite color?"
+    scenario = user_input_scenario(args.harness, user_inputs=answer)
 
     runtime = Runtime()
     async with await runtime.open(
         args.harness,
         agent_name="user-input-demo",
         workspace=".",
-        instructions=instructions,
-        config=config,
-        tools=[make_record_color_tool()],
-        user_inputs=answer,
+        **scenario.open_kwargs,
     ) as session:
-        await stream_and_print(session, prompt)
+        for prompt in scenario.prompts:
+            await stream_and_print(session, prompt)
 
 
 if __name__ == "__main__":

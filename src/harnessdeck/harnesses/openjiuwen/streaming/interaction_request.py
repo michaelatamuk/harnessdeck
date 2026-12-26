@@ -51,6 +51,8 @@ class OpenJiuwenInteractionRequest:
         metadata_map = metadata if isinstance(metadata, Mapping) else {}
         raw_kind = value.get("interrupt_kind") or metadata_map.get("interrupt_kind") or ""
         raw_questions = value.get("questions")
+        if raw_questions is None:
+            raw_questions = metadata_map.get("questions")
         questions: tuple[Mapping[str, Any], ...] = ()
         if isinstance(raw_questions, list):
             questions = tuple(dict(item) for item in raw_questions if isinstance(item, Mapping))
