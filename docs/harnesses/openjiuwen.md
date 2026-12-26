@@ -31,7 +31,8 @@ The optional extra declares `openjiuwen>=0.1.19,<0.2` and `aiosqlite>=0.22`
 | `model_selection` / `model_discovery` | Yes for models listed in `config["models"]` (defaults to the configured `model_name`), including configured reasoning efforts via `set_model(effort=...)` |
 | Agent Skills | Yes - local `config["skills"]` and GitHub `config["remote_skills"]`; registers skills with openJiuwen and exposes the skill prompt plus `read_file` |
 | `pause_resume` | No - the adapter wraps single-agent `ReActAgent` turns, which have no pause/resume; openJiuwen's team runtime pause is outside this adapter |
-| `structured_output` / `budgets` | No - not part of the current core contract; the adapter exposes `max_iterations`, `max_tokens`, and token usage, not a per-turn budget or output schema |
+| `structured_output` | No - not currently wired by this adapter. openJiuwen's team/tiny-agent layers implement it with a `structured_output` tool + finish rail; the core `ReActAgent` wrapped here has no first-class schema option |
+| `budgets` | No - not advertised; the adapter exposes `max_iterations`, `max_tokens`, reasoning config, and token usage, not a per-turn cost/token budget |
 | Host `tool_approval` (optional) | Yes - `require_tool_approval` gate plus native openJiuwen permission/confirm interrupts |
 | Host `user_input` (optional) | Yes - native openJiuwen `ask_user` interrupts |
 
@@ -560,11 +561,15 @@ openJiuwen's own import graph.
 - **Pause/resume** is not supported for the adapter's single-agent `ReActAgent`
   turns. openJiuwen 0.1.23 has pause support in `TeamRunner` for team runtimes,
   not for `ReActAgent` turns.
-- **Structured output and budgets** are not part of the current core contract
-  and are not advertised. The SDK's `ModelRequestConfig` has extra fields and
-  LLM-layer response-format translation, and `ReActAgent` has `max_iterations`;
-  the adapter does not expose an output schema or a per-turn cost/token budget
-  (it does expose `max_iterations`, `max_tokens`, reasoning, and token usage).
+- **Structured output** is not currently exposed by this adapter. The
+  single-agent `ReActAgent` it wraps has no first-class schema/response-format
+  option. openJiuwen's own team/tiny-agent layers implement structured output
+  by mounting a `structured_output` tool (whose input schema is the requested
+  JSON Schema) plus a finish rail. Wiring that pattern into this adapter would
+  be an adapter feature, not an openJiuwen limitation.
+- **Budgets** are not advertised. `ReActAgent` has `max_iterations` and token
+  usage, and the adapter exposes `max_tokens`, reasoning, and token usage, but
+  there is no per-turn cost/token or USD budget contract.
 - **Agent Skills**: local and GitHub-downloaded skills are supported via
   `config["skills"]` / `config["remote_skills"]`; openJiuwen `DeepAgent`
   `AgentTemplateSpec` templates remain not exposed because they target

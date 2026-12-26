@@ -4,13 +4,13 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
-    <img src="docs/assets/banner-light.svg" alt="HarnessDeck — One Python API. Every agent harness." width="100%">
+    <img src="docs/assets/banner-light.svg" alt="HarnessDeck — Switch agent harnesses without rewriting your app. One Python API for Claude Code, Codex, DeepSeek Harness, openJiuwen, and ACP agents." width="100%">
   </picture>
 </p>
 
 <p align="center">
-  <strong>The control plane for agent harnesses.</strong><br>
-  <sub>One contract for sessions, streaming, tools, MCP, approvals, and checkpoints — across Claude Code, Codex, DeepSeek Harness, openJiuwen, and ACP.</sub>
+  <strong>One Python API for Claude Code, Codex, DeepSeek Harness, openJiuwen, and ACP agents.</strong><br>
+  <sub>Sessions, streaming, host tools, MCP, approvals, user questions, and checkpoints — normalized behind one contract.</sub>
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@
   <a href="#documentation">Docs</a>
 </p>
 
-HarnessDeck is an independent Python library and CLI for driving many agent harnesses through one API. It standardizes everything around the agent loop — sessions, ordered event streams, host tools, MCP servers, approvals, user questions, checkpoints, and cancellation — while each harness keeps its own native models, tools, and authentication. It is not an agent framework or a model gateway: it is the layer between your application and the runtime that does the work.
+HarnessDeck is an independent Python library and CLI that sits between your application and the agent runtime. Each harness keeps its own models, tools, and native authentication; your app sees one stable contract for the whole agent loop. It is not an agent framework or a model gateway.
 
 **A good fit for:** multi-harness chat UIs · agent evaluation and benchmarking · coding-agent routers · IDE and desktop integrations · automated remediation and CI.
 
@@ -106,7 +106,7 @@ Install an extra with `pip install -e ".[name]"`. Codex and ACP use their own CL
 
 ## Capabilities at a glance
 
-Every adapter streams normalized events. Everything else is declared explicitly:
+Every adapter streams normalized events. The matrix shows what each HarnessDeck adapter currently exposes and guarantees — not the full feature set of the underlying harness:
 
 | Capability | `claude` | `codex` | `deepseek` | `openjiuwen` | `acp` |
 |:--|:--:|:--:|:--:|:--:|:--:|
