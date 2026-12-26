@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core.enums import AbortMode, DeliveryMode, ResumePolicy
-from ..core.errors import ProtocolError, StateError
+from ..core.errors import ConfigurationError, ProtocolError, StateError
 from ..core.events import EventEnvelope, TurnLifecycle
 from ..core.interactions import ApprovalHandler
 from ..core.models import (
@@ -163,6 +163,10 @@ class Runtime:
 
         adapter = self.registry.get(harness)
         harness_instance = adapter.create(config or {})
+        if not isinstance(harness_instance, Harness):
+            raise ConfigurationError(
+                f"harness adapter {harness!r} create() did not return a Harness-compatible object"
+            )
         resume_policy = ResumePolicy(resume_policy)
 
         if checkpoint is not None and resume_policy is not ResumePolicy.NEW:

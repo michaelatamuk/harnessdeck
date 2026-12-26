@@ -96,7 +96,9 @@ async for envelope in session.turn_events(receipt.turn_id):
 
 Each adapter lives under `src/harnessdeck/harnesses/<name>/` and is imported
 lazily. See [docs/architecture.md](docs/architecture.md) for the contract and
-harness mapping.
+harness mapping, and
+[docs/harness-adapters.md](docs/harness-adapters.md) for how to write and
+register a new adapter.
 
 ### openJiuwen harness adapter
 
@@ -232,6 +234,7 @@ src/harnessdeck/
   cli/         # hd / hdeck
 docs/
   architecture.md
+  harness-adapters.md
   adr/0001-core-contract.md
   adr/0002-harness-adapter-naming.md
   harnesses/openjiuwen.md

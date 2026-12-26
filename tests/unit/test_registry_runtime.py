@@ -7,6 +7,7 @@ from harnessdeck import (
     CheckpointError,
     ConfigurationError,
     HarnessContext,
+    HarnessInfo,
     HarnessNotFoundError,
     HarnessState,
     ModelSelection,
@@ -48,13 +49,73 @@ def test_registry_registration_lookup_and_errors() -> None:
         registry.register(object())  # type: ignore[arg-type]
 
 
-def test_registry_accepts_a_factory_and_validates_it() -> None:
+def test_registry_accepts_a_class_and_factory_and_instantiates_them() -> None:
     registry = HarnessRegistry()
     created = registry.register(MockAdapter)
+    assert isinstance(created, MockAdapter), "an adapter class must be instantiated, not stored as a class"
     assert created.info.name == "mock"
+    assert registry.create("mock").info.name == "mock"
 
-    with pytest.raises(TypeError):
+    registry.unregister("mock")
+    factory_created = registry.register(lambda: MockAdapter())
+    assert isinstance(factory_created, MockAdapter)
+    assert registry.create("mock").info.name == "mock"
+
+    with pytest.raises(TypeError, match="HarnessInfo"):
         registry.register(lambda: object())  # type: ignore[arg-type,return-value]
+
+
+def test_registry_rejects_incomplete_adapter_surfaces() -> None:
+    registry = HarnessRegistry()
+
+    class _BadInfo:
+        info = object()
+
+        def create(self, config=None):  # type: ignore[no-untyped-def]
+            return None
+
+    class _NoCreate:
+        info = HarnessInfo(name="broken", version="0.1.0")
+
+    with pytest.raises(TypeError, match="HarnessInfo"):
+        registry.register(_BadInfo())  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="create"):
+        registry.register(_NoCreate())  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="instance, a class, or a zero-argument factory"):
+        registry.register(object())  # type: ignore[arg-type]
+
+
+def test_load_entry_points_instantiates_external_adapter(monkeypatch) -> None:
+    import harnessdeck.runtime.registry as registry_module
+
+    class _Entry:
+        name = "mock"
+
+        @staticmethod
+        def load():
+            return MockAdapter
+
+    registry = HarnessRegistry()
+    monkeypatch.setattr(registry_module, "entry_points", lambda group: [_Entry()])
+    registry.load_entry_points()
+    adapter = registry.get("mock")
+    assert isinstance(adapter, MockAdapter)
+    assert registry.create("mock").info.name == "mock"
+
+
+async def test_runtime_rejects_bad_harness_object_from_adapter() -> None:
+
+    class _BadHarnessAdapter:
+        info = HarnessInfo(name="broken", version="0.1.0")
+
+        def create(self, config=None):  # type: ignore[no-untyped-def]
+            return object()
+
+    registry = default_registry(load_entry_points=False)
+    registry.register(_BadHarnessAdapter(), replace=False)  # type: ignore[arg-type]
+    runtime = Runtime(registry)
+    with pytest.raises(ConfigurationError, match="did not return a Harness-compatible object"):
+        await runtime.open("broken")
 
 
 def test_default_registry_contains_mock() -> None:

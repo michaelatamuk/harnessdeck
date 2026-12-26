@@ -14,6 +14,17 @@ HARNESS_ENTRY_POINT_GROUP = "harnessdeck.harnesses"
 AdapterFactory = Callable[[], HarnessAdapter]
 
 
+def _construct_adapter(factory: Any) -> Any:
+    """Instantiate an adapter class or call a zero-argument factory."""
+
+    try:
+        return factory()
+    except Exception as exc:
+        raise TypeError(
+            f"could not construct harness adapter: {type(exc).__name__}: {exc}"
+        ) from exc
+
+
 class HarnessRegistry:
     """A small, explicit registry of harness adapters.
 
@@ -31,17 +42,26 @@ class HarnessRegistry:
         *,
         replace: bool = False,
     ) -> HarnessAdapter:
-        """Register an adapter instance or zero-argument factory."""
+        """Register an adapter instance, an adapter class, or a zero-argument factory."""
 
         instance: Any = adapter
-        if not (hasattr(instance, "info") and hasattr(instance, "create")):
+        if isinstance(instance, type):
+            instance = _construct_adapter(instance)
+        elif not hasattr(instance, "info") and not hasattr(instance, "create"):
+            # A plain factory function/callable has neither adapter attribute.
+            # Incomplete adapter objects (one attribute present) fall through to
+            # validation so the error names the missing/bad member.
             if not callable(instance):
-                raise TypeError("adapter must expose info/create or be a zero-argument factory")
-            instance = instance()
-        if not (hasattr(instance, "info") and hasattr(instance, "create")):
-            raise TypeError("adapter factory did not return a HarnessAdapter")
+                raise TypeError(
+                    "harness adapter must be an instance, a class, or a zero-argument factory"
+                )
+            instance = _construct_adapter(instance)
+        info = getattr(instance, "info", None)
+        if not isinstance(info, HarnessInfo):
+            raise TypeError("harness adapter must expose .info as a HarnessInfo instance")
+        if not callable(getattr(instance, "create", None)):
+            raise TypeError("harness adapter must expose a callable create(config) method")
         adapter_instance = cast(HarnessAdapter, instance)
-        info: HarnessInfo = adapter_instance.info
         name = info.name
         if name in self._adapters and not replace:
             raise ConfigurationError(f"harness {name!r} is already registered")

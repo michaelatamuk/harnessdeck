@@ -75,7 +75,9 @@ VS Code agent harnesses):
 
 `HarnessAdapter` exposes `info` and `create(config)`. Registration is handled by
 `HarnessRegistry`; third-party packages may publish under the
-`harnessdeck.harnesses` entry-point group.
+`harnessdeck.harnesses` entry-point group. See
+[harness-adapters.md](harness-adapters.md) for the technical plugin mechanism
+and enforcement layers.
 
 ## Turn lifecycle
 
