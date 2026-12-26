@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="430" viewBox="0 0 1000 430" role="img" aria-labelledby="title desc">
+  <title id="title">HarnessDeck terminal demo</title>
+  <desc id="desc">A terminal running the checkpoint_resume example with the mock harness: streamed answer, exported checkpoint, resumed session, history recall, and session deletion.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0D1424"/>
+      <stop offset="1" stop-color="#080D18"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="999" height="429" rx="20" fill="url(#bg)" stroke="#1E293B"/>
+  <path d="M 0.5 20 Q 0.5 0.5 20 0.5 L 980 0.5 Q 999.5 0.5 999.5 20 L 999.5 46 L 0.5 46 Z" fill="#111827"/>
+  <line x1="0.5" y1="46" x2="999.5" y2="46" stroke="#1E293B"/>
+  <circle cx="28" cy="23" r="6" fill="#FF5F57"/>
+  <circle cx="50" cy="23" r="6" fill="#FEBC2E"/>
+  <circle cx="72" cy="23" r="6" fill="#28C840"/>
+  <text x="500" y="28" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#94A3B8">checkpoint_resume.py — mock adapter</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14">
+    <text x="32" y="84" fill="#22D3EE">$</text>
+    <text x="48" y="84" fill="#E2E8F0">python examples/basics/checkpoint_resume.py --harness mock</text>
+
+    <text x="32" y="118" fill="#A78BFA">user&gt;</text>
+    <text x="88" y="118" fill="#F8FAFC">remember cobalt</text>
+
+    <text x="32" y="142" fill="#34D399">assistant&gt;</text>
+    <text x="128" y="142" fill="#F8FAFC">Stored: cobalt</text>
+
+    <text x="56" y="166" fill="#64748B">[finished] usage=4 tokens duration=43 ms</text>
+
+    <text x="32" y="204" fill="#FBBF24">checkpoint:</text>
+    <text x="128" y="204" fill="#E2E8F0">harness=mock sequence=2 native_session=mock-d92ad07bff4a</text>
+
+    <text x="32" y="242" fill="#A78BFA">user&gt;</text>
+    <text x="88" y="242" fill="#F8FAFC">recall</text>
+
+    <text x="32" y="266" fill="#34D399">assistant&gt;</text>
+    <text x="128" y="266" fill="#F8FAFC">Memory: cobalt</text>
+
+    <text x="56" y="290" fill="#64748B">[finished] usage=3 tokens duration=46 ms</text>
+
+    <text x="32" y="328" fill="#34D399">resumed</text>
+    <text x="96" y="328" fill="#E2E8F0">native_session=mock-d92ad07bff4a</text>
+    <text x="32" y="352" fill="#22D3EE">session deleted;</text>
+    <text x="168" y="352" fill="#E2E8F0">checkpoint: None</text>
+  </g>
+  <text x="968" y="404" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#475569">mock adapter · no credentials required</text>
+</svg>

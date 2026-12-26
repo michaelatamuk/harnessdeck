@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600" role="img" aria-labelledby="title desc">
+  <title id="title">HarnessDeck architecture</title>
+  <desc id="desc">Your Python app or CLI talks to HarnessDeck core, which normalizes sessions, turns, events, tools, MCP, approvals, and checkpoints across six harness adapters: mock, openJiuwen, Claude, Codex, DeepSeek, and ACP.</desc>
+  <defs>
+    <linearGradient id="coreFill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16213E"/>
+      <stop offset="1" stop-color="#0E172A"/>
+    </linearGradient>
+    <linearGradient id="flow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748B"/>
+    </marker>
+  </defs>
+  <rect x="0.5" y="0.5" width="1199" height="599" rx="28" fill="#0B1220" stroke="#1E293B"/>
+  <text x="44" y="48" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="12" font-weight="700" letter-spacing="2.4" fill="#64748B">HOW IT WORKS</text>
+
+  <!-- Your app -->
+  <rect x="40" y="132" width="228" height="300" rx="20" fill="#111827" stroke="#334155"/>
+  <text x="64" y="170" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="13" font-weight="700" letter-spacing="1.6" fill="#94A3B8">YOUR APP</text>
+  <text x="64" y="192" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="13" fill="#64748B">Python · CLI · tests</text>
+  <rect x="58" y="214" width="192" height="170" rx="12" fill="#0B1220" stroke="#1E293B"/>
+  <text x="72" y="240" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#93C5FD">runtime = Runtime()</text>
+  <text x="72" y="264" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#93C5FD">async with await runtime</text>
+  <text x="80" y="286" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#93C5FD">.open("codex", ...):</text>
+  <text x="88" y="310" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#C4B5FD">result = await</text>
+  <text x="96" y="332" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#C4B5FD">session.run(...)</text>
+  <text x="72" y="362" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#34D399"># same API, any harness</text>
+  <text x="64" y="410" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="12" fill="#94A3B8">host tools · MCP · approvals</text>
+  <text x="64" y="430" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="12" fill="#94A3B8">user input · checkpoints</text>
+
+  <!-- Arrow app -> core -->
+  <path d="M 276 282 L 344 282" stroke="#6366F1" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- Core -->
+  <rect x="352" y="86" width="404" height="430" rx="24" fill="url(#coreFill)" stroke="#3B82F6" stroke-opacity="0.45"/>
+  <rect x="352" y="86" width="404" height="6" rx="3" fill="url(#flow)"/>
+  <text x="380" y="136" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.8" fill="#F8FAFC">HarnessDeck</text>
+  <text x="381" y="158" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="13" fill="#94A3B8">one contract · one event model</text>
+
+  <rect x="380" y="184" width="348" height="40" rx="12" fill="#1E293B" stroke="#334155"/>
+  <text x="398" y="209" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#E2E8F0">Runtime  /  RuntimeSession</text>
+
+  <rect x="380" y="238" width="166" height="40" rx="12" fill="#111C33" stroke="#1E3A5F"/>
+  <text x="396" y="263" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="13" fill="#BFDBFE">Streaming events</text>
+  <rect x="562" y="238" width="166" height="40" rx="12" fill="#111C33" stroke="#1E3A5F"/>
+  <text x="578" y="263" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="13" fill="#BFDBFE">Tools &amp; MCP</text>
+
+  <rect x="380" y="290" width="166" height="40" rx="12" fill="#111C33" stroke="#1E3A5F"/>
+  <text x="396" y="315" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="13" fill="#BFDBFE">Approvals &amp; input</text>
+  <rect x="562" y="290" width="166" height="40" rx="12" fill="#111C33" stroke="#1E3A5F"/>
+  <text x="578" y="315" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="13" fill="#BFDBFE">Checkpoints</text>
+
+  <line x1="380" y1="356" x2="728" y2="356" stroke="#334155"/>
+  <text x="380" y="386" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="12" font-weight="700" letter-spacing="1.6" fill="#64748B">ONE ADAPTER CONTRACT</text>
+  <text x="380" y="414" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#A5B4FC">start · send · stream · abort · checkpoint</text>
+  <text x="380" y="438" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#A5B4FC">tools · MCP · approvals · user input</text>
+  <text x="380" y="478" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="12.5" fill="#94A3B8">28 conformance checks · deterministic fakes</text>
+
+  <!-- Bus -->
+  <path d="M 758 282 L 792 282" stroke="#64748B" stroke-width="2" fill="none"/>
+  <path d="M 792 148 L 792 496" stroke="#334155" stroke-width="2"/>
+  <path d="M 792 148 L 818 148" stroke="#64748B" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 792 218 L 818 218" stroke="#64748B" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 792 288 L 818 288" stroke="#64748B" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 792 358 L 818 358" stroke="#64748B" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 792 428 L 818 428" stroke="#64748B" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+  <path d="M 792 496 L 818 496" stroke="#64748B" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+
+  <!-- Adapters -->
+  <g font-family="Inter, 'Segoe UI', -apple-system, sans-serif">
+    <rect x="830" y="119" width="332" height="58" rx="14" fill="#111827" stroke="#334155"/>
+    <rect x="830" y="119" width="5" height="58" rx="2.5" fill="#94A3B8"/>
+    <text x="854" y="144" font-size="15.5" font-weight="700" fill="#F8FAFC">mock</text>
+    <text x="854" y="164" font-size="12" fill="#94A3B8">deterministic in-process contract reference</text>
+
+    <rect x="830" y="189" width="332" height="58" rx="14" fill="#111827" stroke="#334155"/>
+    <rect x="830" y="189" width="5" height="58" rx="2.5" fill="#34D399"/>
+    <text x="854" y="214" font-size="15.5" font-weight="700" fill="#F8FAFC">openjiuwen</text>
+    <text x="854" y="234" font-size="12" fill="#94A3B8">openJiuwen ReActAgent · Python SDK</text>
+
+    <rect x="830" y="259" width="332" height="58" rx="14" fill="#111827" stroke="#334155"/>
+    <rect x="830" y="259" width="5" height="58" rx="2.5" fill="#FB923C"/>
+    <text x="854" y="284" font-size="15.5" font-weight="700" fill="#F8FAFC">claude</text>
+    <text x="854" y="304" font-size="12" fill="#94A3B8">claude-agent-sdk · Claude Code</text>
+
+    <rect x="830" y="329" width="332" height="58" rx="14" fill="#111827" stroke="#334155"/>
+    <rect x="830" y="329" width="5" height="58" rx="2.5" fill="#2DD4BF"/>
+    <text x="854" y="354" font-size="15.5" font-weight="700" fill="#F8FAFC">codex</text>
+    <text x="854" y="374" font-size="12" fill="#94A3B8">codex app-server · JSON-RPC</text>
+
+    <rect x="830" y="399" width="332" height="58" rx="14" fill="#111827" stroke="#334155"/>
+    <rect x="830" y="399" width="5" height="58" rx="2.5" fill="#60A5FA"/>
+    <text x="854" y="424" font-size="15.5" font-weight="700" fill="#F8FAFC">deepseek</text>
+    <text x="854" y="444" font-size="12" fill="#94A3B8">DeepSeek Harness SDK · pinned preview</text>
+
+    <rect x="830" y="469" width="332" height="58" rx="14" fill="#111827" stroke="#334155"/>
+    <rect x="830" y="469" width="5" height="58" rx="2.5" fill="#A78BFA"/>
+    <text x="854" y="494" font-size="15.5" font-weight="700" fill="#F8FAFC">acp</text>
+    <text x="854" y="514" font-size="12" fill="#94A3B8">any ACP v1 agent · OpenCode live-validated</text>
+  </g>
+
+  <text x="44" y="574" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="13.5" fill="#94A3B8">Core: zero runtime dependencies beyond Python's standard library. Vendor SDKs load lazily behind optional extras.</text>
+</svg>
