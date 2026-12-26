@@ -26,4 +26,5 @@ Thumbs.db
 
 # Local runtime data
 .harnessdeck/
+logs/
 *.checkpoint.json

@@ -87,9 +87,11 @@ def default_registry(*, load_entry_points: bool = True) -> ProviderRegistry:
     """Return a registry with HarnessDeck's built-in drivers."""
 
     from ..drivers.mock import MockProvider
+    from ..drivers.openjiuwen import OpenJiuwenProvider
 
     registry = ProviderRegistry()
     registry.register(MockProvider())
+    registry.register(OpenJiuwenProvider())
     if load_entry_points:
         registry.load_entry_points()
     return registry

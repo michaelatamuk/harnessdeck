@@ -1,0 +1,246 @@
+"""Tiny local OpenAI-compatible server used by integration tests.
+
+It supports just enough of ``/v1/chat/completions`` (streaming and
+non-streaming) to exercise a real openJiuwen ReActAgent without external
+network access or API credentials.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+
+class FakeOpenAIState:
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.release_slow = threading.Event()
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server_version = "FakeOpenAI/1.0"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+    @property
+    def state(self) -> FakeOpenAIState:
+        return self.server.fake_state  # type: ignore[attr-defined]
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length)
+        try:
+            body = json.loads(raw or b"{}")
+        except json.JSONDecodeError:
+            self._send_json(400, {"error": {"message": "invalid JSON", "type": "invalid_request_error"}})
+            return
+        if not isinstance(body, dict):
+            self._send_json(400, {"error": {"message": "invalid body", "type": "invalid_request_error"}})
+            return
+        self.state.requests.append(body)
+        messages = body.get("messages") or []
+        last_user = self._last_user_text(messages)
+        has_tool_result = any(message.get("role") == "tool" for message in messages)
+
+        if "please-fail" in last_user.lower():
+            self._send_json(
+                400,
+                {
+                    "error": {
+                        "message": "fake provider rejected the request",
+                        "type": "invalid_request_error",
+                        "code": "fake_bad_request",
+                    }
+                },
+            )
+            return
+
+        if has_tool_result:
+            kind = "tool_result"
+        elif "slow" in last_user.lower():
+            kind = "slow"
+        elif "tool" in last_user.lower():
+            kind = "tool"
+        else:
+            kind = "text"
+
+        if body.get("stream"):
+            self._send_stream(kind)
+        else:
+            self._send_json(200, self._completion(kind))
+
+    @staticmethod
+    def _last_user_text(messages: list[Any]) -> str:
+        for message in reversed(messages):
+            if isinstance(message, dict) and message.get("role") == "user":
+                content = message.get("content", "")
+                if isinstance(content, list):
+                    return " ".join(
+                        str(part.get("text", ""))
+                        for part in content
+                        if isinstance(part, dict)
+                    )
+                return str(content)
+        return ""
+
+    @staticmethod
+    def _usage() -> dict[str, int]:
+        return {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}
+
+    def _chunk(
+        self,
+        delta: dict[str, Any],
+        finish_reason: str | None = None,
+        usage: dict[str, int] | None = None,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "id": "chatcmpl-fake",
+            "object": "chat.completion.chunk",
+            "created": int(time.time()),
+            "model": "fake-model",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+        }
+        if usage is not None:
+            payload["usage"] = usage
+        return payload
+
+    def _completion(self, kind: str) -> dict[str, Any]:
+        if kind == "tool":
+            message: dict[str, Any] = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "add", "arguments": '{"a": 1, "b": 2}'},
+                    }
+                ],
+            }
+            finish_reason = "tool_calls"
+        elif kind == "tool_result":
+            message = {"role": "assistant", "content": "The answer is 3."}
+            finish_reason = "stop"
+        else:
+            message = {"role": "assistant", "content": "Hello from fake!"}
+            finish_reason = "stop"
+        return {
+            "id": "chatcmpl-fake",
+            "object": "chat.completion",
+            "created": int(time.time()),
+            "model": "fake-model",
+            "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
+            "usage": self._usage(),
+        }
+
+    def _write_sse(self, payload: dict[str, Any] | str) -> None:
+        data = payload if isinstance(payload, str) else json.dumps(payload)
+        self.wfile.write(f"data: {data}\n\n".encode())
+        self.wfile.flush()
+
+    def _send_stream(self, kind: str) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        try:
+            if kind == "text":
+                self._write_sse(self._chunk({"role": "assistant", "content": "Hello "}))
+                self._write_sse(self._chunk({"content": "from fake!"}))
+                self._write_sse(self._chunk({}, "stop", self._usage()))
+            elif kind == "tool":
+                self._write_sse(
+                    self._chunk(
+                        {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {"name": "add", "arguments": '{"a": 1,'},
+                                }
+                            ],
+                        }
+                    )
+                )
+                self._write_sse(
+                    self._chunk(
+                        {
+                            "tool_calls": [
+                                {"index": 0, "function": {"arguments": ' "b": 2}'}}
+                            ]
+                        }
+                    )
+                )
+                self._write_sse(self._chunk({}, "tool_calls", self._usage()))
+            elif kind == "tool_result":
+                self._write_sse(self._chunk({"role": "assistant", "content": "The answer is 3."}))
+                self._write_sse(self._chunk({}, "stop", self._usage()))
+            elif kind == "slow":
+                self._write_sse(self._chunk({"role": "assistant", "content": "working "}))
+                # Block until the test releases us or the client has long gone.
+                self.state.release_slow.wait(timeout=15)
+                self._write_sse(self._chunk({"content": "done"}))
+                self._write_sse(self._chunk({}, "stop", self._usage()))
+            self._write_sse("[DONE]")
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            return
+
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, address: tuple[str, int], state: FakeOpenAIState) -> None:
+        super().__init__(address, _Handler)
+        self.fake_state = state
+
+
+class FakeOpenAIServer:
+    """Context manager exposing an OpenAI-compatible base URL on localhost."""
+
+    def __init__(self) -> None:
+        self.state = FakeOpenAIState()
+        self._server: _Server | None = None
+        self._thread: threading.Thread | None = None
+
+    @property
+    def base_url(self) -> str:
+        if self._server is None:
+            raise RuntimeError("server is not started")
+        host, port = self._server.server_address[:2]
+        return f"http://{host}:{port}/v1"
+
+    def __enter__(self) -> FakeOpenAIServer:
+        self._server = _Server(("127.0.0.1", 0), self.state)
+        self._thread = threading.Thread(
+            target=self._server.serve_forever,
+            kwargs={"poll_interval": 0.05},
+            daemon=True,
+        )
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        self.state.release_slow.set()
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+            self._server = None
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+            self._thread = None

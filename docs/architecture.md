@@ -166,18 +166,39 @@ Drivers implement:
 queueing, event sequencing, terminal normalization, checkpoint metadata, and
 cleanup. Driver hooks must not emit events after `_run_turn` returns.
 
-## Planned driver mapping
+## Driver mapping
 
-| Driver | Primary integration surface | Notes |
+| Driver | Primary integration surface | Status / notes |
 |---|---|---|
-| `openjiuwen` | Python SDK; optionally its harness protocol at the adapter edge | Keep openjiuwen-specific types inside the driver |
-| `claude` | `claude-agent-sdk` Python | Map stream messages, `can_use_tool` → approvals, `interrupt()`, session resume/fork |
-| `codex` | Codex app-server JSON-RPC or `openai-codex` | Map thread/turn notifications, approval server requests, dynamic tools |
-| `deepseek` | `deepseek-harness-sdk` Python | Start with MCP tools + streaming + resume; add control features only as the SDK exposes them |
-| `acp` | Agent Client Protocol over stdio | One driver for Gemini CLI, OpenCode, OpenHands, Goose, and other ACP agents |
+| `openjiuwen` | `openjiuwen` Python SDK (`ReActAgent` + `Runner.run_agent_streaming`) | **Implemented.** Streaming, tool lifecycle rail, graceful abort, structured errors. Details: [drivers/openjiuwen.md](drivers/openjiuwen.md). |
+| `mock` | In-process deterministic simulator | **Built in.** Full contract coverage for tests and CLI demos. |
+| `claude` | `claude-agent-sdk` Python | Planned: stream messages, `can_use_tool` → approvals, `interrupt()`, session resume/fork |
+| `codex` | Codex app-server JSON-RPC or `openai-codex` | Planned: thread/turn notifications, approval server requests, dynamic tools |
+| `deepseek` | `deepseek-harness-sdk` Python | Planned: start with MCP tools + streaming + resume; add control features only as the SDK exposes them |
+| `acp` | Agent Client Protocol over stdio | Planned: one driver for Gemini CLI, OpenCode, OpenHands, Goose, and other ACP agents |
 
 Every real driver must have an integration profile that exercises the same
 contract assertions currently run against `mock`.
+
+### openJiuwen driver control flow
+
+```text
+OpenJiuwenHarness._open
+  -> lease Runner (start once per event loop)
+  -> build AgentCard + ReActAgent + ReActAgentConfig
+  -> register native tools through ability_manager
+  -> register tool-observation rail
+  -> native session id = generated session id
+
+OpenJiuwenHarness._run_turn
+  -> Runner.run_agent_streaming(agent, query, session=session_id)
+  -> map llm_output / llm_reasoning / llm_usage / answer / rail frames
+  -> race stream task against turn.abort_event
+  -> emit FINAL answer, return TurnResult
+```
+
+Known gaps for openJiuwen are tracked in the driver document: checkpoints,
+host interactions, MCP config, steering, and model switching.
 
 ## Planned contract extensions
 

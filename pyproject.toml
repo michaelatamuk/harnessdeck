@@ -20,6 +20,9 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+openjiuwen = [
+    "openjiuwen>=0.1.19,<0.2",
+]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
@@ -58,3 +61,7 @@ mypy_path = "src"
 packages = ["harnessdeck"]
 strict = true
 warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["openjiuwen", "openjiuwen.*"]
+ignore_missing_imports = true

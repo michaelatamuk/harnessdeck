@@ -7,9 +7,10 @@ harnesses behind one contract. A caller works with the same session, turn,
 event, approval, and checkpoint concepts regardless of which driver executes
 the work.
 
-> **Status: v0.1.0 scaffold.** The core contract, shared supervisor, a complete
-> deterministic `mock` driver, the reference contract suite, and the `hd` CLI
-> are implemented. Real vendor drivers are the next milestone.
+> **Status: v0.1.x scaffold plus the first real driver.** The core contract,
+> shared supervisor, deterministic `mock` driver, **openJiuwen ReActAgent driver**,
+> reference contract suite, and `hd` CLI are implemented. Claude, Codex,
+> DeepSeek Harness, and generic ACP drivers are next.
 
 ```
 C:\workspace\openjiuwen-trc\harnessdeck
@@ -29,11 +30,17 @@ hd run --driver mock "hello harness"
 hd run --driver mock --json "hello harness"
 
 pytest
-ruff check src tests
+ruff check src tests examples
 mypy src\harnessdeck
 ```
 
 `hdeck` is an alias for `hd`; `python -m harnessdeck ...` works too.
+
+For the openJiuwen driver, install its optional dependency:
+
+```powershell
+python -m pip install -e ".[openjiuwen]"
+```
 
 ## Python API
 
@@ -44,7 +51,7 @@ from harnessdeck import Runtime
 
 
 async def main() -> None:
-    runtime = Runtime()  # registers the built-in mock driver
+    runtime = Runtime()  # built-in drivers: mock, openjiuwen
 
     async with await runtime.open(
         "mock",
@@ -76,6 +83,66 @@ async for envelope in session.turn_events(receipt.turn_id):
     print(envelope.payload)
 ```
 
+## Drivers
+
+| Driver | Status | Highlights |
+|---|---|---|
+| `mock` | Built in, fully tested | Streaming, steer, abort, tool lifecycle, approvals, checkpoint/resume, model selection |
+| `openjiuwen` | Implemented and integration-tested | Real openJiuwen `ReActAgent` via `Runner.run_agent_streaming`; text/reasoning streaming, usage, tool lifecycle, multi-turn context, graceful abort, structured provider errors |
+| `claude` | Planned | `claude-agent-sdk` |
+| `codex` | Planned | Codex app-server JSON-RPC / `openai-codex` |
+| `deepseek` | Planned | `deepseek-harness-sdk` |
+| `acp` | Planned | Generic Agent Client Protocol driver for Gemini CLI, OpenCode, OpenHands, Goose, and peers |
+
+### openJiuwen driver
+
+The driver is independent code that uses the public openJiuwen SDK when
+installed. It is tested against both openJiuwen `0.1.19` and `0.1.23.post1`.
+
+```python
+import os
+
+from harnessdeck import Runtime
+from openjiuwen.core.foundation.tool import LocalFunction, ToolCard
+
+add = LocalFunction(
+    card=ToolCard(
+        name="add",
+        description="Add two numbers.",
+        input_params={
+            "type": "object",
+            "properties": {"a": {"type": "number"}, "b": {"type": "number"}},
+            "required": ["a", "b"],
+        },
+    ),
+    func=lambda a, b: a + b,
+)
+
+async def main() -> None:
+    runtime = Runtime()
+    async with await runtime.open(
+        "openjiuwen",
+        agent_name="math-agent",
+        workspace=".",
+        instructions="Use tools when they help.",
+        config={
+            "model_name": "your-model",
+            "model_provider": "OpenAI",
+            "api_key": os.environ["OPENJIUWEN_API_KEY"],
+            "api_base": os.environ["OPENJIUWEN_API_BASE"],
+            "verify_ssl": True,
+            "max_iterations": 5,
+            "tools": [add],              # native openJiuwen tools
+        },
+    ) as session:
+        result = await session.run("Use the add tool to compute 12 + 30.")
+        print(result.final_text)
+```
+
+Common config keys can also come from environment variables. See
+[`docs/drivers/openjiuwen.md`](docs/drivers/openjiuwen.md) for the full table
+and current limitations.
+
 ## CLI
 
 | Command | Purpose |
@@ -87,6 +154,10 @@ async for envelope in session.turn_events(receipt.turn_id):
 
 In human mode, answer text goes to stdout; tool and failure notices go to
 stderr. `--json` emits one JSON event envelope per line on stdout.
+
+To use `hd run --driver openjiuwen`, set `OPENJIUWEN_MODEL_NAME`,
+`OPENJIUWEN_API_KEY`, and `OPENJIUWEN_API_BASE` (the driver also accepts the
+standard `MODEL_NAME`/`API_KEY`/`API_BASE` fallbacks).
 
 ## Mock driver command language
 
@@ -127,14 +198,16 @@ the contract, CLI, and examples.
 src/harnessdeck/
   core/       # provider-independent contracts, events, errors, interactions
   runtime/    # BaseHarness supervisor, provider registry, Runtime facade
-  drivers/    # built-in drivers; currently mock only
+  drivers/    # mock, openjiuwen (optional SDK), future vendor drivers
   cli/        # hd / hdeck
 docs/
   architecture.md
   adr/0001-core-contract.md
+  drivers/openjiuwen.md
 tests/
-  contract/   # executable conformance checks against the mock driver
-  unit/       # event codec, registry/runtime, CLI, model selection
+  contract/    # executable conformance checks against the mock driver
+  unit/        # event codec, registry/runtime, CLI, config validation
+  integration/ # real openjiuwen agent against a local fake OpenAI server
 examples/
 ```
 
@@ -142,16 +215,19 @@ examples/
 
 HarnessDeck does not import or vendor openJiuwen, Claude, Codex, or DeepSeek
 code. Its core has **no runtime dependencies outside the Python standard
-library**. Vendor SDKs will be optional extras owned by each driver package.
+library**. Each real driver imports its vendor SDK lazily and owns its optional
+dependency extra.
 
 ## Roadmap
 
 1. Add JSON-RPC/HTTP transport and a multi-session runtime service.
-2. Add real drivers in this order: `openjiuwen`, `claude`, `codex`, `deepseek`.
+2. Add the remaining real drivers in this order: `claude`, `codex`, `deepseek`.
 3. Add a generic ACP driver for Gemini CLI, OpenCode, OpenHands, Goose, and peers.
-4. Extend the contract with session `fork`, `list`, `delete`, budgets, and
+4. Extend the openJiuwen driver with MCP servers, approval/ask-user
+   interactions, and checkpoint/resume.
+5. Extend the contract with session `fork`, `list`, `delete`, budgets, and
    durable event replay.
-5. Generalize the conformance suite into a reusable `harnessdeck.testing` kit
+6. Generalize the conformance suite into a reusable `harnessdeck.testing` kit
    with per-driver prompt profiles.
 
 ## License
