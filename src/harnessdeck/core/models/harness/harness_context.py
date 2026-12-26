@@ -9,6 +9,8 @@ from ...enums.operations.host_capability import HostCapability
 from ...interactions.approvals.approval_handler import ApprovalHandler
 from ...interactions.user_inputs.user_input_handler import UserInputHandler
 from ..checkpoint import Checkpoint
+from ..mcp.mcp_server_spec import McpServerSpec
+from ..tools.host_tool import HostTool
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +28,8 @@ class HarnessContext:
     resume_policy: ResumePolicy = ResumePolicy.NEW
     approvals: ApprovalHandler | None = None
     user_inputs: UserInputHandler | None = None
+    tools: tuple[HostTool, ...] = ()
+    mcp_servers: tuple[McpServerSpec, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.agent_id.strip():
@@ -35,6 +39,16 @@ class HarnessContext:
         for key, value in self.env.items():
             if not isinstance(key, str) or not isinstance(value, str):
                 raise TypeError("env must map strings to strings")
+        tools = tuple(self.tools)
+        mcp_servers = tuple(self.mcp_servers)
+        for tool in tools:
+            if not isinstance(tool, HostTool):
+                raise TypeError("tools must contain HostTool instances")
+        for server in mcp_servers:
+            if not isinstance(server, McpServerSpec):
+                raise TypeError("mcp_servers must contain McpServerSpec instances")
+        object.__setattr__(self, "tools", tools)
+        object.__setattr__(self, "mcp_servers", mcp_servers)
 
     @property
     def host_capabilities(self) -> frozenset[HostCapability]:

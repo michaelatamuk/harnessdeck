@@ -22,8 +22,11 @@ from harnessdeck import (
     HarnessState,
     HarnessTurnError,
     LifecyclePhase,
+    McpServerSpec,
+    Runtime,
     ToolEvent,
     TurnPhase,
+    default_registry,
 )
 from harnessdeck.harnesses.openjiuwen import OpenJiuwenAdapter
 from tests.contract.helpers import assert_turn_invariants, collect_turn, terminal_of
@@ -218,22 +221,28 @@ def test_mcp_duplicate_server_names_are_rejected_before_start(
 async def test_mcp_http_streamable_round_trip_with_auth(
     http_mcp: dict[str, Any], fake_openai: FakeOpenAIServer
 ) -> None:
-    server = {
-        "name": "httpfixture",
-        "transport": "streamable-http",
-        "url": http_mcp["url"],
-        "headers": {"Authorization": f"Bearer {http_mcp['token']}"},
-        "timeout_s": 20,
-    }
-    harness = OpenJiuwenAdapter().create(
-        config_for(fake_openai, mcp_servers=[server], max_iterations=5)
+    server = McpServerSpec.from_mapping(
+        {
+            "name": "httpfixture",
+            "transport": "streamable-http",
+            "url": http_mcp["url"],
+            "headers": {"Authorization": f"Bearer {http_mcp['token']}"},
+            "timeout_s": 20,
+        }
     )
-    await harness.start(context_for())
-    try:
-        receipt = await harness.send(
+    runtime = Runtime(default_registry(load_entry_points=False))
+    async with await runtime.open(
+        "openjiuwen",
+        agent_name="openjiuwen-mcp-http",
+        workspace=".",
+        instructions="You are a test agent for HarnessDeck.",
+        config=config_for(fake_openai, max_iterations=5),
+        mcp_servers=[server],
+    ) as session:
+        receipt = await session.send(
             HarnessInput("Use the mcp fixture tool to add 10 and 20. Reply with just the number.")
         )
-        events = await collect_turn(harness, receipt.turn_id, timeout=40)
+        events = await collect_turn(session.harness, receipt.turn_id, timeout=40)
         assert_turn_invariants(events, receipt.turn_id)
         tools = [envelope.payload for envelope in events if isinstance(envelope.payload, ToolEvent)]
         add_tools = [tool for tool in tools if "add" in tool.name.lower()]
@@ -242,8 +251,6 @@ async def test_mcp_http_streamable_round_trip_with_auth(
         terminal = terminal_of(events)
         assert terminal.phase is TurnPhase.FINISHED, terminal.result
         assert terminal.result is not None and terminal.result.final_text == "MCP answer is 30."
-    finally:
-        await harness.stop()
 
 
 async def test_mcp_http_wrong_auth_fails_mount(

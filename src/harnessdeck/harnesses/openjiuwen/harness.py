@@ -38,6 +38,7 @@ from .support.constants import (
     CHECKPOINT_STORE_KIND,
     DEFAULT_SYSTEM_PROMPT,
 )
+from .support.host_tools import to_native_tool
 from .support.runner_lease import OpenJiuwenRunnerLease
 from .support.sdk import load_openjiuwen_sdk
 from .support.serialization import safe_error_message
@@ -110,12 +111,7 @@ class OpenJiuwenHarness(BaseHarness):
             self._model_name = self._resume_model(resume_checkpoint) or self._config.model_name
             self._agent = self._build_agent(context, sdk, model_name=self._model_name)
             self._steering_queue = asyncio.Queue()
-            for tool in self._config.tools:
-                ability_manager = self._agent.ability_manager
-                if hasattr(ability_manager, "add_ability"):
-                    ability_manager.add_ability(tool.card, tool)
-                else:  # pragma: no cover - compatibility with older SDK snapshots
-                    ability_manager.add(tool.card)
+            self._register_tools(sdk, context)
             self._tool_stream_state = OpenJiuwenToolStreamState()
             await self._agent.register_rail(make_tool_rail(sdk, self._tool_stream_state))
             if self._config.require_tool_approval or self._config.allowed_tools is not None:
@@ -134,11 +130,43 @@ class OpenJiuwenHarness(BaseHarness):
             self._resolved_checkpoint_db = db_path
             self._session_id = session_id
             self._mcp = McpServerRegistrar(sdk, self._agent.ability_manager)
-            await self._mcp.mount_all(self._config.mcp_servers)
+            await self._mcp.mount_all(self._merged_mcp_servers(context))
             return session_id
         except Exception:
             await self._cleanup_open_failure()
             raise
+
+    def _register_tools(self, sdk: dict[str, Any], context: HarnessContext) -> None:
+        native_tools = [to_native_tool(sdk, tool) for tool in context.tools]
+        all_tools = [*native_tools, *self._config.tools]
+        names: set[str] = set()
+        for tool in all_tools:
+            card = getattr(tool, "card", None)
+            tool_name = getattr(card, "name", None)
+            if not isinstance(tool_name, str) or not tool_name.strip():
+                raise ConfigurationError("each openjiuwen tool card must have a non-empty name")
+            normalized = tool_name.strip().lower()
+            if normalized in names:
+                raise ConfigurationError(f"duplicate openjiuwen tool name: {tool_name!r}")
+            names.add(normalized)
+            ability_manager = self._agent.ability_manager
+            if hasattr(ability_manager, "add_ability"):
+                ability_manager.add_ability(card, tool)
+            else:  # pragma: no cover - compatibility with older SDK snapshots
+                ability_manager.add(card)
+
+    def _merged_mcp_servers(self, context: HarnessContext) -> tuple[Any, ...]:
+        entries = [*self._config.mcp_servers, *context.mcp_servers]
+        names: set[str] = set()
+        for entry in entries:
+            server_name = getattr(entry, "name", None) or getattr(entry, "server_name", None)
+            if not isinstance(server_name, str):
+                continue
+            normalized = server_name.strip().lower()
+            if normalized in names:
+                raise ConfigurationError(f"duplicate MCP server name: {server_name!r}")
+            names.add(normalized)
+        return tuple(entries)
 
     def _resume_model(self, resume_checkpoint: Any) -> str | None:
         if resume_checkpoint is None:

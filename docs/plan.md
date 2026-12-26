@@ -58,6 +58,7 @@ These are not code tasks, but they affect everything below.
 - [x] “One primary class per module” refactor: zero files with more than one top-level class.
 - [x] Domain subpackages: large folders split into subfolders (`core/events/*`, `core/models/*`, `core/errors/*`, `core/enums/*`, `core/interactions/{approvals,user_inputs}/`, `runtime/{facade,supervision}/`, `harnesses/openjiuwen/{checkpoint,mcp,streaming,streaming/rails,support}/`); no source folder has more than 7 Python files (including `__init__.py`).
 - [x] `UserInputHandler`/`UserInputRequest`/`UserInputResponse` added to core interactions and `HarnessContext.user_inputs`; `Runtime.open` passes `user_inputs` through; approval/user-input handlers cancel on abort and fail closed on missing/erroring handlers (2026-12-26).
+- [x] Portable host resources: `HostTool` (`core/models/tools/`) and `McpServerSpec` + `McpTransport` (`core/models/mcp/`, `core/enums/operations/`) passed via `Runtime.open(tools=..., mcp_servers=...)` and `HarnessContext`; mock executes `HostTool`s, openJiuwen bridges `HostTool` to `LocalFunction` and accepts `McpServerSpec` alongside native config; duplicate tool/MCP names rejected (2026-12-26). General examples now declare tools/MCP once instead of per adapter.
 - [x] `HarnessProvider`/`ProviderInfo`/`ProviderRegistry`/`Driver*` naming replaced by harness/adapter vocabulary.
 
 ### 1.2 Mock adapter

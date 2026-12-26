@@ -19,17 +19,23 @@ openJiuwen needs the optional extra and `OPENJIUWEN_*` credentials.
 |---|---|
 | `quickstart.py` | one streamed turn through `Runtime.open` + `send`/`turn_events` |
 | `checkpoint_resume.py` | export a checkpoint, resume the same native session with `resume_policy="require"` |
-| `approvals.py` | `ApprovalHandler` allow and deny paths (mock tool DSL or native openJiuwen tool + `require_tool_approval`) |
-| `user_input.py` | `UserInputHandler` answering a question (mock `ask:` or native openJiuwen `ask_user` interrupt) |
+| `approvals.py` | `ApprovalHandler` allow and deny paths using the same portable `HostTool` (`deploy`) for both harnesses; openJiuwen adds its `require_tool_approval` gate, mock uses its tool DSL prompt |
+| `user_input.py` | `UserInputHandler` answering a question with a portable `record_color` `HostTool` where needed (mock `ask:` prompt or native openJiuwen `ask_user` interrupt rail) |
 | `models.py` | `list_models()` and `set_model()` (mock's two models or openJiuwen `models` config) |
+| `mcp_tools.py` | capability-driven MCP example: discovers harnesses advertising `Capability.MCP_TOOLS` and offers only those (currently `openjiuwen`); passes one portable `McpServerSpec` through `Runtime.open(mcp_servers=...)` and starts the shared stdio server under `examples/servers/` |
 
-Harness setup lives behind the small `if args.harness == "openjiuwen"` branch in
-each example; everything after `Runtime.open` is harness-neutral. Shared helpers
-in `common/`:
+Harness setup branches only for what genuinely differs today: credentials/model
+configuration, the openJiuwen system prompt, or whether a native user-input
+rail is needed. Tools and MCP servers use the shared `HostTool` /
+`McpServerSpec` contract via `Runtime.open(tools=..., mcp_servers=...)` and are
+declared once. Everything after `Runtime.open` is harness-neutral. Shared
+helpers in `common/`:
 
-- `harnesses.py` - `--harness` argument, openJiuwen environment config, model ids.
-- `openjiuwen_tools.py` - native openJiuwen tools/rails and log hygiene used by
-  the openJiuwen branches.
+- `harnesses.py` - `--harness` arguments (including capability-filtered choices), openJiuwen environment config, model ids.
+- `tools.py` - portable `HostTool` factories (`add`, `deploy`, `record_color`).
+- `openjiuwen_tools.py` - native openJiuwen tool/rail/logging helpers used by
+  openJiuwen-specific paths.
+- `openjiuwen_rails.py` - module-level picklable native rails and ask-user request model.
 - `rendering.py` - uniform event transcript printer.
 
 To add another harness to the general examples, extend `HARNESS_CHOICES` and
@@ -42,9 +48,8 @@ SDK objects or adapter-specific configuration.
 
 | Example | Shows |
 |---|---|
-| `native_tools.py` | native `LocalFunction`/`ToolCard` tool, `allowed_tools`, and host approval gate |
-| `native_interrupts.py` | a native `AgentRail` raising a permission interrupt mapped to `ApprovalHandler` and resumed in the same turn |
-| `mcp_tools.py` | portable stdio MCP server declaration and tool call (starts the shared `examples/servers/mcp_add_server.py`) |
+| `native_tools.py` | native openJiuwen `LocalFunction`/`ToolCard` tool, `allowed_tools`, and host approval gate |
+| `native_interrupts.py` | a native `AgentRail` raising a permission interrupt around a portable `HostTool` (`deploy`), mapped to `ApprovalHandler` and resumed in the same turn |
 
 Shared runnable helpers that are not adapter code live in their own folders:
 `examples/common/` (Python helpers used by examples) and `examples/servers/`
@@ -71,10 +76,10 @@ python examples/approvals.py --harness openjiuwen
 python examples/user_input.py --harness openjiuwen
 $env:OPENJIUWEN_ALT_MODEL = "deepseek-v4-pro"   # optional, for models.py switching
 python examples/models.py --harness openjiuwen
+python examples/mcp_tools.py                    # auto-selects an MCP-capable harness
 
 python examples/openjiuwen/native_tools.py
 python examples/openjiuwen/native_interrupts.py
-python examples/openjiuwen/mcp_tools.py
 ```
 
 The examples read credentials only from the environment and never print or

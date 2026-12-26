@@ -82,6 +82,27 @@ VS Code agent harnesses):
 [harness-adapters.md](harness-adapters.md) for the technical plugin mechanism
 and enforcement layers.
 
+## Portable host resources
+
+`Runtime.open(..., tools=[...], mcp_servers=[...])` accepts adapter-independent
+declarations and passes them to adapters through `HarnessContext`:
+
+- `HostTool`: `name`, `description`, JSON-schema `input_schema`, and a sync or
+  async `handler(**arguments)`. Adapters advertising `Capability.HOST_TOOLS`
+  register the tool and emit normalized `ToolEvent`s. The mock harness executes
+  `tool:<name> <json>` against `context.tools`; the openJiuwen adapter wraps
+  each `HostTool` as a native `LocalFunction`/`ToolCard`. Native tool objects in
+  adapter `config["tools"]` remain available as an escape hatch.
+- `McpServerSpec` + `McpTransport` (`stdio` or `streamable-http`): portable MCP
+  server declaration (`name`, `command`/`args`/`env`/`cwd` or `url`/`headers`,
+  optional `timeout_s`). Adapters advertising `Capability.MCP_TOOLS` translate
+  it into their native MCP configuration. Native MCP config objects stay
+  available through adapter-specific config (for example openJiuwen's
+  `McpServerConfig`).
+
+Duplicate tool or MCP server names, in a single declaration list or across
+portable + native config, are rejected before execution.
+
 ## Turn lifecycle
 
 ```text
@@ -212,11 +233,11 @@ OpenJiuwenHarness._open
   -> lease Runner (apply log routing, start once per event loop)
   -> build AgentCard(id=agent_id) + ReActAgent + ReActAgentConfig
      (model client, TLS, headers, request options, prompt, max iterations)
-  -> register native tools and configured native rails
+  -> register native config tools + context HostTool bridge, and native rails
   -> register tool-observation rail and optional allowlist/approval rail
   -> acquire shared persistence checkpointer from the per-store pool
   -> native session id = resumed harness session id or generated id
-  -> mount MCP servers and attach them to the agent
+  -> merge context McpServerSpecs + config MCP servers and attach them to the agent
 
 OpenJiuwenHarness._run_turn -> OpenJiuwenTurnRunner.run
   -> create agent session with the shared checkpointer

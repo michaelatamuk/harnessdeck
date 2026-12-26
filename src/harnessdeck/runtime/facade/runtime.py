@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +14,8 @@ from ...core.interactions.user_inputs.user_input_handler import UserInputHandler
 from ...core.models.checkpoint import Checkpoint
 from ...core.models.harness.harness_context import HarnessContext
 from ...core.models.harness.harness_info import HarnessInfo
+from ...core.models.mcp.mcp_server_spec import McpServerSpec
+from ...core.models.tools.host_tool import HostTool
 from ...core.protocols.harness import Harness
 from ..registry import HarnessRegistry, default_registry
 from .runtime_session import RuntimeSession
@@ -49,6 +51,8 @@ class Runtime:
         metadata: Mapping[str, Any] | None = None,
         approvals: ApprovalHandler | None = None,
         user_inputs: UserInputHandler | None = None,
+        tools: Sequence[HostTool] | None = None,
+        mcp_servers: Sequence[McpServerSpec | Mapping[str, Any]] | None = None,
         checkpoint: Checkpoint | None = None,
         resume_policy: ResumePolicy | str = ResumePolicy.NEW,
         config: Mapping[str, Any] | None = None,
@@ -76,6 +80,18 @@ class Runtime:
         host_session_id = host_session_id or uuid.uuid4().hex
         workspace_str = str(Path(workspace).expanduser().resolve()) if workspace is not None else None
 
+        tool_tuple = tuple(tools or ())
+        for tool in tool_tuple:
+            if not isinstance(tool, HostTool):
+                raise ConfigurationError("tools must contain HostTool instances")
+        mcp_tuple = tuple(McpServerSpec.from_value(entry) for entry in (mcp_servers or ()))
+        seen_mcp_names: set[str] = set()
+        for server in mcp_tuple:
+            normalized = server.name.strip().lower()
+            if normalized in seen_mcp_names:
+                raise ConfigurationError(f"duplicate MCP server name: {server.name!r}")
+            seen_mcp_names.add(normalized)
+
         context = HarnessContext(
             agent_name=agent_name,
             agent_id=agent_id,
@@ -88,6 +104,8 @@ class Runtime:
             resume_policy=resume_policy,
             approvals=approvals,
             user_inputs=user_inputs,
+            tools=tool_tuple,
+            mcp_servers=mcp_tuple,
         )
         await harness_instance.start(context)
         return RuntimeSession(harness_instance, context)

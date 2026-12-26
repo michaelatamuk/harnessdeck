@@ -27,6 +27,7 @@ from harnessdeck.core import (
     HarnessContext,
     HarnessInput,
     HarnessState,
+    HostTool,
     LifecyclePhase,
     ModelSelection,
     OutputEvent,
@@ -698,5 +699,76 @@ async def test_abort_cancels_pending_approval(adapter) -> None:
     events = await asyncio.wait_for(collecting, timeout=5)
     assert terminal_of(events).phase is TurnPhase.ABORTED
     assert cancelled.is_set()
+    assert harness.state is HarnessState.IDLE
+    await harness.stop()
+
+
+async def test_portable_host_tool_is_invoked(adapter) -> None:
+    calls: list[tuple[int, int]] = []
+
+    async def add(a: int, b: int) -> int:
+        calls.append((a, b))
+        return a + b
+
+    tool = HostTool(
+        name="add",
+        description="Add two numbers.",
+        input_schema={"type": "object", "properties": {"a": {"type": "number"}, "b": {"type": "number"}}},
+        handler=add,
+    )
+    harness = adapter.create()
+    await harness.start(_context(tools=(tool,)))
+    receipt = await harness.send(HarnessInput('tool:add {"a": 4, "b": 5}'))
+    events = await collect_turn(harness, receipt.turn_id)
+    assert_turn_invariants(events, receipt.turn_id)
+    tools = [envelope.payload for envelope in events if isinstance(envelope.payload, ToolEvent)]
+    assert [item.phase for item in tools] == [LifecyclePhase.STARTED, LifecyclePhase.COMPLETED]
+    assert tools[0].arguments == {"a": 4, "b": 5}
+    assert tools[1].result == 9
+    assert calls == [(4, 5)]
+    terminal = terminal_of(events)
+    assert terminal.phase is TurnPhase.FINISHED
+    assert terminal.result is not None and terminal.result.final_text == "Tool add completed: 9"
+    await harness.stop()
+
+
+async def test_portable_host_tool_approval_strips_control_flag(adapter) -> None:
+    received: list[dict[str, Any]] = []
+
+    def add(**arguments: Any) -> int:
+        received.append(arguments)
+        return int(arguments["a"]) + int(arguments["b"])
+
+    async def allow(request: ApprovalRequest) -> ApprovalResponse:
+        return ApprovalResponse(request_id=request.request_id, approved=True)
+
+    tool = HostTool(name="add", description="Add", handler=add)
+    harness = adapter.create()
+    await harness.start(_context(tools=(tool,), approvals=allow))
+    receipt = await harness.send(HarnessInput('tool:add {"approval": true, "a": 1, "b": 2}'))
+    events = await collect_turn(harness, receipt.turn_id)
+    tools = [envelope.payload for envelope in events if isinstance(envelope.payload, ToolEvent)]
+    assert tools[-1].result == 3
+    assert received == [{"a": 1, "b": 2}]
+    await harness.stop()
+
+
+async def test_portable_host_tool_error_emits_failed_event(adapter) -> None:
+    def explode(**kwargs: Any) -> None:
+        raise ValueError("portable boom")
+
+    tool = HostTool(name="explode", description="Fail", handler=explode)
+    harness = adapter.create()
+    await harness.start(_context(tools=(tool,)))
+    receipt = await harness.send(HarnessInput("tool:explode {}"))
+    events = await collect_turn(harness, receipt.turn_id)
+    assert_turn_invariants(events, receipt.turn_id)
+    tools = [envelope.payload for envelope in events if isinstance(envelope.payload, ToolEvent)]
+    assert [item.phase for item in tools] == [LifecyclePhase.STARTED, LifecyclePhase.FAILED]
+    assert tools[1].error is not None and "portable boom" in tools[1].error
+    terminal = terminal_of(events)
+    assert terminal.phase is TurnPhase.FINISHED
+    assert terminal.result is not None
+    assert terminal.result.final_text == "Tool explode failed: portable boom"
     assert harness.state is HarnessState.IDLE
     await harness.stop()

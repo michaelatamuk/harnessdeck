@@ -10,6 +10,8 @@ from harnessdeck import (
     HarnessInfo,
     HarnessNotFoundError,
     HarnessState,
+    HostTool,
+    McpServerSpec,
     ModelSelection,
     ProtocolError,
     ResumePolicy,
@@ -207,6 +209,50 @@ async def test_runtime_passes_user_input_handler_through() -> None:
         assert len(seen) == 1
         assert seen[0].prompt == "What is the answer?"
         assert session.context.user_inputs is answer
+
+
+async def test_runtime_passes_portable_host_tool_to_mock() -> None:
+    async def add(a: int, b: int) -> int:
+        return a + b
+
+    tool = HostTool(
+        name="add",
+        description="Add two numbers.",
+        input_schema={
+            "type": "object",
+            "properties": {"a": {"type": "number"}, "b": {"type": "number"}},
+            "required": ["a", "b"],
+        },
+        handler=add,
+    )
+    runtime = Runtime(default_registry(load_entry_points=False))
+    async with await runtime.open("mock", tools=[tool]) as session:
+        assert session.context.tools == (tool,)
+        result = await session.run('tool:add {"a": 2, "b": 3}')
+        assert result.final_text == "Tool add completed: 5"
+
+
+async def test_runtime_passes_portable_mcp_specs_to_context() -> None:
+    spec = McpServerSpec.from_mapping({"name": "local", "command": "python"})
+    runtime = Runtime(default_registry(load_entry_points=False))
+    remote = {"name": "remote", "transport": "http", "url": "https://x"}
+    async with await runtime.open("mock", mcp_servers=[spec, remote]) as session:
+        assert len(session.context.mcp_servers) == 2
+        assert session.context.mcp_servers[0] is spec
+        assert session.context.mcp_servers[1].name == "remote"
+
+
+async def test_runtime_rejects_bad_portable_tools_and_mcp_specs() -> None:
+    runtime = Runtime(default_registry(load_entry_points=False))
+    with pytest.raises(ConfigurationError, match="HostTool"):
+        await runtime.open("mock", tools=[object()])  # type: ignore[list-item]
+    with pytest.raises(ConfigurationError, match="mapping or McpServerSpec"):
+        await runtime.open("mock", mcp_servers=[object()])  # type: ignore[list-item]
+    with pytest.raises(ConfigurationError, match="duplicate MCP server name"):
+        await runtime.open(
+            "mock",
+            mcp_servers=[{"name": "same", "command": "python"}, {"name": "SAME", "command": "python"}],
+        )
 
 
 async def test_capabilities_and_model_listing_via_session() -> None:

@@ -21,6 +21,7 @@ from ...core.models.harness.harness_context import HarnessContext
 from ...core.models.harness.harness_input import HarnessInput
 from ...core.models.model.model_option import ModelOption
 from ...core.models.model.model_selection import ModelSelection
+from ...core.models.tools.host_tool import HostTool
 from ...core.models.turn.turn_result import TurnResult
 from ...core.models.turn.usage import Usage
 from ...runtime.supervision.active_turn import ActiveTurn
@@ -49,6 +50,7 @@ class MockHarness(BaseHarness):
         self._adapter = adapter
         self._chunk_delay = chunk_delay
         self._session: MockSessionState | None = None
+        self._tools: dict[str, HostTool] = {}
         self._model = "mock-fast"
         self._effort: str | None = None
 
@@ -57,6 +59,7 @@ class MockHarness(BaseHarness):
     # ------------------------------------------------------------------
 
     async def _open(self, context: HarnessContext) -> str:
+        self._tools = {tool.name: tool for tool in context.tools}
         checkpoint = self.validate_checkpoint(context, self.info)
         if checkpoint is not None:
             session_id = checkpoint.native_session_id
@@ -82,6 +85,7 @@ class MockHarness(BaseHarness):
 
     async def _close(self) -> None:
         self._session = None
+        self._tools = {}
 
     def _checkpoint_data(self) -> Mapping[str, Any]:
         session = self._session
@@ -215,10 +219,24 @@ class MockHarness(BaseHarness):
             approved = response.approved
             denied_reason = response.reason or "approval denied"
 
+        host_tool = self._tools.get(name)
         if not approved:
             error = f"approval denied: {denied_reason}"
             await self.emit_tool(call_id, name, LifecyclePhase.FAILED, error=error)
             final = f"Tool denied: {name} ({error})"
+        elif host_tool is not None:
+            call_arguments = {key: value for key, value in arguments.items() if key != "approval"}
+            try:
+                result = await host_tool.invoke(call_arguments)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                error = self._bounded_error(exc)
+                await self.emit_tool(call_id, name, LifecyclePhase.FAILED, error=error)
+                final = f"Tool {name} failed: {error}"
+            else:
+                await self.emit_tool(call_id, name, LifecyclePhase.COMPLETED, result=result)
+                final = f"Tool {name} completed: {json.dumps(result, sort_keys=True, default=str)}"
         else:
             result = {"echo": arguments, "approved": approved}
             await self.emit_tool(call_id, name, LifecyclePhase.COMPLETED, result=result)
@@ -285,6 +303,11 @@ class MockHarness(BaseHarness):
     @staticmethod
     def _chunks(text: str, size: int = 6) -> list[str]:
         return [text[index : index + size] for index in range(0, len(text), size)] or [""]
+
+    @staticmethod
+    def _bounded_error(exc: BaseException, limit: int = 500) -> str:
+        compact = " ".join(str(exc).split()) or type(exc).__name__
+        return compact if len(compact) <= limit else compact[: limit - 3] + "..."
 
     # ------------------------------------------------------------------
     # Models

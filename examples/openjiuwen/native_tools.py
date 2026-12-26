@@ -20,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from common import (
-    make_add_tool,
+    make_native_add_tool,
     openjiuwen_config,
     prepare_openjiuwen_logging,
     stream_and_print,
@@ -40,7 +40,7 @@ async def main() -> None:
 
     prepare_openjiuwen_logging()
     config = openjiuwen_config(
-        tools=[make_add_tool()],
+        tools=[make_native_add_tool()],
         allowed_tools=["add"],
         require_tool_approval=True,
         max_iterations=4,

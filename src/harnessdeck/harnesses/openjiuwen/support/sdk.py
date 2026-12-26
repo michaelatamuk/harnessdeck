@@ -21,7 +21,7 @@ def load_openjiuwen_sdk() -> dict[str, Any]:
             ModelRequestConfig,
             ToolMessage,
         )
-        from openjiuwen.core.foundation.tool import McpServerConfig
+        from openjiuwen.core.foundation.tool import LocalFunction, McpServerConfig, ToolCard
         from openjiuwen.core.runner import Runner
         from openjiuwen.core.runner.callback import AbortError
         from openjiuwen.core.session import InteractiveInput
@@ -61,6 +61,8 @@ def load_openjiuwen_sdk() -> dict[str, Any]:
         "ToolCallInputs": ToolCallInputs,
         "OutputSchema": OutputSchema,
         "McpServerConfig": McpServerConfig,
+        "LocalFunction": LocalFunction,
+        "ToolCard": ToolCard,
         "create_agent_session": create_agent_session,
         "CheckpointerConfig": CheckpointerConfig,
         "CheckpointerFactory": CheckpointerFactory,

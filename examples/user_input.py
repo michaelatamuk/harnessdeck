@@ -44,7 +44,6 @@ async def main() -> None:
     if args.harness == "openjiuwen":
         prepare_openjiuwen_logging()
         config = openjiuwen_config(
-            tools=[make_record_color_tool()],
             rails=[make_ask_user_interrupt_rail()],
             max_iterations=4,
             system_prompt=(
@@ -66,6 +65,7 @@ async def main() -> None:
         workspace=".",
         instructions=instructions,
         config=config,
+        tools=[make_record_color_tool()],
         user_inputs=answer,
     ) as session:
         await stream_and_print(session, prompt)

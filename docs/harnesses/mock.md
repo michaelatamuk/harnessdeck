@@ -12,7 +12,7 @@ or optional dependencies and runs entirely in-process.
 | `graceful_abort` / `force_abort` | Yes - active turns stop at the next chunk or wait point; stop uses graceful abort first, then force-cancels |
 | `pause_resume` | Yes - `pause()` suspends the active turn at chunk/sleep boundaries; `resume()` continues it |
 | `checkpoint` / `persistent_session` | Yes - sessions live in the adapter's in-memory store and resume across harness cycles while that adapter instance exists |
-| `host_tools` | Yes - simulated tool calls with lifecycle events and optional approval |
+| `host_tools` | Yes - portable `HostTool`s via `HarnessContext.tools` / `Runtime.open(tools=...)`, plus built-in simulated tool calls with lifecycle events and optional approval |
 | `model_selection` / `model_discovery` | Yes - `mock-fast` and `mock-smart` with efforts |
 | Host `tool_approval` (optional) | Yes - tools tagged with `"approval": true` call the approval handler and fail closed if missing or failing |
 | Host `user_input` (optional) | Yes - the `ask:<question>` command calls the user-input handler |
@@ -43,14 +43,18 @@ deterministic:
 | `recall` | replies `Memory: <value>` or `Memory: <empty>` |
 | `fail <detail>` | fails the turn with `HarnessTurnError(code="mock_failure", retryable=True)` |
 | `slow <delay_s> <chunk_count>` | emits `tick-<n> ` chunks with the given delay, then `Slow done.` (and any steered text) |
-| `tool:<name> <json-object>` | emits `ToolEvent(STARTED)`, optionally requests approval, then `COMPLETED` or `FAILED` |
+| `tool:<name> <json-object>` | emits `ToolEvent(STARTED)`, optionally requests approval, then `COMPLETED` or `FAILED`; invokes a matching `HostTool` if registered, otherwise uses the built-in echo tool |
 | `ask:<question>` | calls the user-input handler and replies `User answered: <text>` |
 | `ask:` (empty) | fails the turn with `code="bad_request"` |
 
-Tool arguments with `"approval": true` request host approval; approved calls
-return `{"echo": arguments, "approved": true}`, while denied calls emit
-`ToolEvent(FAILED)` and finish the turn with a `Tool denied: ...` message.
-Invalid JSON/syntax produces a structured failed turn and the session recovers.
+Tool arguments with `"approval": true` request host approval. For built-in echo
+calls, approved calls return `{"echo": arguments, "approved": true}`; for
+portable `HostTool`s the control-only `approval` key is stripped before the
+handler receives keyword arguments, and the handler's return value becomes the
+tool result. Handler exceptions emit `ToolEvent(FAILED)` and finish the turn
+with `Tool <name> failed: ...`. Denied calls emit `ToolEvent(FAILED)` and finish
+with a `Tool denied: ...` message. Invalid JSON/syntax produces a structured
+failed turn and the session recovers.
 
 ## Pause and resume
 

@@ -25,8 +25,8 @@ The optional extra declares `openjiuwen>=0.1.19,<0.2` and `aiosqlite>=0.22`
 | `steer` | Yes - pushes onto openJiuwen's native `_steering_queue`; the agent injects queued text as `[STEERING]` before its next model call |
 | `graceful_abort` | Yes - cancels the active stream/turn; pending host interactions and streams are cancelled |
 | `checkpoint` / `persistent_session` | Yes - durable SQLite store shared by harnesses on the same path, validated on resume |
-| `host_tools` | Yes - native openJiuwen tool objects via `config["tools"]` |
-| `mcp_tools` | Yes - portable stdio/Streamable HTTP declarations or native `McpServerConfig` objects via `config["mcp_servers"]` |
+| `host_tools` | Yes - portable `HostTool`s via `HarnessContext.tools` / `Runtime.open(tools=...)` are bridged to native openJiuwen tools; native tool objects are also accepted via `config["tools"]` |
+| `mcp_tools` | Yes - portable `McpServerSpec` declarations via `HarnessContext.mcp_servers` / `Runtime.open(mcp_servers=...)`, portable mappings/config in `config["mcp_servers"]`, or native `McpServerConfig` objects |
 | `model_selection` / `model_discovery` | Yes for models listed in `config["models"]` (defaults to the configured `model_name`); reasoning-effort selection is not exposed |
 | `pause_resume` | No - openJiuwen exposes no real pause mechanism |
 | `structured_output` / `budgets` | No - not part of the current core contract |
@@ -58,8 +58,8 @@ variable, then the default.
 | `max_tokens` | No | Optional positive per-response token limit |
 | `custom_headers` | No | Optional string-to-string HTTP headers (redacted from `repr`) |
 | `models` | No | Sequence of model ids or `{"id", "display_name"}` mappings; defaults to `[model_name]` and must include `model_name` |
-| `tools` | No | Sequence of native openJiuwen tool objects |
-| `mcp_servers` | No | Sequence of portable MCP declarations or native `McpServerConfig` objects; duplicate names are rejected |
+| `tools` | No | Sequence of native openJiuwen tool objects (portable `HostTool`s are passed through `Runtime.open(tools=...)` / `HarnessContext.tools`) |
+| `mcp_servers` | No | Sequence of portable MCP declarations, `McpServerSpec`s, or native `McpServerConfig` objects; duplicate names are rejected. Prefer `Runtime.open(mcp_servers=[...])` for portable common usage |
 | `rails` | No | Sequence of native `AgentRail`-like objects registered before custom tool rails |
 | `allowed_tools` | No | Allowlist of tool names for native and MCP tools; unlisted calls fail as `ToolEvent(FAILED)` |
 | `require_tool_approval` | No | `false`; when true every tool call goes through the host `ApprovalHandler` and fails closed if unavailable |
@@ -72,6 +72,11 @@ variable, then the default.
 Unknown keys, malformed values, invalid tools/rails/MCP declarations, `:memory:`
 checkpoint paths, or inconsistent `models` are rejected with `ConfigurationError`
 before startup.
+
+Portable `HostTool`s and `McpServerSpec`s passed through `Runtime.open(...)`
+(and stored on `HarnessContext`) are merged with adapter `config["tools"]` /
+`config["mcp_servers"]`; duplicate tool or MCP server names across both sources
+are rejected at startup.
 
 `instructions` on the harness context is the primary system prompt. If it is
 empty, `config["system_prompt"]` is used, then `"You are a helpful assistant."`.
@@ -93,10 +98,16 @@ config = {
 }
 ```
 
-Each tool must expose `.card` with a non-empty `name`, a string description (if
-present), JSON-schema-like `input_params` (or a model schema class), and a
-callable `invoke`. Duplicate names (case-insensitive) are rejected at config
-time. The adapter registers tools through `agent.ability_manager.add_ability`.
+Each native tool must expose `.card` with a non-empty `name`, a string
+description (if present), JSON-schema-like `input_params` (or a model schema
+class), and a callable `invoke`. Duplicate names (case-insensitive) are rejected
+at config time. The adapter registers tools through
+`agent.ability_manager.add_ability`.
+
+For harness-neutral code, pass a portable `HostTool` to
+`Runtime.open(..., tools=[HostTool(...)])` (or `HarnessContext(tools=...)`).
+The adapter wraps it as an openJiuwen `LocalFunction`/`ToolCard` and forwards
+tool arguments as keyword arguments; sync and async handlers are supported.
 
 A small `AgentRail` mirrors tool `before_tool_call`, `after_tool_call`, and
 `on_tool_exception` into normalized `ToolEvent`s. Tool failures raise
@@ -149,7 +160,11 @@ poison later turns. Up to eight interaction rounds are supported per turn
 
 ## MCP servers
 
-`config["mcp_servers"]` accepts two forms.
+For harness-neutral code, pass a portable `McpServerSpec` (or mapping) via
+`Runtime.open(..., mcp_servers=[...])`; `config["mcp_servers"]` also accepts
+portable mappings, `McpServerSpec`s, and native objects. Both sources are
+merged and duplicate names are rejected. `config["mcp_servers"]` accepts two
+forms below.
 
 ### Portable mapping - stdio
 
@@ -498,7 +513,7 @@ Test layout:
   checkpoint path/store helpers, Runner lease, logging rewrites.
 
 The full offline suite passed on both openJiuwen `0.1.19` and `0.1.23.post1`
-(191 passed, 1 skipped live module) at the time of writing.
+(219 passed, 1 skipped live module) at the time of writing.
 
 ### Live tests (opt-in)
 

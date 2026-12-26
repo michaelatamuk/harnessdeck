@@ -1,7 +1,7 @@
 """Lifecycle, capability, delivery, and turn enumerations."""
 
 from .lifecycle import HarnessState, ResumePolicy, TurnStatus
-from .operations import AbortMode, Capability, DeliveryMode, HostCapability
+from .operations import AbortMode, Capability, DeliveryMode, HostCapability, McpTransport
 
 __all__ = [
     "AbortMode",
@@ -9,6 +9,7 @@ __all__ = [
     "DeliveryMode",
     "HarnessState",
     "HostCapability",
+    "McpTransport",
     "ResumePolicy",
     "TurnStatus",
 ]

@@ -41,7 +41,6 @@ async def main() -> None:
 
     prepare_openjiuwen_logging()
     config = openjiuwen_config(
-        tools=[make_deploy_tool()],
         rails=[make_permission_interrupt_rail()],
         max_iterations=4,
         system_prompt=(
@@ -56,6 +55,7 @@ async def main() -> None:
         workspace=".",
         instructions="Use the deploy tool for every deployment request.",
         config=config,
+        tools=[make_deploy_tool()],
         approvals=approve,
     ) as session:
         await stream_and_print(session, "Use the deploy tool to deploy to staging.")

@@ -12,6 +12,7 @@ from .constants import (
     TOOL_ERROR_FRAME,
     TOOL_RESULT_FRAME,
 )
+from .host_tools import to_native_tool
 from .logging import OpenJiuwenLogging
 from .runner_lease import OpenJiuwenRunnerLease
 from .sdk import load_openjiuwen_sdk
@@ -45,5 +46,6 @@ __all__ = [
     "safe_error_message",
     "safe_int",
     "shorten",
+    "to_native_tool",
     "usage_tokens",
 ]

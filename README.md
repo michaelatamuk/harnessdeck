@@ -244,6 +244,10 @@ approval, and user-input semantics.
 - **Host interactions:** approval and user-input callbacks are separate from
   observation events, cancel on abort, and fail closed when no handler is
   configured.
+- **Portable host resources:** `Runtime.open(..., tools=[HostTool(...)],
+  mcp_servers=[McpServerSpec(...)])` passes adapter-independent tool and MCP
+  declarations through `HarnessContext`; adapters bridge them to native
+  objects, with native config objects still available as an escape hatch.
 - **Checkpoints:** opaque, versioned, harness-owned resume tokens. Hosts store
   and return them; they never interpret native harness state.
 
@@ -257,7 +261,7 @@ src/harnessdeck/
   core/                      # adapter-independent contracts
     enums/
       lifecycle/             # HarnessState, ResumePolicy, TurnStatus
-      operations/            # Capability, HostCapability, AbortMode, DeliveryMode
+      operations/            # Capability, HostCapability, AbortMode, DeliveryMode, McpTransport
     errors/
       harness/               # adapter and registry lookup errors
       system/                # config, protocol, state, checkpoint errors
@@ -274,7 +278,9 @@ src/harnessdeck/
       user_inputs/           # user-input request/response/handler
     models/
       harness/               # HarnessContext, HarnessInfo, HarnessInput, new_context
+      mcp/                   # McpServerSpec portable MCP declarations
       model/                 # ModelOption, ModelSelection
+      tools/                 # HostTool portable host tools
       turn/                  # SendReceipt, TurnError, TurnResult, Usage
       checkpoint.py, constants.py
     protocols/               # Harness, HarnessAdapter

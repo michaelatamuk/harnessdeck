@@ -1,4 +1,4 @@
-"""openJiuwen-specific tools, rails, and logging used by example profiles."""
+"""openJiuwen-specific tool, rail, and logging helpers for example profiles."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ def prepare_openjiuwen_logging() -> None:
     OpenJiuwenLogging.apply(console_logs=False)
 
 
-def make_add_tool() -> Any:
-    """Native openJiuwen tool that adds two numbers."""
+def make_native_add_tool() -> Any:
+    """Native openJiuwen LocalFunction tool used by the native-tools example."""
 
     from openjiuwen.core.foundation.tool import LocalFunction, ToolCard
 
@@ -31,42 +31,6 @@ def make_add_tool() -> Any:
         },
     )
     return LocalFunction(card=card, func=lambda a, b: a + b)
-
-
-def make_deploy_tool() -> Any:
-    """Native openJiuwen tool used by the approvals and interrupt examples."""
-
-    from openjiuwen.core.foundation.tool import LocalFunction, ToolCard
-
-    card = ToolCard(
-        name="deploy",
-        description="Deploy the current build to a target environment.",
-        input_params={
-            "type": "object",
-            "properties": {
-                "target": {"type": "string", "description": "Environment name"},
-            },
-            "required": ["target"],
-        },
-    )
-    return LocalFunction(card=card, func=lambda target: f"deployed to {target}")
-
-
-def make_record_color_tool() -> Any:
-    """Native openJiuwen tool intercepted by the ask-user example rail."""
-
-    from openjiuwen.core.foundation.tool import LocalFunction, ToolCard
-
-    card = ToolCard(
-        name="record_color",
-        description="Record the user's favorite color.",
-        input_params={"type": "object", "properties": {}},
-    )
-
-    def _record(**kwargs: Any) -> str:
-        return "favorite color recorded"
-
-    return LocalFunction(card=card, func=_record)
 
 
 def make_permission_interrupt_rail(
@@ -95,10 +59,8 @@ def make_ask_user_interrupt_rail(
 
 
 __all__ = [
-    "make_add_tool",
     "make_ask_user_interrupt_rail",
-    "make_deploy_tool",
+    "make_native_add_tool",
     "make_permission_interrupt_rail",
-    "make_record_color_tool",
     "prepare_openjiuwen_logging",
 ]

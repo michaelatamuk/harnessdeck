@@ -16,11 +16,14 @@ from harnessdeck import (
     ConfigurationError,
     HarnessInput,
     HarnessState,
+    HostTool,
     LifecyclePhase,
     ModelSelection,
     ResumePolicy,
+    Runtime,
     ToolEvent,
     TurnPhase,
+    default_registry,
 )
 from harnessdeck.harnesses.openjiuwen import OpenJiuwenAdapter
 from tests.contract.helpers import assert_turn_invariants, collect_turn, terminal_of
@@ -33,6 +36,59 @@ from tests.integration.openjiuwen.helpers import (
     make_exploding_tool,
     make_large_output_tool,
 )
+
+
+async def test_runtime_host_tool_works_on_openjiuwen(fake_openai: FakeOpenAIServer) -> None:
+    async def add(a: float, b: float) -> float:
+        return a + b
+
+    tool = HostTool(
+        name="add",
+        description="Add two numbers and return their sum.",
+        input_schema={
+            "type": "object",
+            "properties": {"a": {"type": "number"}, "b": {"type": "number"}},
+            "required": ["a", "b"],
+        },
+        handler=add,
+    )
+    runtime = Runtime(default_registry(load_entry_points=False))
+    async with await runtime.open(
+        "openjiuwen",
+        agent_id="host-tool-agent",
+        agent_name="openjiuwen-host-tool",
+        workspace=".",
+        instructions="You are a test agent for HarnessDeck.",
+        config=config_for(fake_openai),
+        tools=[tool],
+    ) as session:
+        receipt = await session.send(HarnessInput("Please use the tool to add 1 and 2."))
+        events = await collect_turn(session.harness, receipt.turn_id, timeout=20)
+        assert_turn_invariants(events, receipt.turn_id)
+        tools = [envelope.payload for envelope in events if isinstance(envelope.payload, ToolEvent)]
+        assert [item.phase for item in tools] == [LifecyclePhase.STARTED, LifecyclePhase.COMPLETED]
+        assert tools[1].result == 3
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None and terminal.result.final_text == "The answer is 3."
+
+
+async def test_duplicate_portable_and_native_tool_names_are_rejected(
+    fake_openai: FakeOpenAIServer,
+) -> None:
+    async def duplicate_add(a: float, b: float) -> float:
+        return a + b
+
+    host_tool = HostTool(
+        name="ADD",
+        description="Duplicate name with different case.",
+        handler=duplicate_add,
+    )
+    harness = OpenJiuwenAdapter().create(config_for(fake_openai, tools=[make_add_tool()]))
+    with pytest.raises(ConfigurationError, match="duplicate openjiuwen tool name"):
+        await harness.start(context_for(tools=(host_tool,)))
+    assert harness.state is HarnessState.NEW
+    await harness.stop()
 
 
 async def test_model_discovery_and_selection(fake_openai: FakeOpenAIServer) -> None:

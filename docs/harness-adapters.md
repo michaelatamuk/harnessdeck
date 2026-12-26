@@ -188,6 +188,12 @@ environment before it is considered supported.
    meaningful subpackages (like `mcp/`, `streaming/`, `support/` in
    openJiuwen) and re-export package-level API from each `__init__.py`.
 
+If an adapter advertises `HOST_TOOLS` or `MCP_TOOLS`, consume the portable
+`HarnessContext.tools` (`HostTool`) and `HarnessContext.mcp_servers`
+(`McpServerSpec`) before or alongside adapter-specific native config objects.
+This keeps `Runtime.open(..., tools=..., mcp_servers=...)` usable across
+harnesses while native objects remain an explicit escape hatch.
+
 ## Project conventions
 
 - One primary class per module. Split helpers into meaningfully named files.

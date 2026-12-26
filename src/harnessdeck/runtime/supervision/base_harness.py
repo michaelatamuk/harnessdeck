@@ -18,6 +18,7 @@ from ...core.errors.harness.harness_turn_error import HarnessTurnError
 from ...core.errors.harness.turn_aborted import TurnAborted
 from ...core.errors.harness.unsupported_capability_error import UnsupportedCapabilityError
 from ...core.errors.system.checkpoint_error import CheckpointError
+from ...core.errors.system.configuration_error import ConfigurationError
 from ...core.errors.system.protocol_error import ProtocolError
 from ...core.errors.system.state_error import StateError
 from ...core.events.activity.tool_event import ToolEvent
@@ -130,7 +131,7 @@ class BaseHarness(ABC):
         self._pause_gate.set()
         try:
             native_id = await self._open(context)
-        except (CheckpointError, UnsupportedCapabilityError, HarnessTurnError):
+        except (CheckpointError, ConfigurationError, UnsupportedCapabilityError, HarnessTurnError):
             raise
         except Exception as exc:  # pragma: no cover - defensive normalization
             raise HarnessTurnError(

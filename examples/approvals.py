@@ -45,7 +45,6 @@ async def main() -> None:
     if args.harness == "openjiuwen":
         prepare_openjiuwen_logging()
         config = openjiuwen_config(
-            tools=[make_deploy_tool()],
             allowed_tools=["deploy"],
             require_tool_approval=True,
             max_iterations=4,
@@ -74,6 +73,7 @@ async def main() -> None:
         workspace=".",
         instructions=instructions,
         config=config,
+        tools=[make_deploy_tool()],
         approvals=decide,
     ) as session:
         for prompt in prompts:
