@@ -235,6 +235,7 @@ src/harnessdeck/
       serialization.py, metadata.py, constants.py
   cli/         # hd / hdeck
 docs/
+  plan.md              # detailed checklist backlog and self-critique
   architecture.md
   harness-adapters.md
   adr/0001-core-contract.md
@@ -256,6 +257,9 @@ library**. Each harness adapter imports its vendor SDK lazily and owns its
 optional dependency extra.
 
 ## Roadmap
+
+The detailed, checkbox-driven backlog with acceptance criteria and a self-critique
+lives in [`docs/plan.md`](docs/plan.md). Summary:
 
 1. Add JSON-RPC/HTTP transport and a multi-session runtime service.
 2. Add the remaining real harness adapters in this order: `claude`, `codex`,
