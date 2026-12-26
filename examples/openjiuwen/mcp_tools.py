@@ -1,8 +1,8 @@
 """openJiuwen-specific: mount a stdio MCP server and call its tool.
 
-The example starts ``mcp_add_server.py`` (a tiny FastMCP server in this folder)
-through openJiuwen's portable MCP declaration, then asks the model to add two
-numbers with the MCP tool.
+The example starts ``examples/servers/mcp_add_server.py`` (a tiny generic
+FastMCP stdio server shared by examples) through openJiuwen's portable MCP
+declaration, then asks the model to add two numbers with the MCP tool.
 
 Requires OPENJIUWEN_MODEL_NAME, OPENJIUWEN_API_KEY, OPENJIUWEN_API_BASE and the
 optional openjiuwen extra. Run from the repository root:
@@ -33,7 +33,7 @@ async def main() -> None:
     parser.parse_args()
 
     prepare_openjiuwen_logging()
-    server_script = Path(__file__).with_name("mcp_add_server.py")
+    server_script = Path(__file__).resolve().parent.parent / "servers" / "mcp_add_server.py"
     mcp_server = {
         "name": "example-add",
         "transport": "stdio",

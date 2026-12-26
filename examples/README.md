@@ -44,7 +44,11 @@ SDK objects or adapter-specific configuration.
 |---|---|
 | `native_tools.py` | native `LocalFunction`/`ToolCard` tool, `allowed_tools`, and host approval gate |
 | `native_interrupts.py` | a native `AgentRail` raising a permission interrupt mapped to `ApprovalHandler` and resumed in the same turn |
-| `mcp_tools.py` | portable stdio MCP server declaration and tool call (starts `mcp_add_server.py`) |
+| `mcp_tools.py` | portable stdio MCP server declaration and tool call (starts the shared `examples/servers/mcp_add_server.py`) |
+
+Shared runnable helpers that are not adapter code live in their own folders:
+`examples/common/` (Python helpers used by examples) and `examples/servers/`
+(generic MCP demo servers that any adapter's MCP example can launch).
 
 ## Run
 
