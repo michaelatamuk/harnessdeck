@@ -80,6 +80,9 @@ class FakeAcpAgent:
                 continue
             if "id" in message:
                 self._spawn(self._handle_request_message(message))
+                # Let a spawned prompt handler start and register its active
+                # turn before an immediately following session/cancel arrives.
+                await asyncio.sleep(0)
             else:
                 await self._handle_notification(method, message.get("params"))
         await self._shutdown()

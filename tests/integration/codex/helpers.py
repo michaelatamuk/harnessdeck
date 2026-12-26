@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -51,8 +52,18 @@ def codex_config(state_path: Path, **overrides: Any) -> dict[str, Any]:
 def read_fake_state(state_path: Path) -> dict[str, Any]:
     if not state_path.exists():
         return {}
-    data = json.loads(state_path.read_text(encoding="utf-8"))
-    return data if isinstance(data, dict) else {}
+    last_error: Exception | None = None
+    for _attempt in range(50):
+        try:
+            text = state_path.read_text(encoding="utf-8")
+            data = json.loads(text)
+            return data if isinstance(data, dict) else {}
+        except (OSError, json.JSONDecodeError) as exc:
+            # The fake app-server replaces its state file after each request;
+            # on Windows an in-flight replace can briefly deny a concurrent read.
+            last_error = exc
+            time.sleep(0.02)
+    raise AssertionError(f"could not read fake Codex state file: {last_error}")
 
 
 def requests_for(state: dict[str, Any], method: str) -> list[dict[str, Any]]:

@@ -52,6 +52,9 @@ class AcpTurnRunner:
             )
         )
         abort_wait = asyncio.create_task(self._turn.abort_event.wait())
+        # Let the prompt request be written before an immediate abort can send
+        # session/cancel ahead of the session/prompt it is meant to cancel.
+        await asyncio.sleep(0)
         try:
             while not prompt_task.done():
                 if self._turn.abort_event.is_set():
