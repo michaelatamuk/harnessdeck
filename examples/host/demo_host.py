@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import shutil
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -88,11 +87,20 @@ async def run_demo(args: argparse.Namespace, runtime: Runtime) -> int:
         return 2
 
     state_dir = Path(args.state_dir).expanduser().resolve()
-    if args.reset and state_dir.exists():
-        shutil.rmtree(state_dir)
     state_dir.mkdir(parents=True, exist_ok=True)
     saved_path = checkpoint_path(state_dir)
-    if saved_path.exists():
+    if args.reset:
+        for name in (
+            "host-checkpoint.json",
+            "host-checkpoint.tmp",
+            "checkpoints.db",
+            "checkpoints.db-wal",
+            "checkpoints.db-shm",
+        ):
+            candidate = state_dir / name
+            if candidate.exists():
+                candidate.unlink()
+    elif saved_path.exists():
         saved_path.unlink()
 
     scenario = load_scenario(runtime, harness, "checkpoint", temp_dir=state_dir)
@@ -155,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--reset",
         action="store_true",
-        help="delete the demo state directory before running",
+        help="clear this demo's checkpoint files in the state directory before running",
     )
     args = parser.parse_args(argv)
     return asyncio.run(run_demo(args, runtime))

@@ -28,8 +28,9 @@ Expected highlights:
 - `resumed native session: ...`
 - The resumed turn answers `Memory: staging=approved; production=denied`
 
-Use `--reset` to clear the state directory (default `.harnessdeck/demo-host`,
-which is gitignored). No credentials are needed.
+Use `--reset` to clear this demo's checkpoint files in the state directory
+(default `.harnessdeck/demo-host`, which is gitignored); it removes only the
+demo's known files, never the directory tree. No credentials are needed.
 
 ## Run it with a real harness
 
