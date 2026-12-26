@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">HarnessDeck logo</title>
+  <desc id="desc">A rounded indigo-to-cyan square with three white bars and a cyan dot.</desc>
+  <defs>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4F46E5"/>
+      <stop offset="1" stop-color="#0891B2"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="56" fill="url(#mark)"/>
+  <rect x="60" y="76" width="136" height="30" rx="15" fill="#FFFFFF" opacity="0.96"/>
+  <rect x="48" y="122" width="160" height="30" rx="15" fill="#FFFFFF" opacity="0.82"/>
+  <rect x="76" y="168" width="104" height="30" rx="15" fill="#FFFFFF" opacity="0.66"/>
+  <circle cx="190" cy="91" r="13" fill="#A5F3FC"/>
+</svg>

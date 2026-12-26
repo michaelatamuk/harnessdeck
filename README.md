@@ -1,27 +1,13 @@
 <a id="top"></a>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
-    <img src="docs/assets/banner-light.svg" alt="One Runtime API for Claude Code, Codex, DeepSeek, openJiuwen, and more. HarnessDeck is a Python control plane for agent harnesses." width="100%">
-  </picture>
+  <img src="docs/assets/logo.svg" width="76" height="76" alt="HarnessDeck logo">
 </p>
 
-<p align="center">
-  <strong>HarnessDeck is a Python control plane for agent harnesses.</strong><br>
-  It wraps those native harnesses, plus any ACP v1 agent, behind one shared contract.<br>
-  <sub>Build your application against that contract, then use supported harness capabilities through shared sessions, streaming events, host tools, MCP servers, approvals, and checkpoints.</sub>
-</p>
+<h1 align="center">HarnessDeck</h1>
 
 <p align="center">
-  <a href="https://github.com/michaelatamuk/harnessdeck/actions/workflows/ci.yml"><img src="https://github.com/michaelatamuk/harnessdeck/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License: MIT"></a>
-  <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+"></a>
-  <a href="#how-it-works"><img src="https://img.shields.io/badge/core_dependencies-0-22C55E?style=flat-square" alt="Core dependencies: none"></a>
-  <a href="#supported-harnesses"><img src="https://img.shields.io/badge/adapters-5-4F46E5?style=flat-square" alt="Adapters: 5"></a>
-  <a href="#why-harnessdeck"><img src="https://img.shields.io/badge/conformance-28_checks-0891B2?style=flat-square" alt="Conformance checks: 28"></a>
-  <a href="#project-status"><img src="https://img.shields.io/badge/status-alpha-F59E0B?style=flat-square" alt="Status: alpha"></a>
+  <strong>One Runtime API for Claude Code, Codex, DeepSeek, openJiuwen, and more.</strong>
 </p>
 
 <p align="center">
@@ -33,22 +19,28 @@
   <a href="#documentation">Docs</a>
 </p>
 
-Built as an independent Python library and CLI, HarnessDeck sits between your application and the agent runtime. Each adapter wraps a native SDK, CLI, or protocol — keeping the harness's own models, tools, and authentication — and fails loudly when an operation isn't supported. It is not an agent framework or a model gateway.
+HarnessDeck is a Python control plane for agent harnesses. It wraps Claude Code, Codex, DeepSeek, openJiuwen, and any ACP v1 agent behind one shared Runtime API, so your application integrates once and uses supported harness capabilities through shared sessions, streaming events, host tools, MCP servers, approvals, and checkpoints.
 
-**A good fit for:** multi-harness chat UIs · agent evaluation and benchmarking · coding-agent routers · IDE and desktop integrations · automated remediation and CI.
+Each adapter wraps a native SDK, CLI, or protocol — keeping the harness's own models, tools, and authentication — and fails loudly when an operation isn't supported. It is not an agent framework or a model gateway.
 
-## Why HarnessDeck?
+## Why HarnessDeck
 
-- **One host integration, any supported adapter.** Change `"codex"` to `"claude"`, `"deepseek"`, `"openjiuwen"`, or `"acp"` without changing the rest of your HarnessDeck code — for capabilities the target adapter supports.
-- **Capabilities are explicit.** Every adapter publishes what it supports. Calling anything else raises `UnsupportedCapabilityError` — no hidden fallbacks, no silent degradation.
-- **Native harnesses stay native.** HarnessDeck wraps the real SDK, CLI, or protocol. Claude Code, Codex, DeepSeek, openJiuwen, and ACP agents keep their own credentials, models, and tool ecosystems.
-- **Human control is part of the contract.** Stream output, queue follow-ups, steer active turns, abort, approve tool calls, answer user questions, and resume later — wherever the adapter supports it.
-- **Testable offline from day one.** A built-in deterministic test harness, fake vendor runtimes, and 28 conformance checks let you develop and test without credentials or network.
-
-## How it works
+Every harness ships its own SDK, session model, event format, approval flow, and idea of "resume." Without a shared layer, your application grows a separate integration for each one. HarnessDeck gives you one contract to build against, while adapters translate it to the native harness.
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="Diagram: your app calls HarnessDeck through Runtime and RuntimeSession; HarnessDeck normalizes streaming events, tools and MCP, approvals and input, and checkpoints across five adapters: claude, codex, deepseek, openjiuwen, and acp. A built-in mock harness covers offline testing." width="100%">
+  <img src="docs/assets/why-problem.svg" alt="Without HarnessDeck, your app needs five separate integrations for Claude Code, Codex, DeepSeek, openJiuwen, and ACP. With HarnessDeck, your app connects once to one Runtime API and the adapters connect to all five harnesses." width="100%">
+</p>
+
+Three parts make it work: your application, HarnessDeck's Runtime API and shared contract, and the adapters that wrap native SDKs, CLIs, or protocols.
+
+<p align="center">
+  <img src="docs/assets/architecture.svg" alt="Three parts: your app; HarnessDeck's Runtime API and shared contract for sessions, streaming, host tools, MCP, approvals, and checkpoints; and five adapters for Claude Code, Codex, DeepSeek, openJiuwen, and ACP." width="100%">
+</p>
+
+Four principles shape the design.
+
+<p align="center">
+  <img src="docs/assets/why-principles.svg" alt="Four principles: one host integration; native harnesses stay native; capabilities are explicit; testable offline with a mock test harness, fake runtimes, and 28 conformance checks." width="100%">
 </p>
 
 ## Quick start
@@ -174,6 +166,16 @@ See [examples/README.md](examples/README.md) for every script, prerequisites, an
 **Harness guides:** [`claude`](docs/harnesses/claude.md) · [`codex`](docs/harnesses/codex.md) · [`deepseek`](docs/harnesses/deepseek.md) · [`openjiuwen`](docs/harnesses/openjiuwen.md) · [`acp`](docs/harnesses/acp.md)
 
 ## Project status
+
+<p align="center">
+  <a href="https://github.com/michaelatamuk/harnessdeck/actions/workflows/ci.yml"><img src="https://github.com/michaelatamuk/harnessdeck/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License: MIT"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+"></a>
+  <a href="#why-harnessdeck"><img src="https://img.shields.io/badge/core_dependencies-0-22C55E?style=flat-square" alt="Core dependencies: none"></a>
+  <a href="#supported-harnesses"><img src="https://img.shields.io/badge/adapters-5-4F46E5?style=flat-square" alt="Adapters: 5"></a>
+  <a href="#why-harnessdeck"><img src="https://img.shields.io/badge/conformance-28_checks-0891B2?style=flat-square" alt="Conformance checks: 28"></a>
+  <a href="#project-status"><img src="https://img.shields.io/badge/status-alpha-F59E0B?style=flat-square" alt="Status: alpha"></a>
+</p>
 
 HarnessDeck is **v0.1 alpha** and not yet published to PyPI. Every adapter is covered by the deterministic offline suite and contract checks; opt-in live tests have passed for **openJiuwen**, **DeepSeek**, and **ACP with OpenCode 2.1.4**. Claude and Codex need their native credentials for live model turns. APIs may change before 1.0.
 
