@@ -14,6 +14,7 @@ class OpenJiuwenToolStreamState:
         self.started: set[str] = set()
         self.approved: set[str] = set()
         self.denied: set[str] = set()
+        self.failed: set[str] = set()
 
     def call_id(self, inputs: Any, *, create: bool) -> str:
         tool_call = getattr(inputs, "tool_call", None)

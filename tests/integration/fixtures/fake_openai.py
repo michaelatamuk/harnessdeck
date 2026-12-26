@@ -8,6 +8,7 @@ network access or API credentials.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -136,10 +137,24 @@ class _Handler(BaseHTTPRequestHandler):
             kind = "text"
 
         tool_name = self._pick_tool_name(body, default="add", prompt=lowered)
+        add_args = self._add_args(last_user)
         if body.get("stream"):
-            self._send_stream(kind, tool_name=tool_name)
+            self._send_stream(kind, tool_name=tool_name, add_args=add_args)
         else:
-            self._send_json(200, self._completion(kind, tool_name=tool_name))
+            self._send_json(200, self._completion(kind, tool_name=tool_name, add_args=add_args))
+
+    @staticmethod
+    def _add_args(prompt: str) -> tuple[int, int]:
+        match = re.search(r"\badd\s+(\d+)\s+and\s+(\d+)", prompt, re.IGNORECASE)
+        if match is None:
+            return (1, 2)
+        return (int(match.group(1)), int(match.group(2)))
+
+    @staticmethod
+    def _tool_arguments(tool_name: str, add_args: tuple[int, int]) -> str:
+        if "explode" in tool_name.lower():
+            return "{}"
+        return json.dumps({"a": add_args[0], "b": add_args[1]})
 
     @staticmethod
     def _pick_tool_name(body: dict[str, Any], *, default: str, prompt: str = "") -> str:
@@ -196,7 +211,11 @@ class _Handler(BaseHTTPRequestHandler):
             payload["usage"] = usage
         return payload
 
-    def _completion(self, kind: str, *, tool_name: str = "add") -> dict[str, Any]:
+    def _completion(
+        self, kind: str, *, tool_name: str = "add", add_args: tuple[int, int] = (1, 2)
+    ) -> dict[str, Any]:
+        arguments = self._tool_arguments(tool_name, add_args)
+        total = add_args[0] + add_args[1]
         if kind == "tool":
             message: dict[str, Any] = {
                 "role": "assistant",
@@ -205,7 +224,7 @@ class _Handler(BaseHTTPRequestHandler):
                     {
                         "id": "call_1",
                         "type": "function",
-                        "function": {"name": tool_name, "arguments": '{"a": 1, "b": 2}'},
+                        "function": {"name": tool_name, "arguments": arguments},
                     }
                 ],
             }
@@ -218,16 +237,16 @@ class _Handler(BaseHTTPRequestHandler):
                     {
                         "id": "call_mcp_1",
                         "type": "function",
-                        "function": {"name": tool_name, "arguments": '{"a": 10, "b": 20}'},
+                        "function": {"name": tool_name, "arguments": arguments},
                     }
                 ],
             }
             finish_reason = "tool_calls"
         elif kind == "mcp_result":
-            message = {"role": "assistant", "content": "MCP answer is 30."}
+            message = {"role": "assistant", "content": f"MCP answer is {total}."}
             finish_reason = "stop"
         elif kind == "tool_result":
-            message = {"role": "assistant", "content": "The answer is 3."}
+            message = {"role": "assistant", "content": f"The answer is {total}."}
             finish_reason = "stop"
         elif kind == "tool_denied":
             message = {"role": "assistant", "content": "The tool call was denied."}
@@ -252,11 +271,16 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(f"data: {data}\n\n".encode())
         self.wfile.flush()
 
-    def _send_stream(self, kind: str, *, tool_name: str = "add") -> None:
+    def _send_stream(
+        self, kind: str, *, tool_name: str = "add", add_args: tuple[int, int] = (1, 2)
+    ) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
+        arguments = self._tool_arguments(tool_name, add_args)
+        split_at = arguments.index(",") + 1 if "," in arguments else len(arguments)
+        total = add_args[0] + add_args[1]
         try:
             if kind == "text":
                 self._write_sse(self._chunk({"role": "assistant", "content": "Hello "}))
@@ -273,7 +297,10 @@ class _Handler(BaseHTTPRequestHandler):
                                     "index": 0,
                                     "id": "call_1",
                                     "type": "function",
-                                    "function": {"name": tool_name, "arguments": '{"a": 1,'},
+                                    "function": {
+                                        "name": tool_name,
+                                        "arguments": arguments[:split_at],
+                                    },
                                 }
                             ],
                         }
@@ -283,7 +310,7 @@ class _Handler(BaseHTTPRequestHandler):
                     self._chunk(
                         {
                             "tool_calls": [
-                                {"index": 0, "function": {"arguments": ' "b": 2}'}}
+                                {"index": 0, "function": {"arguments": arguments[split_at:]}}
                             ]
                         }
                     )
@@ -300,10 +327,7 @@ class _Handler(BaseHTTPRequestHandler):
                                     "index": 0,
                                     "id": "call_mcp_1",
                                     "type": "function",
-                                    "function": {
-                                        "name": tool_name,
-                                        "arguments": '{"a": 10, "b": 20}',
-                                    },
+                                    "function": {"name": tool_name, "arguments": arguments},
                                 }
                             ],
                         }
@@ -311,10 +335,10 @@ class _Handler(BaseHTTPRequestHandler):
                 )
                 self._write_sse(self._chunk({}, "tool_calls", self._usage()))
             elif kind == "mcp_result":
-                self._write_sse(self._chunk({"role": "assistant", "content": "MCP answer is 30."}))
+                self._write_sse(self._chunk({"role": "assistant", "content": f"MCP answer is {total}."}))
                 self._write_sse(self._chunk({}, "stop", self._usage()))
             elif kind == "tool_result":
-                self._write_sse(self._chunk({"role": "assistant", "content": "The answer is 3."}))
+                self._write_sse(self._chunk({"role": "assistant", "content": f"The answer is {total}."}))
                 self._write_sse(self._chunk({}, "stop", self._usage()))
             elif kind == "tool_denied":
                 self._write_sse(

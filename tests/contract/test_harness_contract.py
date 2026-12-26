@@ -40,8 +40,7 @@ from harnessdeck.core import (
     UserInputRequest,
     UserInputResponse,
 )
-
-from .helpers import (
+from harnessdeck.testing import (
     answer_deltas,
     assert_turn_invariants,
     collect_turn,

@@ -8,6 +8,7 @@ from harnessdeck import (
     OutputEvent,
     OutputOperation,
     RuntimeSession,
+    SendReceipt,
     ToolEvent,
     TurnLifecycle,
     TurnResult,
@@ -23,11 +24,9 @@ def _print_tool_event(payload: ToolEvent) -> None:
         print(f"  [tool failed] {payload.name}: {payload.error}")
 
 
-async def stream_and_print(session: RuntimeSession, prompt: str) -> TurnResult | None:
-    """Send one prompt, print a compact turn transcript, and return its result."""
+async def stream_receipt(session: RuntimeSession, receipt: SendReceipt) -> TurnResult | None:
+    """Print a compact transcript for an already-sent turn and return its result."""
 
-    receipt = await session.send(prompt)
-    print(f"user> {prompt}")
     answer_started = False
     result: TurnResult | None = None
     async for envelope in session.turn_events(receipt.turn_id):
@@ -55,4 +54,12 @@ async def stream_and_print(session: RuntimeSession, prompt: str) -> TurnResult |
     return result
 
 
-__all__ = ["stream_and_print"]
+async def stream_and_print(session: RuntimeSession, prompt: str) -> TurnResult | None:
+    """Send one prompt, print a compact turn transcript, and return its result."""
+
+    receipt = await session.send(prompt)
+    print(f"user> {prompt}")
+    return await stream_receipt(session, receipt)
+
+
+__all__ = ["stream_and_print", "stream_receipt"]

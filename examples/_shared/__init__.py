@@ -7,7 +7,7 @@ from .cli import (
     capable_harnesses,
     load_scenario,
 )
-from .rendering import stream_and_print
+from .rendering import stream_and_print, stream_receipt
 from .tools import make_add_tool, make_deploy_tool, make_record_color_tool
 
 __all__ = [
@@ -20,4 +20,5 @@ __all__ = [
     "make_deploy_tool",
     "make_record_color_tool",
     "stream_and_print",
+    "stream_receipt",
 ]

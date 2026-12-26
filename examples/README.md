@@ -63,9 +63,10 @@ examples/
     host_tools.py               # portable HostTool via Runtime.open(tools=...)
     model_control.py            # list_models() and set_model()
     checkpoint_resume.py        # checkpoint export + resume in a new cycle
-  interactions/                 # host interactions, human in the loop
+  interactions/                 # host interactions and turn control
     approvals.py                # ApprovalHandler allow / deny
     user_input.py               # UserInputHandler question + answer
+    turn_control.py             # steer, graceful/force abort, pause/resume (capability-gated)
   mcp/                          # Model Context Protocol
     mcp_tools.py                # portable McpServerSpec via Runtime.open(mcp_servers=...)
     mcp_add_server.py           # generic stdio MCP demo server used by mcp_tools.py
@@ -74,6 +75,21 @@ examples/
 Every folder has at least two files; shared helpers live in `_shared/` and
 contain no harness names. Each example script only does the common workflow:
 create `Runtime`, load a scenario, call `Runtime.open`, and stream output.
+
+## Capability coverage
+
+| Capability / host service | Example |
+|---|---|
+| Plain streaming turn | `basics/quickstart.py` |
+| Portable host tools (`HOST_TOOLS`) | `basics/host_tools.py` |
+| Model discovery and selection | `basics/model_control.py` |
+| Checkpoint / persistent session | `basics/checkpoint_resume.py` |
+| Host approvals (`TOOL_APPROVAL`) | `interactions/approvals.py` |
+| Host user input (`USER_INPUT`) | `interactions/user_input.py` |
+| `STEER`, `GRACEFUL_ABORT`, `FORCE_ABORT`, `PAUSE_RESUME` | `interactions/turn_control.py` (each section is skipped when the harness does not advertise that capability) |
+| MCP tools (`MCP_TOOLS`) | `mcp/mcp_tools.py` (only harnesses advertising the capability are offered) |
+| Local openJiuwen Agent Skills | Adapter extension via `config["skills"]`, documented in `docs/harnesses/openjiuwen.md`; there is no portable core skill contract yet, so no generic example |
+| `HOOKS`, `STRUCTURED_OUTPUT`, `BUDGETS` | No example: not implemented by `mock` or `openjiuwen` and not part of the current core contract |
 
 ## Where harness differences live
 
@@ -112,6 +128,7 @@ python examples/basics/model_control.py
 python examples/basics/checkpoint_resume.py
 python examples/interactions/approvals.py
 python examples/interactions/user_input.py
+python examples/interactions/turn_control.py
 
 # Real openJiuwen (PowerShell)
 $env:OPENJIUWEN_MODEL_NAME = "deepseek-v4-flash"
@@ -125,6 +142,7 @@ python examples/basics/model_control.py --harness openjiuwen
 python examples/basics/checkpoint_resume.py --harness openjiuwen
 python examples/interactions/approvals.py --harness openjiuwen
 python examples/interactions/user_input.py --harness openjiuwen
+python examples/interactions/turn_control.py --harness openjiuwen  # steer + abort; pause/force skipped
 python examples/mcp/mcp_tools.py                # auto-selects an MCP-capable harness
 ```
 

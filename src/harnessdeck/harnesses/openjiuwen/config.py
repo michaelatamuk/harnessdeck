@@ -28,6 +28,7 @@ class OpenJiuwenConfig:
     tools: tuple[Any, ...] = ()
     mcp_servers: tuple[Any, ...] = field(default_factory=tuple, repr=False)
     rails: tuple[Any, ...] = ()
+    skills: tuple[str, ...] = ()
     allowed_tools: tuple[str, ...] | None = None
     require_tool_approval: bool = False
     models: tuple[ModelOption, ...] = ()

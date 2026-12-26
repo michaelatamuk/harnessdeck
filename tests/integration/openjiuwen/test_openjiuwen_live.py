@@ -36,7 +36,7 @@ from harnessdeck.core import (
     TurnPhase,
 )
 from harnessdeck.harnesses.openjiuwen import OpenJiuwenAdapter
-from tests.contract.helpers import (
+from harnessdeck.testing import (
     assert_turn_invariants,
     collect_turn,
     terminal_of,

@@ -175,6 +175,26 @@ def scenario(name: str, **options: Any) -> dict[str, Any]:
             "open_kwargs": {"config": config, "instructions": "Answer briefly."},
             "prompts": ("Which model are you?",),
         }
+    if name == "turn_control":
+        long_prompt = (
+            "Write a detailed 20-step checklist for shipping a software release. "
+            "Put each step on its own line."
+        )
+        return {
+            "open_kwargs": {
+                "config": _config(
+                    max_iterations=4,
+                    system_prompt="Follow the user request carefully and answer in the requested format.",
+                ),
+                "instructions": "Follow the user request carefully and answer in the requested format.",
+            },
+            "prompts": (
+                long_prompt,
+                "Keep it to two short lines and include the marker STEERED-OK.",
+                long_prompt,
+                long_prompt,
+            ),
+        }
     if name == "mcp":
         server_script = Path(options["server_script"])
         spec = McpServerSpec.from_mapping(

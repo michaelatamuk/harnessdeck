@@ -6,6 +6,7 @@ import asyncio
 import uuid
 from collections.abc import Mapping
 from contextlib import suppress
+from pathlib import Path
 from typing import Any
 
 from ...core.enums.lifecycle.resume_policy import ResumePolicy
@@ -60,6 +61,7 @@ class OpenJiuwenHarness(BaseHarness):
         self._mcp: McpServerRegistrar | None = None
         self._checkpointer: Any = None
         self._resolved_checkpoint_db: str | None = None
+        self._sys_operation_id: str | None = None
         self._model_name = config.model_name
         self._tool_stream_state = OpenJiuwenToolStreamState()
 
@@ -109,9 +111,11 @@ class OpenJiuwenHarness(BaseHarness):
             sdk = load_openjiuwen_sdk()
             self._sdk = sdk
             self._model_name = self._resume_model(resume_checkpoint) or self._config.model_name
+            self._prepare_skill_sys_operation(sdk)
             self._agent = self._build_agent(context, sdk, model_name=self._model_name)
             self._steering_queue = asyncio.Queue()
             self._register_tools(sdk, context)
+            await self._register_skills(sdk)
             self._tool_stream_state = OpenJiuwenToolStreamState()
             await self._agent.register_rail(make_tool_rail(sdk, self._tool_stream_state))
             if self._config.require_tool_approval or self._config.allowed_tools is not None:
@@ -154,6 +158,98 @@ class OpenJiuwenHarness(BaseHarness):
                 ability_manager.add_ability(card, tool)
             else:  # pragma: no cover - compatibility with older SDK snapshots
                 ability_manager.add(card)
+
+    def _prepare_skill_sys_operation(self, sdk: dict[str, Any]) -> None:
+        if not self._config.skills:
+            return
+        op_id = f"harnessdeck-skills-{uuid.uuid4().hex[:16]}"
+        try:
+            card = sdk["SysOperationCard"](
+                id=op_id,
+                mode=sdk["OperationMode"].LOCAL,
+                work_config=sdk["LocalWorkConfig"](),
+            )
+            result = sdk["Runner"].resource_mgr.add_sys_operation(card)
+        except Exception as exc:
+            raise ConfigurationError(
+                f"failed to register openjiuwen skill system operation: {safe_error_message(exc)}"
+            ) from None
+        is_ok = getattr(result, "is_ok", None)
+        if callable(is_ok) and not is_ok():
+            raise ConfigurationError("failed to register openjiuwen skill system operation")
+        self._sys_operation_id = op_id
+
+    def _resolve_skill_paths(self) -> tuple[str, ...]:
+        resolved: list[str] = []
+        for raw in self._config.skills:
+            path = Path(raw).expanduser()
+            if not path.is_absolute():
+                path = Path.cwd() / path
+            try:
+                path = path.resolve()
+            except OSError as exc:
+                raise ConfigurationError(f"invalid openjiuwen skill path {raw!r}: {exc}") from None
+            if path.is_file():
+                if path.name.lower() != "skill.md":
+                    raise ConfigurationError(
+                        f"openjiuwen skill file must be named SKILL.md: {raw!r}"
+                    )
+            elif path.is_dir():
+                if not self._directory_has_skill(path):
+                    raise ConfigurationError(
+                        f"openjiuwen skill directory has no SKILL.md: {raw!r}"
+                    )
+            else:
+                raise ConfigurationError(f"openjiuwen skill path does not exist: {raw!r}")
+            resolved.append(str(path))
+        return tuple(resolved)
+
+    @staticmethod
+    def _directory_has_skill(path: Path) -> bool:
+        try:
+            entries = list(path.iterdir())
+        except OSError:
+            return False
+        if any(entry.is_file() and entry.name.lower() == "skill.md" for entry in entries):
+            return True
+        for entry in entries:
+            if not entry.is_dir():
+                continue
+            try:
+                if any(child.is_file() and child.name.lower() == "skill.md" for child in entry.iterdir()):
+                    return True
+            except OSError:
+                continue
+        return False
+
+    async def _register_skills(self, sdk: dict[str, Any]) -> None:
+        if not self._config.skills:
+            return
+        paths = self._resolve_skill_paths()
+        try:
+            await self._agent.register_skill(list(paths))
+            cards = sdk["Runner"].resource_mgr.get_sys_op_tool_cards(
+                sys_operation_id=self._sys_operation_id,
+                operation_name="fs",
+                tool_name="read_file",
+            )
+            for card in cards if isinstance(cards, (list, tuple)) else [cards]:
+                if card is not None:
+                    self._agent.ability_manager.add(card)
+        except ConfigurationError:
+            raise
+        except Exception as exc:
+            raise ConfigurationError(
+                f"failed to register openjiuwen skills: {safe_error_message(exc)}"
+            ) from None
+
+    def _release_skill_sys_operation(self) -> None:
+        op_id = self._sys_operation_id
+        sdk = self._sdk
+        self._sys_operation_id = None
+        if op_id is not None and sdk is not None:
+            with suppress(Exception):
+                sdk["Runner"].resource_mgr.remove_sys_operation(op_id)
 
     def _merged_mcp_servers(self, context: HarnessContext) -> tuple[Any, ...]:
         entries = [*self._config.mcp_servers, *context.mcp_servers]
@@ -239,6 +335,8 @@ class OpenJiuwenHarness(BaseHarness):
             )
         react_config.configure_prompt_template([{"role": "system", "content": system_prompt}])
         react_config.configure_max_iterations(config.max_iterations)
+        if self._sys_operation_id is not None:
+            react_config.sys_operation_id = self._sys_operation_id
         agent.configure(react_config)
         return agent
 
@@ -247,6 +345,7 @@ class OpenJiuwenHarness(BaseHarness):
             with suppress(Exception):
                 await self._mcp.unmount_all()
             self._mcp = None
+        self._release_skill_sys_operation()
         await self._release_checkpointer()
         self._agent = None
         self._session_id = None
@@ -274,6 +373,7 @@ class OpenJiuwenHarness(BaseHarness):
         finally:
             # Do not clear the openJiuwen session: its persistent checkpointer
             # is the resume source for a future harness cycle.
+            self._release_skill_sys_operation()
             await self._release_checkpointer()
             self._agent = None
             self._session_id = None

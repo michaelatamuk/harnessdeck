@@ -1,12 +1,12 @@
-"""Assertions shared by harness contract tests."""
+"""Reusable assertions and event collection for adapter conformance tests."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
 
-from harnessdeck.core.enums import TurnStatus
-from harnessdeck.core.events import (
+from ..core.enums import HarnessState, TurnStatus
+from ..core.events import (
     TERMINAL_TURN_PHASES,
     EventEnvelope,
     OutputChannel,
@@ -15,11 +15,13 @@ from harnessdeck.core.events import (
     TurnLifecycle,
     TurnPhase,
 )
-from harnessdeck.core.models import TurnResult
-from harnessdeck.core.protocols import Harness
+from ..core.models import TurnResult
+from ..core.protocols import Harness
 
 
 async def collect_turn(harness: Harness, turn_id: str, *, timeout: float = 5.0) -> list[EventEnvelope]:
+    """Collect all events for one turn, failing if the turn does not finish."""
+
     async def _collect() -> list[EventEnvelope]:
         return [envelope async for envelope in harness.turn_events(turn_id)]
 
@@ -27,6 +29,8 @@ async def collect_turn(harness: Harness, turn_id: str, *, timeout: float = 5.0) 
 
 
 def terminal_of(events: Sequence[EventEnvelope]) -> TurnLifecycle:
+    """Return the single terminal lifecycle payload of a turn."""
+
     last = events[-1].payload
     assert isinstance(last, TurnLifecycle), f"last event is not turn lifecycle: {last!r}"
     assert last.phase in TERMINAL_TURN_PHASES, f"last phase is not terminal: {last.phase!r}"
@@ -35,6 +39,8 @@ def terminal_of(events: Sequence[EventEnvelope]) -> TurnLifecycle:
 
 
 def answer_text(result: TurnResult | None, events: Sequence[EventEnvelope]) -> str:
+    """Return the authoritative answer text for a turn."""
+
     if result is not None and result.final_text:
         return result.final_text
     return "".join(
@@ -46,7 +52,15 @@ def answer_text(result: TurnResult | None, events: Sequence[EventEnvelope]) -> s
     )
 
 
+def assert_harness_state(harness: Harness, expected: HarnessState) -> None:
+    """Assert a harness is in ``expected`` without narrowing the caller's variable."""
+
+    assert harness.state is expected, f"expected harness state {expected.value}, got {harness.state.value}"
+
+
 def assert_turn_invariants(events: Sequence[EventEnvelope], turn_id: str) -> None:
+    """Assert ordering, single-terminal, and identity invariants for one turn."""
+
     assert events, "turn produced no events"
     lifecycle = [envelope.payload for envelope in events if isinstance(envelope.payload, TurnLifecycle)]
     assert lifecycle, "turn has no lifecycle events"
@@ -78,6 +92,8 @@ def assert_turn_invariants(events: Sequence[EventEnvelope], turn_id: str) -> Non
 
 
 def answer_deltas(events: Sequence[EventEnvelope]) -> list[str]:
+    """Return answer delta chunks in event order."""
+
     return [
         str(envelope.payload.content)
         for envelope in events
@@ -89,9 +105,22 @@ def answer_deltas(events: Sequence[EventEnvelope]) -> list[str]:
 
 
 def final_outputs(events: Sequence[EventEnvelope]) -> list[OutputEvent]:
+    """Return FINAL output events in event order."""
+
     return [
         envelope.payload
         for envelope in events
         if isinstance(envelope.payload, OutputEvent)
         and envelope.payload.operation is OutputOperation.FINAL
     ]
+
+
+__all__ = [
+    "answer_deltas",
+    "answer_text",
+    "assert_harness_state",
+    "assert_turn_invariants",
+    "collect_turn",
+    "final_outputs",
+    "terminal_of",
+]

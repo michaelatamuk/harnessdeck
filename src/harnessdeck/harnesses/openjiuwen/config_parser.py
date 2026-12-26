@@ -29,6 +29,7 @@ KNOWN_CONFIG_KEYS = frozenset(
         "tools",
         "mcp_servers",
         "rails",
+        "skills",
         "allowed_tools",
         "require_tool_approval",
         "models",
@@ -93,6 +94,7 @@ class OpenJiuwenConfigParser:
             "tools": cls._tools(values.get("tools", ())),
             "mcp_servers": cls._mcp_servers(values.get("mcp_servers", ())),
             "rails": cls._rails(values.get("rails", ())),
+            "skills": cls._skills(values.get("skills", ())),
             "allowed_tools": cls._allowed_tools(values.get("allowed_tools")),
             "require_tool_approval": cls._bool(
                 values.get("require_tool_approval", False), "require_tool_approval"
@@ -232,6 +234,21 @@ class OpenJiuwenConfigParser:
             if not callable(getattr(rail, "get_callbacks", None)):
                 raise ConfigurationError("each openjiuwen rail must be an AgentRail-like object")
         return rails
+
+    @staticmethod
+    def _skills(value: Any) -> tuple[str, ...]:
+        if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+            raise ConfigurationError(
+                "skills must be a sequence of skill directory or SKILL.md paths"
+            )
+        paths: list[str] = []
+        for item in value:
+            if not isinstance(item, str) or not item.strip():
+                raise ConfigurationError("skills entries must be non-empty path strings")
+            path = item.strip()
+            if path not in paths:
+                paths.append(path)
+        return tuple(paths)
 
     @staticmethod
     def _allowed_tools(value: Any) -> tuple[str, ...] | None:

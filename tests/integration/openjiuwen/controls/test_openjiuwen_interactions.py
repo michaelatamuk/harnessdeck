@@ -31,7 +31,7 @@ from harnessdeck import (
     UserInputResponse,
 )
 from harnessdeck.harnesses.openjiuwen import OpenJiuwenAdapter
-from tests.contract.helpers import assert_turn_invariants, collect_turn, terminal_of
+from harnessdeck.testing import assert_turn_invariants, collect_turn, terminal_of
 from tests.integration.fixtures.fake_openai import FakeOpenAIServer
 from tests.integration.openjiuwen.helpers import config_for, context_for, make_add_tool
 

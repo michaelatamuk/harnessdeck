@@ -165,8 +165,7 @@ For in-tree adapters, add `registry.register(FooAdapter())` in
   that a declared `STEER` implementation is correct.
 
 That is why `BaseHarness` and the conformance suite exist. A new adapter should
-copy the test structure from `tests/integration/test_openjiuwen_harness.py`
-(or run the reusable contract checks) against a deterministic fake/server
+run the packaged conformance checks against a deterministic fake/server
 environment before it is considered supported.
 
 ## Minimal checklist for a new adapter
@@ -182,8 +181,8 @@ environment before it is considered supported.
    credentials into events.
 6. Register in `default_registry()` (in-tree) or publish the
    `harnessdeck.harnesses` entry point (external package).
-7. Add unit tests for config and integration tests for real turn/tool/abort
-   behavior.
+7. Add unit tests for config, integration tests for real turn/tool/abort
+   behavior, and a `ConformanceProfile` that passes `ALL_CHECKS`.
 8. When an adapter grows past roughly six modules, group related modules into
    meaningful subpackages (like `mcp/`, `streaming/`, `support/` in
    openJiuwen) and re-export package-level API from each `__init__.py`.
@@ -199,6 +198,59 @@ Optional example profile: add `<adapter>/example_profile.py` exposing
 adapter should be selectable by the repository examples. The example scripts
 load it through the adapter package, so adding a harness does not require
 editing example scripts or shared helpers. See `examples/README.md`.
+
+## Packaged conformance kit (`harnessdeck.testing`)
+
+The contract suite is packaged so adapter authors do not copy it. Implement
+`ConformanceProfile` and return a `ConformanceScenario` for each standard
+scenario kind:
+
+| Kind | Purpose |
+|---|---|
+| `plain` | plain text turn, plus optional follow-up prompt |
+| `slow` | long-running turn used for lease, abort, and stop checks |
+| `steer` | active turn plus steering prompt and expected marker |
+| `failure` | prompt that must become a structured FAILED turn |
+| `tool` / `tool_error` | portable `HostTool` success and failure |
+| `approval` | portable tool gated by the host `ApprovalHandler` (adapter enables its own approval gate) |
+| `user_input` | prompt that triggers the host `UserInputHandler` |
+| `checkpoint_write` / `checkpoint_read` | checkpoint creation and resume/fallback prompts |
+| `models` | configured model ids, default, target, and effort support |
+
+Each `scenario(kind, **context_overrides)` returns the adapter, a
+`HarnessContext` with overrides merged (for example `tools`, `approvals`,
+`user_inputs`, `checkpoint`, `resume_policy`), the prompt, and expected textual
+outcomes. Profiles backed by a blocking fake model server implement
+`release_slow()`.
+
+Run every check in one call:
+
+```python
+from harnessdeck.testing import ALL_CHECKS, run_conformance
+
+report = await run_conformance(profile)
+assert report.ok, report.failed
+```
+
+Or run individual checks from `harnessdeck.testing.checks`, or parameterize a
+pytest test with `ALL_CHECKS`. Checks capability-gate optional areas and cover
+protocol/lifecycle, single-consumer event lease, streaming turns, follow-up
+serialization, steering, abort/stop, structured failures, portable tools,
+approvals, user input, checkpoint ownership/resume, configured models,
+pause/resume when advertised, and unsupported-operation errors. Shared
+assertions (`collect_turn`, `terminal_of`, `assert_turn_invariants`, ...) live in
+`harnessdeck.testing` too.
+
+Reference profiles and executions:
+
+- `tests/contract/mock_conformance_profile.py` +
+  `tests/contract/test_conformance_mock.py`
+- `tests/integration/openjiuwen/conformance_profile.py` +
+  `tests/integration/openjiuwen/test_openjiuwen_conformance.py`
+
+`tests/contract/test_harness_contract.py` additionally keeps mock-specific
+behavioral tests (for example exact prompt commands and pause/resume), while
+both adapters run the same packaged suite.
 
 ## Project conventions
 

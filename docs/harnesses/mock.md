@@ -108,12 +108,18 @@ checkpoint data.
 
 ## Testing
 
-The mock is the reference implementation for the executable contract suite in
-`tests/contract/test_harness_contract.py`, which covers lifecycle and idempotent
-stop, single-consumer event lease, streamed text, follow-up serialization,
-steering, abort/recovery, structured failures, tool lifecycles, approval
-allow/deny/fail-closed/exception/abort, user input, pause/resume, checkpoint
-validation, model selection, and stop-while-paused.
+The mock runs the packaged conformance suite from `harnessdeck.testing` through
+`tests/contract/mock_conformance_profile.py` and
+`tests/contract/test_conformance_mock.py`; the openJiuwen adapter runs the same
+`ALL_CHECKS` list through its own profile. `tests/contract/test_harness_contract.py`
+keeps mock-specific behavioral tests for exact prompt commands, pause/resume,
+and host-tool control flags.
+
+Together they cover lifecycle and idempotent stop, single-consumer event lease,
+streamed text, follow-up serialization, steering, abort/recovery, structured
+failures, tool lifecycles, approval allow/deny/fail-closed/exception/abort,
+user input, pause/resume, checkpoint validation, model selection, and
+stop-while-paused.
 
 ## Limitations
 

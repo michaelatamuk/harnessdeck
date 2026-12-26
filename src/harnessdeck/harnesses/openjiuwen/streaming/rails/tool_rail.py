@@ -47,7 +47,11 @@ def make_tool_rail(sdk: dict[str, Any], state: OpenJiuwenToolStreamState | None 
             if session is None or not isinstance(inputs, ToolCallInputs):
                 return
             call_id = stream_state.call_id(inputs, create=False)
-            if call_id in stream_state.denied or call_id not in stream_state.started:
+            if (
+                call_id in stream_state.denied
+                or call_id in stream_state.failed
+                or call_id not in stream_state.started
+            ):
                 return
             await session.write_stream(
                 OutputSchema(
@@ -67,8 +71,13 @@ def make_tool_rail(sdk: dict[str, Any], state: OpenJiuwenToolStreamState | None 
             if session is None or not isinstance(inputs, ToolCallInputs):
                 return
             call_id = stream_state.call_id(inputs, create=False)
-            if call_id in stream_state.denied or call_id not in stream_state.started:
+            if (
+                call_id in stream_state.denied
+                or call_id in stream_state.failed
+                or call_id not in stream_state.started
+            ):
                 return
+            stream_state.failed.add(call_id)
             exception = getattr(ctx, "exception", None)
             error = (
                 safe_error_message(exception)

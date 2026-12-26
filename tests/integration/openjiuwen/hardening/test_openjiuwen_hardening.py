@@ -28,7 +28,7 @@ from harnessdeck import (
 from harnessdeck.harnesses.openjiuwen import OpenJiuwenAdapter
 from harnessdeck.harnesses.openjiuwen.checkpoint import checkpoint_db_fingerprint
 from harnessdeck.harnesses.openjiuwen.support.constants import CHECKPOINT_STORE_KIND
-from tests.contract.helpers import collect_turn, terminal_of
+from harnessdeck.testing import collect_turn, terminal_of
 from tests.integration.fixtures.fake_openai import FakeOpenAIServer
 from tests.integration.openjiuwen.helpers import config_for, context_for
 

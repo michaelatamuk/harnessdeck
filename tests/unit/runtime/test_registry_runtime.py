@@ -23,7 +23,7 @@ from harnessdeck import (
 )
 from harnessdeck.harnesses.mock import MockAdapter
 from harnessdeck.runtime import HarnessRegistry, default_registry
-from tests.contract.helpers import collect_turn
+from harnessdeck.testing import collect_turn
 
 
 def test_registry_registration_lookup_and_errors() -> None:

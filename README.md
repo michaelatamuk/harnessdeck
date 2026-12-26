@@ -310,6 +310,7 @@ src/harnessdeck/
       streaming/             # frame mapper, turn runner, interactions, error classification
         rails/               # native openJiuwen tool-observation + approval/policy rails
       support/               # SDK loader, Runner lease, logging, serialization, constants
+  testing/                   # reusable conformance kit: profile contract, checks, assertions
   cli/                       # hd / hdeck
 docs/
   plan.md              # detailed checklist backlog and self-critique
@@ -320,7 +321,7 @@ docs/
   harnesses/mock.md
   harnesses/openjiuwen.md
 tests/
-  contract/    # executable conformance checks against the mock harness
+  contract/    # packaged conformance suite against mock + mock-specific behavior tests
   unit/        # event codec, registry/runtime, CLI, config, checkpoint, lease, logging
   integration/
     fixtures/  # fake OpenAI server (HTTP/TLS), stdio/HTTP MCP fixtures, worker scripts
@@ -346,8 +347,6 @@ lives in [`docs/plan.md`](docs/plan.md). Summary:
 3. Add a generic ACP adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers.
 4. Extend the contract with session `fork`, `list`, `delete`, budgets, and
    durable event replay.
-5. Generalize the conformance suite into a reusable `harnessdeck.testing` kit
-   with per-harness prompt profiles.
 
 ## License
 

@@ -86,7 +86,7 @@ These are not code tasks, but they affect everything below.
 ### 1.4 CLI, docs, tests
 
 - [x] `hd` / `hdeck`: `harnesses`, `capabilities [harness]`, `run --harness ... [--json] [--approve-tools]`.
-- [x] Examples: mock run, checkpoint resume, openJiuwen tool agent.
+- [x] Examples: flat feature-grouped generic `--harness` examples (basics, interactions, mcp) with adapter-owned example profiles; see `examples/README.md`.
 - [x] Docs: README, architecture, adapter guide, openJiuwen adapter doc, ADR 0001 (core contract), ADR 0002 (naming).
 - [x] Tests at baseline: **81 passed, 1 skipped** (live module skipped without env); live: 5 passed on openJiuwen 0.1.19 and 0.1.23.post1; 9 deterministic integration tests + 5 live passed on 0.1.23.post1.
 - [x] `ruff` and `mypy --strict` clean.
@@ -174,7 +174,7 @@ These are not code tasks, but they affect everything below.
 
 ## 3. Workstream B — Plugin SDK, registry, packaging, and release engineering (P0/P1)
 
-- [ ] **Reusable conformance kit (P0):** move `tests/contract` into a packaged `harnessdeck.testing` (or `harnessdeck.conformance`) with an adapter fixture/profile API (plain prompt, tool prompt, slow/abort prompt, steer prompt, approval prompt, checkpoint expectations), so any adapter author can run the same checks.
+- [x] **Reusable conformance kit (P0):** packaged `harnessdeck.testing` with `ConformanceProfile`/`ConformanceScenario` (`plain`, `slow`, `steer`, `failure`, `tool`, `tool_error`, `approval`, `user_input`, `checkpoint_*`, `models`), shared assertions, `ALL_CHECKS`, and `run_conformance`; mock and openJiuwen profiles run the same 27 checks (2026-12-26).
 - [ ] Add a **third-party adapter template** (Copier/cookiecutter or a documented minimal package) with `pyproject.toml`, entry point, `adapter.py`, `harness.py`, tests.
 - [ ] Add **real entry-point packaging test:** build a wheel of `harnessdeck` and a tiny third-party adapter wheel, install both in a clean venv, run `hd harnesses` and `Runtime.open`; ensure built-ins win on duplicate names.
 - [ ] Fix/verify entry-point duplicate logic: skip behavior currently checks `entry.name` while registration uses `info.name`; define behavior for mismatch and test.
@@ -248,10 +248,10 @@ These are not code tasks, but they affect everything below.
 ### C6. Native tools, skills, and performance (P1/P2)
 
 - [x] Tool validation covers `.card`, non-empty name, description type, input_params shape, callable invoke, and duplicate names; async tools tested (2026-12-26).
-- [ ] Decide how openJiuwen skills/agent templates/rails are exposed in config; test at least one template/skill path. (DECIDED 2026-12-26: native rails exposed via `config["rails"]` and tested; skills/agent templates deferred because they require SDK `sys_operation` wiring and are documented as unsupported; no skill/template fixture test yet.)
+- [x] Decided and implemented openJiuwen native extension config (2026-12-26): native rails via `config["rails"]`; local Agent Skills via `config["skills"]` (local `SKILL.md` directories/files registered through a per-harness `SysOperation`, skill prompt injected, `fs.read_file` exposed, system operation removed on close/failure; integration tests for directory/parent/invalid/cleanup); openJiuwen `AgentTemplateSpec` targets `DeepAgent` rather than the adapter's `ReActAgent` and stays documented as not exposed.
 - [x] Measured and documented latency/token snapshot: first open ~10 s incl. SDK import, first turn ~380 ms, follow-ups median ~44 ms; usage equals provider tokens (2026-12-26).
 - [x] Added exploding-tool integration test confirming `ToolEvent(FAILED)` without crashing the turn (2026-12-26).
-- [ ] Add conformance suite execution for openJiuwen beyond scenario tests. (PARTIAL 2026-12-26: openJiuwen integration scenarios reuse `tests/contract/helpers` invariants; packaged reusable conformance kit remains Workstream B.)
+- [x] openJiuwen executes the packaged `harnessdeck.testing.ALL_CHECKS` conformance suite through `tests/integration/openjiuwen/conformance_profile.py` (2026-12-26); mock executes the same checks through `tests/contract/test_conformance_mock.py`.
 - [x] Upper bound pinned `<0.2`; full offline suite passes on `0.1.19` and `0.1.23.post1` (2026-12-26); continue tracking 0.2 when released.
 - [x] Updated README, architecture, harness docs (openjiuwen + mock), examples README, and plan (2026-12-26).
 
@@ -264,7 +264,7 @@ These are not code tasks, but they affect everything below.
 - [x] Parent directory created with 0700 on POSIX; Windows inherits user-profile ACLs; cleanup/disposal and platform behavior documented (2026-12-26).
 - [x] Verified generated openJiuwen logs contain no API key/header secrets and can be suppressed or routed via config; import-time logging caveat documented (2026-12-26).
 - [x] Fallback restricted to `OPENJIUWEN_*` only; generic `API_KEY`/`MODEL_NAME`/`OPENAI_*` values are ignored and tested; precedence documented (2026-12-26).
-- [ ] Test large tool outputs, unicode/non-ASCII paths, long Windows paths, read-only workspaces, and missing cwd. (PARTIAL 2026-12-26: 20k tool output and Unicode/nested checkpoint paths covered; `context.workspace` is not forwarded by the adapter; long-path/read-only cases remain open.)
+- [x] Tested large tool outputs (20k), Unicode/non-ASCII and long Windows (>260 char) checkpoint paths, read-only/missing workspace behavior (`context.workspace` is not forwarded, created, or written), and read-only checkpoint store failures (structured failed turn; `REQUIRE` raises `CheckpointError`) (2026-12-26).
 
 ---
 

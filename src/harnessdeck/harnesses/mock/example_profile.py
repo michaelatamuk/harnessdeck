@@ -32,6 +32,16 @@ def scenario(name: str, **options: Any) -> dict[str, Any]:
         return {"open_kwargs": {}, "prompts": ("remember cobalt", "recall")}
     if name == "models":
         return {"open_kwargs": {}, "prompts": ("hello models",)}
+    if name == "turn_control":
+        return {
+            "open_kwargs": {},
+            "prompts": (
+                "slow 0.01 40",
+                "focus on tests",
+                "slow 0.02 500",
+                "slow 0.005 40",
+            ),
+        }
     if name == "mcp":
         raise ValueError("mock adapter does not support MCP tools")
     raise KeyError(f"unknown example scenario: {name!r}")

@@ -28,6 +28,7 @@ The optional extra declares `openjiuwen>=0.1.19,<0.2` and `aiosqlite>=0.22`
 | `host_tools` | Yes - portable `HostTool`s via `HarnessContext.tools` / `Runtime.open(tools=...)` are bridged to native openJiuwen tools; native tool objects are also accepted via `config["tools"]` |
 | `mcp_tools` | Yes - portable `McpServerSpec` declarations via `HarnessContext.mcp_servers` / `Runtime.open(mcp_servers=...)`, portable mappings/config in `config["mcp_servers"]`, or native `McpServerConfig` objects |
 | `model_selection` / `model_discovery` | Yes for models listed in `config["models"]` (defaults to the configured `model_name`); reasoning-effort selection is not exposed |
+| Local Agent Skills | Yes - `config["skills"]` registers local `SKILL.md` directories/files with openJiuwen and exposes the skill prompt plus `read_file` |
 | `pause_resume` | No - openJiuwen exposes no real pause mechanism |
 | `structured_output` / `budgets` | No - not part of the current core contract |
 | Host `tool_approval` (optional) | Yes - `require_tool_approval` gate plus native openJiuwen permission/confirm interrupts |
@@ -61,6 +62,7 @@ variable, then the default.
 | `tools` | No | Sequence of native openJiuwen tool objects (portable `HostTool`s are passed through `Runtime.open(tools=...)` / `HarnessContext.tools`) |
 | `mcp_servers` | No | Sequence of portable MCP declarations, `McpServerSpec`s, or native `McpServerConfig` objects; duplicate names are rejected. Prefer `Runtime.open(mcp_servers=[...])` for portable common usage |
 | `rails` | No | Sequence of native `AgentRail`-like objects registered before custom tool rails |
+| `skills` | No | Sequence of local skill directories, parent directories containing skill subdirectories, or `SKILL.md` files; paths are resolved at open time and must exist |
 | `allowed_tools` | No | Allowlist of tool names for native and MCP tools; unlisted calls fail as `ToolEvent(FAILED)` |
 | `require_tool_approval` | No | `false`; when true every tool call goes through the host `ApprovalHandler` and fails closed if unavailable |
 | `checkpoint_db_path` | No | `OPENJIUWEN_CHECKPOINT_DB`, else `~/.harnessdeck/openjiuwen/checkpoints.db`; `.db` is appended when omitted |
@@ -286,6 +288,39 @@ and skips `set_model`; with the alternate set it switches to it. Switching
 reuses the same provider, base URL, and API key, and an alternate id the
 provider does not serve fails on the next model call.
 
+## Agent Skills
+
+`config["skills"]` registers local openJiuwen Agent Skills on the `ReActAgent`
+for the duration of the harness cycle:
+
+```python
+config = {
+    # ... model config ...
+    "skills": [r"C:\agents\skills\release-guide"],
+}
+async with await runtime.open("openjiuwen", config=config) as session:
+    ...
+```
+
+- Each entry may be a skill directory containing `SKILL.md`, a parent directory
+  whose immediate subdirectories contain `SKILL.md`, or a direct `SKILL.md`
+  file. Paths are resolved relative to the process working directory (use
+  absolute paths when unsure).
+- Missing paths, directories without `SKILL.md`, or files not named `SKILL.md`
+  raise `ConfigurationError` during open, before the first turn.
+- The adapter registers one uniquely named local `SysOperation` for the harness,
+  sets `ReActAgentConfig.sys_operation_id`, calls `agent.register_skill(...)`,
+  and adds the system-operation `fs.read_file` tool so the model can read
+  `SKILL.md` files. The system operation is removed when the harness closes or
+  open fails.
+- Registered skills are injected into the model system prompt by openJiuwen,
+  even when the host supplies no custom instructions.
+- `allowed_tools`, when set, still applies to `read_file`; include it if the
+  model should be able to open skill files.
+- Remote skills (`GitHubTree`/`RemoteSkillUtil`) are not exposed. openJiuwen's
+  `AgentTemplateSpec` targets the separate `DeepAgent` harness, not the
+  `ReActAgent` used by this adapter, so agent templates are not exposed either.
+
 ## Checkpoint and resume
 
 The adapter shares one openJiuwen persistence checkpointer per SQLite store path
@@ -350,7 +385,11 @@ Coverage includes:
 - missing/empty/corrupt/wrong-session store failures before startup;
 - cross-process resume (create in subprocess A, resume in subprocess B);
 - multiple concurrent harnesses sharing one SQLite store;
-- Unicode/non-ASCII checkpoint paths;
+- Unicode/non-ASCII checkpoint paths and long Windows checkpoint paths
+  (length > 260 characters);
+- read-only checkpoint store behavior (a write attempt becomes a structured
+  failed turn instead of crashing) and read-only/missing `context.workspace`
+  (workspace is not forwarded, created, or written);
 - engine disposal on stop.
 
 Retention: openJiuwen 0.1.x exposes no session deletion API through this
@@ -470,13 +509,18 @@ openJiuwen's own import graph.
 - **Pause/resume** is not supported because the SDK exposes no real pause.
 - **Structured output and budgets** are not part of the current core contract
   and are not advertised.
-- **Skills, agent templates, remote skills** are not exposed as config keys
-  yet; they require openJiuwen `sys_operation` resources and version-specific
-  wiring. Use `tools`, `mcp_servers`, and `rails` for customization.
+- **Local Agent Skills** are supported via `config["skills"]`; remote skills
+  and openJiuwen `DeepAgent` `AgentTemplateSpec` templates are not exposed
+  (templates target `DeepAgent`, not the adapter's `ReActAgent`).
 - **Reasoning-effort selection** is not mapped (`ModelRequestConfig.reasoning`
   is provider-specific); `set_model(effort=...)` is rejected.
 - **`context.workspace` is not forwarded** to openJiuwen; native tools/rails own
-  their working directories.
+  their working directories. Read-only or missing workspace paths are neither
+  created nor written and do not prevent a session from opening.
+- **A read-only checkpoint store** can open SQLite read-only during startup;
+  the first persistence write then surfaces as a structured
+  `openjiuwen_runtime_error` failed turn instead of a crash (and `REQUIRE`
+  validation still raises `CheckpointError` before startup).
 - **Windows custom CA via `ssl_cert`** is unavailable in openJiuwen 0.1.x due to
   its `os.O_NOFOLLOW` loader; use `SSL_CERT_FILE`.
 - **MCP servers use the global `Runner.resource_mgr`** with unique ids and tags;
@@ -486,9 +530,8 @@ openJiuwen's own import graph.
   `require_tool_approval=True` or add native rails to enforce approvals.
 - **openJiuwen import-time logs** can appear if the application imports the SDK
   before opening a harness; call `OpenJiuwenLogging.apply(...)` first.
-- **Packaged reusable conformance kit** is still tracked in Workstream B; the
-  openJiuwen suite currently uses the shared contract assertions across its
-  scenario tests.
+- **Agent templates** are not exposed; openJiuwen `AgentTemplateSpec` belongs to
+  `DeepAgent` rather than the `ReActAgent` wrapped here.
 - **`.db` suffix normalization** changes configured paths without a `.db`
   extension; use explicit `.db` paths if that matters.
 
@@ -498,12 +541,17 @@ All tests use real openJiuwen code. No fake openJiuwen modules are used.
 
 Test layout:
 
+- `tests/integration/openjiuwen/test_openjiuwen_conformance.py` - the packaged
+  `harnessdeck.testing.ALL_CHECKS` conformance suite run through
+  `conformance_profile.py`;
 - `tests/integration/openjiuwen/test_openjiuwen_harness.py` - core lifecycle,
   tools, MCP stdio, steering, abort, checkpoint resume, HTTP error mapping;
 - `tests/integration/openjiuwen/controls/test_openjiuwen_features.py` - model
   switching/restore, request options and headers, approval gate
   allow/deny/fail-closed/exception/abort, allowlist, custom rails, async tools,
   tool exceptions, large results;
+- `.../controls/test_openjiuwen_skills.py` - local skill directory/parent/SKILL.md
+  registration, prompt injection, `read_file` exposure, cleanup, invalid paths;
 - `.../controls/test_openjiuwen_interactions.py` - native permission allow/deny,
   fail-closed missing handler, ask-user handler/missing/abort, unsupported
   interrupts, follow-up recovery after interaction failure;
@@ -511,6 +559,8 @@ Test layout:
   provider error classification, checkpoint store trust/validation, Unicode
   paths, concurrent shared DB, proxy bypass, log routing and secret redaction,
   TLS modes, checkpointer disposal, cross-process resume;
+- `.../hardening/test_openjiuwen_filesystem.py` - long Windows checkpoint paths,
+  read-only/missing workspace behavior, read-only checkpoint store failures;
 - `.../hardening/test_openjiuwen_mcp.py` - stdio process termination,
   partial-mount cleanup, handshake timeout, duplicate-name rejection, Streamable
   HTTP with bearer auth, wrong auth, unreachable server;
@@ -520,7 +570,8 @@ Test layout:
   checkpoint path/store helpers, Runner lease, logging rewrites.
 
 The full offline suite passed on both openJiuwen `0.1.19` and `0.1.23.post1`
-(222 passed, 1 skipped live module) at the time of writing.
+(285 passed, 1 skipped live module) at the time of writing; both adapters run
+the same 27 packaged conformance checks.
 
 ### Live tests (opt-in)
 

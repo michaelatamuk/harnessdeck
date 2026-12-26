@@ -40,6 +40,11 @@ def load_openjiuwen_sdk() -> dict[str, Any]:
         )
         from openjiuwen.core.single_agent.interrupt.state import INTERRUPTION_KEY
         from openjiuwen.core.single_agent.rail.base import AgentRail, ToolCallInputs
+        from openjiuwen.core.sys_operation import (
+            LocalWorkConfig,
+            OperationMode,
+            SysOperationCard,
+        )
     except ImportError:  # pragma: no cover - depends on optional package
         raise HarnessTurnError(
             "openjiuwen is required for the openjiuwen harness adapter; install it with "
@@ -77,5 +82,8 @@ def load_openjiuwen_sdk() -> dict[str, Any]:
         "interrupt_answer": interrupt_answer,
         "is_approval_kind": is_approval_kind,
         "INTERRUPTION_KEY": INTERRUPTION_KEY,
+        "SysOperationCard": SysOperationCard,
+        "OperationMode": OperationMode,
+        "LocalWorkConfig": LocalWorkConfig,
     }
     return _SDK
