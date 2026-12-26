@@ -8,6 +8,46 @@ default. Mock needs no credentials; openJiuwen needs the optional extra and
 
 Run them from the repository root with the project virtual environment active.
 
+## openJiuwen prerequisites
+
+Mock examples need no credentials beyond the base install. To run any example
+with `--harness openjiuwen` (or `HARNESSDECK_EXAMPLE_HARNESS=openjiuwen`):
+
+1. Install the optional adapter dependency:
+
+   ```powershell
+   python -m pip install -e ".[openjiuwen]"
+   ```
+
+2. Set the required variables in the environment **before** running the script:
+
+   ```powershell
+   $env:OPENJIUWEN_MODEL_NAME = "deepseek-v4-flash"
+   $env:OPENJIUWEN_API_KEY = "sk-..."
+   $env:OPENJIUWEN_API_BASE = "https://api.deepseek.com"
+   ```
+
+   These can be set per terminal session (`$env:...`, lost on close) or
+   persistently for the Windows user with `setx NAME "value"` followed by a new
+   terminal. They are read from the process environment at run time; examples
+   do not load `.env` files.
+
+3. Optional variables:
+
+   - `OPENJIUWEN_MODEL_PROVIDER` (default `OpenAI`)
+   - `OPENJIUWEN_VERIFY_SSL` (default `true`)
+   - `OPENJIUWEN_ALT_MODEL` (used only by `model_control.py` to demonstrate
+     switching)
+
+If `OPENJIUWEN_MODEL_NAME`, `OPENJIUWEN_API_KEY`, or `OPENJIUWEN_API_BASE` is
+missing, the openJiuwen example profile prints the missing names to stderr and
+exits with code `2` before opening a session or calling a model.
+
+This environment-variable requirement belongs to the example profile
+(`src/harnessdeck/harnesses/openjiuwen/example_profile.py`), not to the adapter:
+application code can pass `model_name`, `model_provider`, `api_key`, `api_base`,
+`verify_ssl`, and `models` directly in `Runtime.open(..., config={...})`.
+
 ## Layout
 
 ```text
@@ -88,12 +128,27 @@ python examples/interactions/user_input.py --harness openjiuwen
 python examples/mcp/mcp_tools.py                # auto-selects an MCP-capable harness
 ```
 
-The examples read credentials only from the environment and never print or
-persist the API key. They require the optional extra:
+The examples read openJiuwen credentials only from the environment and never
+print or persist the API key.
 
-```powershell
-python -m pip install -e ".[openjiuwen]"
-```
+## Model control is configured, not discovered
+
+`list_models()` and `set_model()` operate on the model allowlist supplied in
+adapter config (`config["models"]`), not on a provider's model catalog.
+openJiuwen has no built-in model, so every openJiuwen example scenario configures
+one.
+
+- Mock profile: two built-in ids (`mock-fast`, `mock-smart`); `model_control.py`
+  selects the second and runs the turn.
+- openJiuwen profile: `config["models"]` is `[OPENJIUWEN_MODEL_NAME]`, or
+  `[OPENJIUWEN_MODEL_NAME, OPENJIUWEN_ALT_MODEL]` when the alternate is set.
+  With one model the example prints `only one model configured; skipping
+  set_model demo` and keeps using it. With two it selects the alternate and
+  submits the next turn with it.
+
+Switching reuses the configured provider, base URL, and API key and only changes
+the model name. The alternate id is not verified against the provider before
+switching; if the endpoint does not serve it, the next model call fails.
 
 See `docs/harnesses/openjiuwen.md` and `docs/harnesses/mock.md` for the full
 capability, configuration, approval, checkpoint, and MCP reference.

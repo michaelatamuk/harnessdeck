@@ -190,6 +190,17 @@ openJiuwen logs INFO records to stdout by default. For clean program output call
 `harnessdeck.harnesses.openjiuwen`) before importing openJiuwen tool classes, or
 pass `log_dir`/`console_logs` in the adapter config.
 
+## Examples
+
+`examples/` contains harness-neutral, feature-grouped examples that accept
+`--harness mock` (default) or `--harness openjiuwen`; see
+[`examples/README.md`](examples/README.md). Mock needs no credentials.
+openJiuwen examples require `python -m pip install -e ".[openjiuwen]"` and read
+`OPENJIUWEN_MODEL_NAME`, `OPENJIUWEN_API_KEY`, and `OPENJIUWEN_API_BASE` from the
+environment at run time (optionally `OPENJIUWEN_MODEL_PROVIDER`,
+`OPENJIUWEN_VERIFY_SSL`, and, for `model_control.py` switching,
+`OPENJIUWEN_ALT_MODEL`).
+
 ## CLI
 
 | Command | Purpose |

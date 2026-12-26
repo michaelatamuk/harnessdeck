@@ -279,6 +279,13 @@ may report and switch to. It defaults to the single configured `model_name`.
 The adapter does not query a provider model catalog; discovery is limited to the
 configured list.
 
+The generic `examples/basics/model_control.py` uses this configured list. Its
+openJiuwen example profile reads `OPENJIUWEN_MODEL_NAME` plus optional
+`OPENJIUWEN_ALT_MODEL`: with only the primary model the example lists one option
+and skips `set_model`; with the alternate set it switches to it. Switching
+reuses the same provider, base URL, and API key, and an alternate id the
+provider does not serve fails on the next model call.
+
 ## Checkpoint and resume
 
 The adapter shares one openJiuwen persistence checkpointer per SQLite store path
