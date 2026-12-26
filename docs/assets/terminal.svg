@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="430" viewBox="0 0 1000 430" role="img" aria-labelledby="title desc">
-  <title id="title">HarnessDeck checkpoint demo with DeepSeek Harness</title>
+  <title id="title">HarnessDeck checkpoint demo with the deepseek adapter</title>
   <desc id="desc">A real terminal transcript from checkpoint_resume.py with the deepseek adapter: the agent stores the codeword COBALT-42, exports a checkpoint, resumes the same native session, and recalls COBALT-42.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
@@ -41,5 +41,5 @@
     <text x="32" y="336" fill="#34D399">resumed</text>
     <text x="96" y="336" fill="#E2E8F0">native_session=session-8886839c51284d4e854897d9054a8d8d</text>
   </g>
-  <text x="968" y="404" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#64748B">deepseek adapter · DeepSeek Harness</text>
+  <text x="968" y="404" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#64748B">deepseek adapter · DSH runtime</text>
 </svg>

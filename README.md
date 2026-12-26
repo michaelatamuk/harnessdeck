@@ -4,12 +4,13 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
-    <img src="docs/assets/banner-light.svg" alt="HarnessDeck — A Python control plane for agent harnesses. Wraps Claude Code, Codex, DeepSeek Harness, openJiuwen, and ACP agents behind one Runtime API." width="100%">
+    <img src="docs/assets/banner-light.svg" alt="One Runtime API for Claude Code, Codex, DeepSeek, openJiuwen, and more. HarnessDeck is a Python control plane for agent harnesses." width="100%">
   </picture>
 </p>
 
 <p align="center">
-  <strong>HarnessDeck wraps Claude Code, Codex, DeepSeek Harness, openJiuwen, and ACP agents behind one Runtime API.</strong><br>
+  <strong>HarnessDeck is a Python control plane for agent harnesses.</strong><br>
+  It wraps those native harnesses, plus any ACP v1 agent, behind one shared contract.<br>
   <sub>Build your application against that contract, then use supported harness capabilities through shared sessions, streaming events, host tools, MCP servers, approvals, and checkpoints.</sub>
 </p>
 
@@ -30,15 +31,15 @@
   <a href="#documentation">Docs</a>
 </p>
 
-HarnessDeck is an independent Python library and CLI that sits between your application and the agent runtime. Each adapter wraps a native SDK, CLI, or protocol — keeping the harness's own models, tools, and authentication — and fails loudly when an operation isn't supported. It is not an agent framework or a model gateway.
+Built as an independent Python library and CLI, HarnessDeck sits between your application and the agent runtime. Each adapter wraps a native SDK, CLI, or protocol — keeping the harness's own models, tools, and authentication — and fails loudly when an operation isn't supported. It is not an agent framework or a model gateway.
 
 **A good fit for:** multi-harness chat UIs · agent evaluation and benchmarking · coding-agent routers · IDE and desktop integrations · automated remediation and CI.
 
 ## Why HarnessDeck?
 
-- **One host integration, five adapters.** Change `"codex"` to `"claude"`, `"deepseek"`, `"openjiuwen"`, or `"acp"` without changing the rest of your HarnessDeck code — for capabilities the target adapter supports.
+- **One host integration, any supported adapter.** Change `"codex"` to `"claude"`, `"deepseek"`, `"openjiuwen"`, or `"acp"` without changing the rest of your HarnessDeck code — for capabilities the target adapter supports.
 - **Capabilities are explicit.** Every adapter publishes what it supports. Calling anything else raises `UnsupportedCapabilityError` — no hidden fallbacks, no silent degradation.
-- **Native harnesses stay native.** HarnessDeck wraps the real SDK, CLI, or protocol. Claude Code, Codex, DeepSeek Harness, openJiuwen, and ACP agents keep their own credentials, models, and tool ecosystems.
+- **Native harnesses stay native.** HarnessDeck wraps the real SDK, CLI, or protocol. Claude Code, Codex, DeepSeek, openJiuwen, and ACP agents keep their own credentials, models, and tool ecosystems.
 - **Human control is part of the contract.** Stream output, queue follow-ups, steer active turns, abort, approve tool calls, answer user questions, and resume later — wherever the adapter supports it.
 - **Testable offline from day one.** A built-in deterministic test harness, fake vendor runtimes, and 28 conformance checks let you develop and test without credentials or network.
 
@@ -95,11 +96,11 @@ Add `--json` to `hd run` for newline-delimited JSON events. `hdeck` and `python 
 |:--|:--|:--|:--|
 | [`claude`](docs/harnesses/claude.md) | Claude Code via official `claude-agent-sdk` | `.[claude]` | Structured output, budgets, hooks, host tools, MCP |
 | [`codex`](docs/harnesses/codex.md) | Codex CLI via `codex app-server` JSON-RPC | Codex CLI 0.180.0+ | Steering, dynamic host tools, MCP, structured output |
-| [`deepseek`](docs/harnesses/deepseek.md) | DeepSeek Harness via pinned SDK preview | `.[deepseek]` + `DSH_HOME` | Native DSH sessions, MCP, approvals, user questions |
+| [`deepseek`](docs/harnesses/deepseek.md) | DeepSeek's DSH runtime via pinned SDK preview | `.[deepseek]` + `DSH_HOME` | Native DSH sessions, MCP, approvals, user questions |
 | [`openjiuwen`](docs/harnesses/openjiuwen.md) | openJiuwen `ReActAgent` via Python SDK | `.[openjiuwen]` | Steering, Agent Skills, host tools, MCP, SQLite checkpoints |
 | [`acp`](docs/harnesses/acp.md) | Any ACP v1 agent over stdio JSON-RPC | An ACP agent command | OpenCode and the ACP ecosystem; ACP v2 is rejected loudly |
 
-Install an extra with `pip install -e ".[name]"`. Codex and ACP use their own CLI/agent installation and native authentication. The `deepseek` adapter is pinned to `deepseek-harness-sdk==0.3.0rc2` and requires an explicit DSH home.
+Install an extra with `pip install -e ".[name]"`. Codex and ACP use their own CLI/agent installation and native authentication. The `deepseek` adapter wraps DeepSeek's DSH runtime using the pinned `deepseek-harness-sdk==0.3.0rc2` and requires an explicit DSH home.
 
 > [!IMPORTANT]
 > HarnessDeck never fakes a capability. If an adapter does not advertise an operation, calling it fails with a typed error instead of degrading silently. This is what makes the same workflow predictable across runtimes.
@@ -135,7 +136,7 @@ Run `hd capabilities <harness>` for the full card, including optional host servi
 Export a checkpoint with `await session.export_checkpoint()`, close the session, then reopen the same native session in a new harness cycle with `Runtime.open(..., checkpoint=checkpoint, resume_policy="require")`. A failed resume fails loudly instead of silently starting fresh.
 
 <p align="center">
-  <img src="docs/assets/terminal.svg" alt="Real terminal transcript from the DeepSeek Harness adapter: the agent stores COBALT-42, exports a checkpoint, resumes the same native session, and recalls COBALT-42." width="92%">
+  <img src="docs/assets/terminal.svg" alt="Real terminal transcript from the deepseek adapter: the agent stores COBALT-42, exports a checkpoint, resumes the same native session, and recalls COBALT-42." width="92%">
 </p>
 
 Recorded with `python examples/basics/checkpoint_resume.py --harness deepseek`: the second harness cycle resumes the same native session and recalls `COBALT-42`.
@@ -172,7 +173,7 @@ See [examples/README.md](examples/README.md) for every script, prerequisites, an
 
 ## Project status
 
-HarnessDeck is **v0.1 alpha** and not yet published to PyPI. Every adapter is covered by the deterministic offline suite and contract checks; opt-in live tests have passed for **openJiuwen**, **DeepSeek Harness**, and **ACP with OpenCode 2.1.4**. Claude and Codex need their native credentials for live model turns. APIs may change before 1.0.
+HarnessDeck is **v0.1 alpha** and not yet published to PyPI. Every adapter is covered by the deterministic offline suite and contract checks; opt-in live tests have passed for **openJiuwen**, **DeepSeek**, and **ACP with OpenCode 2.1.4**. Claude and Codex need their native credentials for live model turns. APIs may change before 1.0.
 
 <p align="center">
   <sub>One control deck. Any harness. · <a href="#top">Back to top ↑</a></sub>

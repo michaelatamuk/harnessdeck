@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-labelledby="title desc">
   <title id="title">HarnessDeck</title>
-  <desc id="desc">HarnessDeck — a Python control plane for agent harnesses. Wraps Claude Code, Codex, DeepSeek Harness, openJiuwen, and ACP agents behind one Runtime API.</desc>
+  <desc id="desc">One Runtime API for Claude Code, Codex, DeepSeek, openJiuwen, and more. HarnessDeck is a Python control plane for agent harnesses.</desc>
   <defs>
     <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#4F46E5"/>
@@ -23,6 +23,6 @@
   <rect x="96" y="142" width="48" height="14" rx="7" fill="#FFFFFF" opacity="0.66"/>
   <circle cx="158" cy="104" r="6" fill="#A5F3FC"/>
   <text x="206" y="126" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="60" font-weight="800" letter-spacing="-1.8" fill="#0F172A">HarnessDeck</text>
-  <text x="208" y="174" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="25" font-weight="650" letter-spacing="-0.4" fill="url(#accent)">A Python control plane for agent harnesses.</text>
+  <text x="208" y="174" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="25" font-weight="650" letter-spacing="-0.4" fill="url(#accent)">One Runtime API for Claude Code, Codex, DeepSeek, openJiuwen, and more.</text>
   <text x="209" y="216" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" letter-spacing="2.2" fill="#64748B">SESSIONS · STREAMING · TOOLS &amp; MCP · APPROVALS · CHECKPOINTS</text>
 </svg>
