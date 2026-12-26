@@ -36,7 +36,7 @@ def _envelope(sequence: int, payload, turn_id: str | None = "turn-1") -> EventEn
         timestamp=1_750_000_000.25 + sequence,
         agent_id="agent-1",
         host_session_id="session-1",
-        provider_session_id="native-1",
+        native_session_id="native-1",
         turn_id=turn_id,
         payload=payload,
     )
@@ -58,7 +58,7 @@ def _payloads() -> list[object]:
         error=TurnError(
             message="safe failure",
             code="mock_failure",
-            category="provider",
+            category="harness",
             retryable=True,
             details={"field": "value"},
         ),
@@ -108,8 +108,8 @@ def _payloads() -> list[object]:
             data={"turns": 2},
         ),
         UsageEvent(Usage(input_tokens=3, output_tokens=5, cost_micros=10, currency="EUR")),
-        DiagnosticEvent(level="warning", message="slow provider", code="slow"),
-        RawEvent(provider="mock", name="native/chunk", data={"raw": [1, 2, 3]}),
+        DiagnosticEvent(level="warning", message="slow harness", code="slow"),
+        RawEvent(harness="mock", name="native/chunk", data={"raw": [1, 2, 3]}),
     ]
 
 
@@ -130,7 +130,7 @@ def test_unknown_payload_type_is_rejected() -> None:
                 "timestamp": 1.0,
                 "agent_id": "a",
                 "host_session_id": "s",
-                "provider_session_id": None,
+                "native_session_id": None,
                 "turn_id": None,
                 "event": {"type": "invented"},
             }
@@ -147,7 +147,7 @@ def test_malformed_envelope_is_rejected() -> None:
                 "timestamp": 1.0,
                 "agent_id": "a",
                 "host_session_id": "s",
-                "provider_session_id": None,
+                "native_session_id": None,
                 "turn_id": None,
                 "event": {"type": "turn", "phase": "started", "result": None},
             }

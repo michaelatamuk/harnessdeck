@@ -1,4 +1,4 @@
-"""Provider-independent value objects."""
+"""Adapter-independent value objects."""
 
 from __future__ import annotations
 
@@ -18,8 +18,8 @@ JsonValue: TypeAlias = (
 
 
 @dataclass(frozen=True, slots=True)
-class ProviderInfo:
-    """Static identity and capability declaration of a driver."""
+class HarnessInfo:
+    """Static identity and capability declaration of a harness adapter."""
 
     name: str
     version: str
@@ -31,9 +31,9 @@ class ProviderInfo:
 
     def __post_init__(self) -> None:
         if not self.name.strip():
-            raise ValueError("provider name must not be empty")
+            raise ValueError("harness name must not be empty")
         if not self.version.strip():
-            raise ValueError("provider version must not be empty")
+            raise ValueError("harness version must not be empty")
         object.__setattr__(self, "capabilities", frozenset(self.capabilities))
         object.__setattr__(
             self, "required_host_capabilities", frozenset(self.required_host_capabilities)
@@ -47,7 +47,7 @@ class ProviderInfo:
             raise ValueError(f"host capabilities cannot be both required and optional: {names}")
 
     def supports(self, capability: Capability) -> bool:
-        """Return whether the driver advertises ``capability``."""
+        """Return whether the adapter advertises ``capability``."""
 
         return capability in self.capabilities
 
@@ -80,25 +80,26 @@ class SendReceipt:
 
 @dataclass(frozen=True, slots=True)
 class Checkpoint:
-    """Opaque, versioned resume token for one provider session.
+    """Opaque, versioned resume token for one native harness session.
 
-    Only the driver that created a checkpoint may interpret ``data``. Hosts may
-    store and pass it back, but must never inspect it to emulate a session.
+    Only the harness adapter that created a checkpoint may interpret ``data``.
+    Hosts may store and pass it back, but must never inspect it to emulate a
+    session.
     """
 
-    provider: str
-    provider_version: str
+    harness: str
+    harness_version: str
     agent_id: str
     host_session_id: str
-    provider_session_id: str | None
+    native_session_id: str | None
     sequence: int
     schema_version: str = "1"
     data: Mapping[str, Any] = field(default_factory=dict)
     created_at: float = field(default_factory=time.time)
 
     def __post_init__(self) -> None:
-        if not self.provider.strip():
-            raise ValueError("checkpoint provider must not be empty")
+        if not self.harness.strip():
+            raise ValueError("checkpoint harness must not be empty")
         if not self.agent_id.strip():
             raise ValueError("checkpoint agent_id must not be empty")
         if not self.host_session_id.strip():
@@ -161,8 +162,8 @@ class TurnError:
     """Safe, structured error attached to a failed turn."""
 
     message: str
-    code: str = "provider_error"
-    category: str = "provider"
+    code: str = "harness_error"
+    category: str = "harness"
     retryable: bool = False
     details: Mapping[str, Any] = field(default_factory=dict)
 
@@ -184,7 +185,7 @@ class TurnResult:
 
 @dataclass(frozen=True, slots=True)
 class ModelOption:
-    """A model a driver can run, optionally with supported reasoning efforts."""
+    """A model a harness adapter can run, optionally with supported reasoning efforts."""
 
     id: str
     display_name: str | None = None
@@ -235,11 +236,11 @@ __all__ = [
     "PROTOCOL_VERSION",
     "Checkpoint",
     "HarnessContext",
+    "HarnessInfo",
     "HarnessInput",
     "JsonValue",
     "ModelOption",
     "ModelSelection",
-    "ProviderInfo",
     "SendReceipt",
     "TurnError",
     "TurnResult",

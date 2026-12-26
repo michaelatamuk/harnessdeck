@@ -2,10 +2,10 @@
 
 ## Purpose
 
-HarnessDeck is a **driver control plane**, not an agent framework and not a
+HarnessDeck is a **harness control plane**, not an agent framework and not a
 model gateway. It standardizes how a host creates, drives, observes, approves,
 cancels, and resumes a single-agent harness while leaving model reasoning and
-native tools to the driver.
+native tools to the harness adapter.
 
 The layer boundary is intentional:
 
@@ -14,34 +14,44 @@ Application / UI / API
         |
 Runtime facade (Runtime, RuntimeSession)
         |
-Core contract (Harness, HarnessProvider, events, interactions, checkpoints)
+Core contract (Harness, HarnessAdapter, events, interactions, checkpoints)
         |
 BaseHarness supervisor (state machine, queueing, event ordering)
         |
-Drivers (mock, openjiuwen, claude, codex, deepseek, acp, ...)
+Harness adapters (mock, openjiuwen, claude, codex, deepseek, acp, ...)
         |
 Vendor SDK / CLI / JSON-RPC process
 ```
 
+Vocabulary follows the agent-harness ecosystem (AI SDK Harnesses, Coder ACP,
+VS Code agent harnesses):
+
+- **Harness**: the complete agent runtime being operated, such as Claude Code,
+  Codex, openJiuwen, or DeepSeek Harness.
+- **Harness adapter**: the package that connects one harness runtime to the
+  HarnessDeck contract. Adapters live under `src/harnessdeck/harnesses/`.
+- **Model provider**: the LLM API used by a harness or adapter. This is a
+  separate concept and is never called a harness or a driver.
+
 ## Design principles
 
 1. **Independent core.** The core is pure Python 3.11+ standard library and does
-   not import any vendor SDK. Drivers are optional and loaded lazily.
+   not import any vendor SDK. Harness adapters are optional and loaded lazily.
 2. **Capability negotiation over silent emulation.** Optional operations are
-   advertised in `ProviderInfo.capabilities`. An unsupported operation raises
+   advertised in `HarnessInfo.capabilities`. An unsupported operation raises
    `UnsupportedCapabilityError`; it is never approximated.
 3. **One logical event channel.** `events()` is cycle-long and
    `turn_events()` is a finite view over the same single-consumer queue. A
    second active consumer raises `StateError`.
 4. **Events are not interactions.** Approvals, user questions, elicitations,
-   and dynamic tool calls need a response before the driver can continue and
+   and dynamic tool calls need a response before the adapter can continue and
    therefore use a separate request/response channel.
-5. **Checkpoints are opaque.** A checkpoint records provider identity, schema
-   version, ownership, sequence, and provider-owned data. Only its driver may
-   interpret `data`.
-6. **Provider config is the explicit escape hatch.** Common fields live on the
+5. **Checkpoints are opaque.** A checkpoint records harness identity, schema
+   version, ownership, sequence, and adapter-owned data. Only its harness
+   adapter may interpret `data`.
+6. **Adapter config is the explicit escape hatch.** Common fields live on the
    contract; native features stay under `config` and are validated by the
-   provider.
+   adapter.
 7. **Fail closed on approvals.** Missing handler, denied request, or malformed
    response must block the tool, never silently allow it.
 
@@ -51,9 +61,9 @@ Vendor SDK / CLI / JSON-RPC process
 
 | Member | Meaning |
 |---|---|
-| `info` | `ProviderInfo`: name, version, protocol version, capabilities, host requirements |
+| `info` | `HarnessInfo`: name, version, protocol version, capabilities, host requirements |
 | `state` | `NEW`, `IDLE`, `RUNNING`, `PAUSED`, `STOPPED`, `FAILED` |
-| `native_session_id` | provider-native session/thread ID after startup |
+| `native_session_id` | harness-native session/thread ID after startup |
 | `start(context)` | validate host capabilities, open session, settle in `IDLE` |
 | `stop()` | idempotent shutdown; aborts active work when necessary |
 | `send(input, mode)` | accept `AUTO`, `FOLLOW_UP`, or `STEER`; returns `SendReceipt` |
@@ -63,9 +73,9 @@ Vendor SDK / CLI / JSON-RPC process
 | `export_checkpoint()` | latest opaque checkpoint or `None` |
 | `list_models()` / `set_model(selection)` | optional model control |
 
-`HarnessProvider` exposes `info` and `create(config)`. Registration is handled
-by `ProviderRegistry`; third-party packages may publish under the
-`harnessdeck.drivers` entry-point group.
+`HarnessAdapter` exposes `info` and `create(config)`. Registration is handled by
+`HarnessRegistry`; third-party packages may publish under the
+`harnessdeck.harnesses` entry-point group.
 
 ## Turn lifecycle
 
@@ -73,8 +83,8 @@ by `ProviderRegistry`; third-party packages may publish under the
 IDLE --send(AUTO)--> RUNNING
   emit StateChanged(IDLE, RUNNING)
   emit TurnLifecycle(STARTED, turn_id)
-  driver emits output/tool/item/usage/raw events
-  driver returns TurnResult
+  adapter emits output/tool/item/usage/raw events
+  adapter returns TurnResult
   emit TurnLifecycle(FINISHED|ABORTED|FAILED, result)
   if more queued turns: repeat without returning to IDLE
   otherwise emit StateChanged(RUNNING, IDLE) and return to IDLE
@@ -85,7 +95,7 @@ IDLE --send(AUTO)--> RUNNING
 terminal event, so follow-up turns never interleave with the active turn.
 
 `send(mode=STEER)` requires an active turn and `Capability.STEER`; it returns
-the active turn's ID with `accepted_mode = STEER`. Drivers decide how steering
+the active turn's ID with `accepted_mode = STEER`. Adapters decide how steering
 is presented to their native SDK.
 
 ### Event invariants
@@ -111,10 +121,10 @@ is presented to their native SDK.
 | `TurnLifecycle` | Turn start and terminal outcome |
 | `OutputEvent` | Answer/reasoning/system text with `DELTA`, `SNAPSHOT`, or `FINAL` operation |
 | `ToolEvent` | Tool call lifecycle: `STARTED`, `COMPLETED`, `FAILED`, `ABORTED` |
-| `ItemEvent` | Provider items such as steps, plans, or subagents |
+| `ItemEvent` | Harness items such as steps, plans, or subagents |
 | `UsageEvent` | Token/cost usage updates |
 | `DiagnosticEvent` | Safe, already-redacted diagnostic messages |
-| `RawEvent` | Provider-native data carried without interpretation |
+| `RawEvent` | Harness-native data carried without interpretation: `RawEvent(harness, name, data)` |
 
 `event_to_dict` / `event_from_dict` provide a JSON-safe envelope codec with a
 tagged payload union. Unknown payload types are rejected at decode time.
@@ -125,7 +135,7 @@ tagged payload union. Unknown payload types are rejected at decode time.
 `HarnessContext.approvals` is an async callback receiving `ApprovalRequest` and
 returning `ApprovalResponse` with the same `request_id`. `BaseHarness` derives
 `HostCapability.TOOL_APPROVAL` from its presence and exposes
-`request_approval(...)` to driver hooks. A missing handler returns a denial.
+`request_approval(...)` to adapter hooks. A missing handler returns a denial.
 
 Future interactions (`UserInputRequest`, `McpElicitationRequest`,
 `DynamicToolCallRequest`) belong on the same channel, not in the event queue.
@@ -135,24 +145,25 @@ Future interactions (`UserInputRequest`, `McpElicitationRequest`,
 A checkpoint carries:
 
 ```text
-provider, provider_version, schema_version, agent_id, host_session_id,
-provider_session_id, sequence, data, created_at
+harness, harness_version, schema_version, agent_id, host_session_id,
+native_session_id, sequence, data, created_at
 ```
 
-`BaseHarness` validates policies before a driver opens a session:
+`BaseHarness` validates policies before an adapter opens a session:
 
 - `NEW`: ignore any supplied checkpoint and create a fresh native session.
-- `REQUIRE`: a checkpoint is mandatory; missing, wrong-provider, wrong-agent,
+- `REQUIRE`: a checkpoint is mandatory; missing, wrong-harness, wrong-agent,
   or wrong-host-session checkpoints raise `CheckpointError`.
-- `IF_AVAILABLE`: use the checkpoint when valid; a driver may fall back to a
+- `IF_AVAILABLE`: use the checkpoint when valid; an adapter may fall back to a
   fresh session only when its native state is unavailable.
 
-A checkpoint never lets a host resume a session in a *different* provider.
-Switching drivers requires a new session plus an explicit handoff artifact.
+A checkpoint never lets a host resume a session with a *different* harness
+adapter. Switching adapters requires a new session plus an explicit handoff
+artifact.
 
 ## Shared supervisor (`BaseHarness`)
 
-Drivers implement:
+Harness adapters implement:
 
 - `_open(context) -> native_session_id`
 - `_run_turn(turn, emit) -> TurnResult`
@@ -164,23 +175,23 @@ Drivers implement:
 
 `BaseHarness` owns lifecycle validation, the single active turn, follow-up
 queueing, event sequencing, terminal normalization, checkpoint metadata, and
-cleanup. Driver hooks must not emit events after `_run_turn` returns.
+cleanup. Adapter hooks must not emit events after `_run_turn` returns.
 
-## Driver mapping
+## Harness adapters
 
-| Driver | Primary integration surface | Status / notes |
+| Harness | Primary integration surface | Status / notes |
 |---|---|---|
-| `openjiuwen` | `openjiuwen` Python SDK (`ReActAgent`, agent session + `agent.stream`, injected persistence checkpointer) | **Implemented.** Streaming, native + MCP tools, tool lifecycle rail, steering, graceful abort, durable SQLite checkpoint/resume, structured errors. Details: [drivers/openjiuwen.md](drivers/openjiuwen.md). |
+| `openjiuwen` | `openjiuwen` Python SDK (`ReActAgent`, agent session + `agent.stream`, injected persistence checkpointer) | **Implemented.** Streaming, native + MCP tools, tool lifecycle rail, steering, graceful abort, durable SQLite checkpoint/resume, structured errors. Details: [harnesses/openjiuwen.md](harnesses/openjiuwen.md). |
 | `mock` | In-process deterministic simulator | **Built in.** Full contract coverage for tests and CLI demos. |
-| `claude` | `claude-agent-sdk` Python | Planned: stream messages, `can_use_tool` → approvals, `interrupt()`, session resume/fork |
+| `claude` | Claude Agent SDK (Python) | Planned: stream messages, `can_use_tool` → approvals, `interrupt()`, session resume/fork |
 | `codex` | Codex app-server JSON-RPC or `openai-codex` | Planned: thread/turn notifications, approval server requests, dynamic tools |
-| `deepseek` | `deepseek-harness-sdk` Python | Planned: start with MCP tools + streaming + resume; add control features only as the SDK exposes them |
-| `acp` | Agent Client Protocol over stdio | Planned: one driver for Gemini CLI, OpenCode, OpenHands, Goose, and other ACP agents |
+| `deepseek` | `deepseek-harness-sdk` (Python) | Planned: start with MCP tools + streaming + resume; add control features only as the SDK exposes them |
+| `acp` | Agent Client Protocol over stdio | Planned: one adapter for Gemini CLI, OpenCode, OpenHands, Goose, and other ACP agents |
 
-Every real driver must have an integration profile that exercises the same
-contract assertions currently run against `mock`.
+Every real harness adapter must have an integration profile that exercises the
+same contract assertions currently run against `mock`.
 
-### openJiuwen driver control flow
+### openJiuwen adapter control flow
 
 ```text
 OpenJiuwenHarness._open
@@ -190,7 +201,7 @@ OpenJiuwenHarness._open
   -> register native tools through ability_manager
   -> register tool-observation rail
   -> create persistence checkpointer and inject it per agent session
-  -> native session id = resumed provider_session_id or generated id
+  -> native session id = resumed harness session id or generated id
   -> mount MCP servers and attach them to the agent
 
 OpenJiuwenHarness._run_turn
@@ -202,13 +213,13 @@ OpenJiuwenHarness._run_turn
   -> emit FINAL answer, return TurnResult
 ```
 
-Remaining gaps for openJiuwen are tracked in the driver document: host
+Remaining gaps for openJiuwen are tracked in the adapter document: host
 interaction/approval wiring and model switching.
 
 ## Planned contract extensions
 
 - `fork(mode="full" | "before")` as a first-class operation backed by native
-  provider forks only.
+  harness forks only.
 - Durable command IDs and `send` idempotency.
 - Replayable event cursors with acknowledgement for reconnecting clients.
 - Per-turn budgets (tokens, cost, wall clock, steps) and structured output
@@ -220,8 +231,8 @@ interaction/approval wiring and model switching.
 ## Security notes
 
 - Do not place credentials, raw environment maps, or full exception text in
-  events. `ProviderTurnError` and `TurnError` are for safe messages only.
+  events. `HarnessTurnError` and `TurnError` are for safe messages only.
 - Default approval behavior is deny. `allow_all` exists for local demos and
   tests, not production defaults.
-- Each driver must isolate provider-owned state (for example Codex homes, DSH
+- Each adapter must isolate harness-owned state (for example Codex homes, DSH
   homes, and Claude settings sources) using explicit configuration.

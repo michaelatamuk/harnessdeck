@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import pytest
 
-from harnessdeck.drivers.mock import MockProvider
+from harnessdeck.harnesses.mock import MockAdapter
 
 
 @pytest.fixture
-def provider() -> MockProvider:
-    return MockProvider()
+def adapter() -> MockAdapter:
+    return MockAdapter()
 
 
 @pytest.fixture
-def harness(provider: MockProvider):
-    return provider.create()
+def harness(adapter: MockAdapter):
+    return adapter.create()

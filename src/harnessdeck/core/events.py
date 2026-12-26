@@ -1,8 +1,8 @@
 """Normalized event model and JSON codec.
 
-Every harness emits one ordered stream of ``EventEnvelope`` objects. Provider
-specific payloads are carried inside ``RawEvent`` instead of leaking arbitrary
-objects into the public contract.
+Every harness emits one ordered stream of ``EventEnvelope`` objects.
+Harness-specific payloads are carried inside ``RawEvent`` instead of leaking
+arbitrary objects into the public contract.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ class ToolEvent:
 
 @dataclass(frozen=True, slots=True)
 class ItemEvent:
-    """Lifecycle of a provider item such as a step, plan, or subagent."""
+    """Lifecycle of a harness item such as a step, plan, or subagent."""
 
     item_id: str
     item_type: str
@@ -122,9 +122,9 @@ class DiagnosticEvent:
 
 @dataclass(frozen=True, slots=True)
 class RawEvent:
-    """Provider-native payload, preserved without interpretation."""
+    """Harness-native payload, preserved without interpretation."""
 
-    provider: str
+    harness: str
     name: str
     data: Any = None
 
@@ -149,7 +149,7 @@ class EventEnvelope:
     timestamp: float
     agent_id: str
     host_session_id: str
-    provider_session_id: str | None
+    native_session_id: str | None
     turn_id: str | None
     payload: EventPayload
 
@@ -191,8 +191,8 @@ def _error_from_dict(data: Mapping[str, Any] | None) -> TurnError | None:
         return None
     return TurnError(
         message=str(data["message"]),
-        code=str(data.get("code", "provider_error")),
-        category=str(data.get("category", "provider")),
+        code=str(data.get("code", "harness_error")),
+        category=str(data.get("category", "harness")),
         retryable=bool(data.get("retryable", False)),
         details=dict(data.get("details") or {}),
     )
@@ -286,7 +286,7 @@ def payload_to_dict(payload: EventPayload) -> dict[str, Any]:
     if isinstance(payload, RawEvent):
         return {
             "type": payload.TYPE,
-            "provider": payload.provider,
+            "harness": payload.harness,
             "name": payload.name,
             "data": payload.data,
         }
@@ -337,7 +337,7 @@ def payload_from_dict(data: Mapping[str, Any]) -> EventPayload:
             code=data.get("code"),
         )
     if kind == RawEvent.TYPE:
-        return RawEvent(provider=str(data["provider"]), name=str(data["name"]), data=data.get("data"))
+        return RawEvent(harness=str(data["harness"]), name=str(data["name"]), data=data.get("data"))
     raise ProtocolError(f"unknown event payload type: {kind!r}")
 
 
@@ -349,7 +349,7 @@ def event_to_dict(envelope: EventEnvelope) -> dict[str, Any]:
         "timestamp": envelope.timestamp,
         "agent_id": envelope.agent_id,
         "host_session_id": envelope.host_session_id,
-        "provider_session_id": envelope.provider_session_id,
+        "native_session_id": envelope.native_session_id,
         "turn_id": envelope.turn_id,
         "event": payload_to_dict(envelope.payload),
     }
@@ -365,7 +365,7 @@ def event_from_dict(data: Mapping[str, Any]) -> EventEnvelope:
             timestamp=float(data["timestamp"]),
             agent_id=str(data["agent_id"]),
             host_session_id=str(data["host_session_id"]),
-            provider_session_id=data.get("provider_session_id"),
+            native_session_id=data.get("native_session_id"),
             turn_id=data.get("turn_id"),
             payload=payload,
         )

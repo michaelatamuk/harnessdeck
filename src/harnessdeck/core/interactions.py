@@ -1,7 +1,7 @@
 """Request/response interactions initiated by a harness.
 
 Interactions are deliberately separate from the observation event stream:
-approvals and user questions block the driver until the host answers them.
+approvals and user questions block the harness adapter until the host answers them.
 """
 
 from __future__ import annotations

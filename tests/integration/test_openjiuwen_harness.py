@@ -1,4 +1,4 @@
-"""Integration tests for the openJiuwen driver.
+"""Integration tests for the openJiuwen harness adapter.
 
 They run a real openJiuwen ReActAgent against a local OpenAI-compatible fake
 server, so no external credentials or network access are needed. The whole
@@ -32,7 +32,7 @@ from harnessdeck.core import (
     TurnPhase,
     UsageEvent,
 )
-from harnessdeck.drivers.openjiuwen import OpenJiuwenProvider
+from harnessdeck.harnesses.openjiuwen import OpenJiuwenAdapter
 from tests.contract.helpers import (
     assert_turn_invariants,
     collect_turn,
@@ -91,7 +91,7 @@ def _make_add_tool() -> Any:
 
 
 async def test_plain_turn_streams_through_real_openjiuwen_agent(fake_openai: FakeOpenAIServer) -> None:
-    harness = OpenJiuwenProvider().create(_config(fake_openai))
+    harness = OpenJiuwenAdapter().create(_config(fake_openai))
     await harness.start(_context())
     try:
         assert harness.native_session_id is not None
@@ -107,7 +107,7 @@ async def test_plain_turn_streams_through_real_openjiuwen_agent(fake_openai: Fak
         assert terminal.result is not None
         assert terminal.result.final_text == "Hello from fake!"
         assert terminal.result.usage.total_tokens == 8
-        assert terminal.result.metadata["driver"] == "openjiuwen"
+        assert terminal.result.metadata["harness"] == "openjiuwen"
         assert terminal.result.metadata["model"] == "fake-model"
 
         deltas = [
@@ -138,7 +138,7 @@ async def test_plain_turn_streams_through_real_openjiuwen_agent(fake_openai: Fak
 
 async def test_tool_turn_emits_tool_lifecycle(fake_openai: FakeOpenAIServer) -> None:
     add_tool = _make_add_tool()
-    harness = OpenJiuwenProvider().create(_config(fake_openai, tools=[add_tool]))
+    harness = OpenJiuwenAdapter().create(_config(fake_openai, tools=[add_tool]))
     await harness.start(_context())
     try:
         receipt = await harness.send(HarnessInput("Please use the tool to add 1 and 2."))
@@ -169,7 +169,7 @@ async def test_tool_turn_emits_tool_lifecycle(fake_openai: FakeOpenAIServer) -> 
 
 
 async def test_follow_up_turn_reuses_conversation_context(fake_openai: FakeOpenAIServer) -> None:
-    harness = OpenJiuwenProvider().create(_config(fake_openai))
+    harness = OpenJiuwenAdapter().create(_config(fake_openai))
     await harness.start(_context())
     try:
         first = await harness.send(HarnessInput("first question unique-alpha"))
@@ -200,7 +200,7 @@ async def test_mcp_stdio_server_tool_turn(fake_openai: FakeOpenAIServer) -> None
         "cwd": str(fixture_script.parent),
         "timeout_s": 30,
     }
-    harness = OpenJiuwenProvider().create(
+    harness = OpenJiuwenAdapter().create(
         _config(fake_openai, mcp_servers=[mcp_server], max_iterations=5)
     )
     await harness.start(_context())
@@ -224,7 +224,7 @@ async def test_mcp_stdio_server_tool_turn(fake_openai: FakeOpenAIServer) -> None
 
 
 async def test_steer_injects_message_into_active_turn(fake_openai: FakeOpenAIServer) -> None:
-    harness = OpenJiuwenProvider().create(_config(fake_openai))
+    harness = OpenJiuwenAdapter().create(_config(fake_openai))
     await harness.start(_context())
     try:
         receipt = await harness.send(HarnessInput("slow working request"))
@@ -271,7 +271,7 @@ async def test_steer_injects_message_into_active_turn(fake_openai: FakeOpenAISer
 
 
 async def test_abort_cancels_active_turn(fake_openai: FakeOpenAIServer) -> None:
-    harness = OpenJiuwenProvider().create(_config(fake_openai))
+    harness = OpenJiuwenAdapter().create(_config(fake_openai))
     await harness.start(_context())
     try:
         receipt = await harness.send(HarnessInput("slow working request"))
@@ -304,8 +304,8 @@ async def test_abort_cancels_active_turn(fake_openai: FakeOpenAIServer) -> None:
         await harness.stop()
 
 
-async def test_provider_error_becomes_failed_turn(fake_openai: FakeOpenAIServer) -> None:
-    harness = OpenJiuwenProvider().create(_config(fake_openai, max_iterations=1))
+async def test_harness_error_becomes_failed_turn(fake_openai: FakeOpenAIServer) -> None:
+    harness = OpenJiuwenAdapter().create(_config(fake_openai, max_iterations=1))
     await harness.start(_context())
     try:
         receipt = await harness.send(HarnessInput("please-fail now"))
@@ -320,11 +320,11 @@ async def test_provider_error_becomes_failed_turn(fake_openai: FakeOpenAIServer)
         await harness.stop()
 
 
-async def test_checkpoint_resume_with_new_provider_instance(
+async def test_checkpoint_resume_with_new_adapter_instance(
     fake_openai: FakeOpenAIServer, tmp_path: Path
 ) -> None:
     config = _config(fake_openai)
-    first = OpenJiuwenProvider().create(config)
+    first = OpenJiuwenAdapter().create(config)
     first_context = HarnessContext(
         agent_id="agent-ckpt",
         host_session_id="host-ckpt",
@@ -338,16 +338,16 @@ async def test_checkpoint_resume_with_new_provider_instance(
         native_id = first.native_session_id
         checkpoint = await first.export_checkpoint()
         assert checkpoint is not None
-        assert checkpoint.provider_session_id == native_id
+        assert checkpoint.native_session_id == native_id
         assert checkpoint.sequence >= 2
         assert checkpoint.data["checkpoint_db_path"] == config["checkpoint_db_path"]
     finally:
         await first.stop()
 
-    # A brand-new provider instance with no explicit DB path must follow the
+    # A brand-new adapter instance with no explicit DB path must follow the
     # DB path stored in the opaque checkpoint and restore the conversation.
     second_config = {key: value for key, value in config.items() if key != "checkpoint_db_path"}
-    second = OpenJiuwenProvider().create(second_config)
+    second = OpenJiuwenAdapter().create(second_config)
     second_context = HarnessContext(
         agent_id="agent-ckpt",
         host_session_id="host-ckpt",
@@ -371,7 +371,7 @@ async def test_checkpoint_resume_with_new_provider_instance(
     # An explicitly different checkpoint store must be rejected, not silently
     # started as an empty conversation.
     other_db = str(tmp_path / "other-checkpoints.db")
-    wrong_store = OpenJiuwenProvider().create({**config, "checkpoint_db_path": other_db})
+    wrong_store = OpenJiuwenAdapter().create({**config, "checkpoint_db_path": other_db})
     with pytest.raises(CheckpointError, match="different checkpoint_db_path"):
         await wrong_store.start(
             HarnessContext(
@@ -384,7 +384,7 @@ async def test_checkpoint_resume_with_new_provider_instance(
 
     # REQUIRE without a checkpoint fails before startup.
     with pytest.raises(CheckpointError, match="needs a checkpoint"):
-        await OpenJiuwenProvider().create(config).start(
+        await OpenJiuwenAdapter().create(config).start(
             HarnessContext(
                 agent_id="agent-ckpt",
                 host_session_id="host-ckpt",
@@ -396,7 +396,7 @@ async def test_checkpoint_resume_with_new_provider_instance(
 async def test_abort_and_follow_up_keep_durable_checkpoint(
     fake_openai: FakeOpenAIServer,
 ) -> None:
-    harness = OpenJiuwenProvider().create(_config(fake_openai))
+    harness = OpenJiuwenAdapter().create(_config(fake_openai))
     await harness.start(_context(agent_id="agent-abort-ckpt", host_session_id="host-abort-ckpt"))
     try:
         receipt = await harness.send(HarnessInput("slow working request"))

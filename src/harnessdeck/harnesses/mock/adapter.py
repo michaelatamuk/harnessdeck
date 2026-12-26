@@ -1,4 +1,4 @@
-"""Mock driver.
+"""Mock harness adapter.
 
 It is deliberately deterministic and dependency-free. It exercises every
 contract feature the scaffold currently supports: streaming, follow-up turns,
@@ -25,7 +25,7 @@ from ...core.enums import (
 from ...core.errors import (
     CheckpointError,
     ConfigurationError,
-    ProviderTurnError,
+    HarnessTurnError,
     TurnAborted,
 )
 from ...core.events import (
@@ -34,10 +34,10 @@ from ...core.events import (
 )
 from ...core.models import (
     HarnessContext,
+    HarnessInfo,
     HarnessInput,
     ModelOption,
     ModelSelection,
-    ProviderInfo,
     TurnResult,
     Usage,
 )
@@ -46,7 +46,7 @@ from ...runtime.base import ActiveTurn, BaseHarness, Emit
 
 @dataclass(slots=True)
 class MockSessionState:
-    """State that survives across harness cycles through the provider store."""
+    """State that survives across harness cycles through the adapter store."""
 
     session_id: str
     memory: str | None = None
@@ -55,10 +55,10 @@ class MockSessionState:
     history: list[dict[str, str]] = field(default_factory=list)
 
 
-class MockProvider:
+class MockAdapter:
     """Factory for deterministic mock harnesses sharing one session store."""
 
-    info = ProviderInfo(
+    info = HarnessInfo(
         name="mock",
         version="0.1.0",
         description="Deterministic in-memory harness for tests, demos, and contract checks.",
@@ -84,7 +84,7 @@ class MockProvider:
         values = dict(config or {})
         unknown = sorted(set(values) - {"event_buffer_capacity", "chunk_delay"})
         if unknown:
-            raise ConfigurationError(f"unknown mock driver config keys: {', '.join(unknown)}")
+            raise ConfigurationError(f"unknown mock harness config keys: {', '.join(unknown)}")
         capacity = values.get("event_buffer_capacity", 1024)
         if isinstance(capacity, bool) or not isinstance(capacity, int) or capacity < 1:
             raise ConfigurationError("event_buffer_capacity must be a positive integer")
@@ -92,7 +92,7 @@ class MockProvider:
         if isinstance(delay, bool) or not isinstance(delay, (int, float)) or delay < 0:
             raise ConfigurationError("chunk_delay must be a non-negative number")
         return MockHarness(
-            provider=self,
+            adapter=self,
             event_buffer_capacity=capacity,
             chunk_delay=float(delay),
         )
@@ -101,17 +101,17 @@ class MockProvider:
 class MockHarness(BaseHarness):
     """In-memory implementation of the public Harness contract."""
 
-    info = MockProvider.info
+    info = MockAdapter.info
 
     def __init__(
         self,
         *,
-        provider: MockProvider,
+        adapter: MockAdapter,
         event_buffer_capacity: int = 1024,
         chunk_delay: float = 0.001,
     ) -> None:
         super().__init__(event_buffer_capacity=event_buffer_capacity)
-        self._provider = provider
+        self._adapter = adapter
         self._chunk_delay = chunk_delay
         self._session: MockSessionState | None = None
         self._model = "mock-fast"
@@ -124,8 +124,8 @@ class MockHarness(BaseHarness):
     async def _open(self, context: HarnessContext) -> str:
         checkpoint = self.validate_checkpoint(context, self.info)
         if checkpoint is not None:
-            session_id = checkpoint.provider_session_id
-            existing = self._provider._sessions.get(session_id) if session_id else None
+            session_id = checkpoint.native_session_id
+            existing = self._adapter._sessions.get(session_id) if session_id else None
             if existing is not None:
                 self._use_session(existing)
                 return existing.session_id
@@ -136,7 +136,7 @@ class MockHarness(BaseHarness):
 
         session_id = f"mock-{uuid.uuid4().hex[:12]}"
         state = MockSessionState(session_id=session_id)
-        self._provider._sessions[session_id] = state
+        self._adapter._sessions[session_id] = state
         self._use_session(state)
         return session_id
 
@@ -161,15 +161,15 @@ class MockHarness(BaseHarness):
 
     async def _run_turn(self, turn: ActiveTurn, emit: Emit) -> TurnResult:
         if self._session is None:  # pragma: no cover - guarded by BaseHarness
-            raise ProviderTurnError("mock session is not open", code="not_started")
+            raise HarnessTurnError("mock session is not open", code="not_started")
 
         text = turn.content.text().strip()
         if text.startswith("fail"):
             detail = text[len("fail") :].strip() or "requested failure"
-            raise ProviderTurnError(
+            raise HarnessTurnError(
                 f"mock failure: {detail}",
                 code="mock_failure",
-                category="provider",
+                category="harness",
                 retryable=True,
             )
         if text.startswith("slow"):
@@ -204,11 +204,11 @@ class MockHarness(BaseHarness):
             delay = float(parts[1]) if len(parts) > 1 else 0.02
             count = int(parts[2]) if len(parts) > 2 else 20
         except ValueError as exc:
-            raise ProviderTurnError(
+            raise HarnessTurnError(
                 "slow syntax is: slow <delay_seconds> <chunk_count>", code="bad_request"
             ) from exc
         if delay < 0 or not (0 < count <= 10_000):
-            raise ProviderTurnError(
+            raise HarnessTurnError(
                 "slow requires delay >= 0 and 1 <= count <= 10000", code="bad_request"
             )
 
@@ -216,7 +216,7 @@ class MockHarness(BaseHarness):
         for index in range(count):
             await self._sleep_or_abort(turn, delay)
             await self.emit_text(f"tick-{index} ")
-        steers = [str(value) for value in turn.provider_state.get("steers", [])]
+        steers = [str(value) for value in turn.adapter_state.get("steers", [])]
         if steers:
             final += " Steered: " + " | ".join(steers)
         await self.emit_text(final)
@@ -234,13 +234,13 @@ class MockHarness(BaseHarness):
         remainder = text[len("tool:") :].strip()
         name, _, raw_arguments = remainder.partition(" ")
         if not name:
-            raise ProviderTurnError("tool syntax is: tool:<name> <json-arguments>", code="bad_request")
+            raise HarnessTurnError("tool syntax is: tool:<name> <json-arguments>", code="bad_request")
         try:
             arguments = json.loads(raw_arguments) if raw_arguments.strip() else {}
         except json.JSONDecodeError as exc:
-            raise ProviderTurnError(f"invalid tool arguments JSON: {exc.msg}", code="bad_request") from exc
+            raise HarnessTurnError(f"invalid tool arguments JSON: {exc.msg}", code="bad_request") from exc
         if not isinstance(arguments, dict):
-            raise ProviderTurnError("tool arguments must be a JSON object", code="bad_request")
+            raise HarnessTurnError("tool arguments must be a JSON object", code="bad_request")
 
         call_id = f"call-{uuid.uuid4().hex[:8]}"
         await self.emit_tool(call_id, name, LifecyclePhase.STARTED, arguments=arguments)
@@ -298,11 +298,11 @@ class MockHarness(BaseHarness):
             structured_output=None,
             usage=usage,
             finish_reason="end_turn",
-            metadata={"driver": "mock", "model": self._model, "effort": self._effort},
+            metadata={"harness": "mock", "model": self._model, "effort": self._effort},
         )
 
     async def _steer(self, turn: ActiveTurn, content: HarnessInput) -> None:
-        steers = turn.provider_state.setdefault("steers", [])
+        steers = turn.adapter_state.setdefault("steers", [])
         steers.append(content.text())
 
     async def _abort(self, turn: ActiveTurn, mode: AbortMode) -> None:
@@ -354,8 +354,8 @@ class MockHarness(BaseHarness):
 
     def _require_session(self) -> MockSessionState:
         if self._session is None:
-            raise ProviderTurnError("mock session is not open", code="not_started")
+            raise HarnessTurnError("mock session is not open", code="not_started")
         return self._session
 
 
-__all__ = ["MockHarness", "MockProvider", "MockSessionState"]
+__all__ = ["MockAdapter", "MockHarness", "MockSessionState"]

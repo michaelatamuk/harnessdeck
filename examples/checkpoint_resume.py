@@ -20,7 +20,7 @@ async def main() -> None:
         checkpoint = await first.export_checkpoint()
 
     assert checkpoint is not None
-    print(f"checkpoint: provider={checkpoint.provider} sequence={checkpoint.sequence}")
+    print(f"checkpoint: harness={checkpoint.harness} sequence={checkpoint.sequence}")
 
     async with await runtime.open(
         "mock",

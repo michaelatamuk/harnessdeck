@@ -5,10 +5,10 @@ from typing import Any
 import pytest
 
 from harnessdeck.core import Capability, ConfigurationError
-from harnessdeck.drivers.openjiuwen import (
+from harnessdeck.harnesses.openjiuwen import (
+    OpenJiuwenAdapter,
     OpenJiuwenConfig,
     OpenJiuwenMcpServer,
-    OpenJiuwenProvider,
 )
 
 _ENV_KEYS = (
@@ -41,10 +41,10 @@ def _base() -> dict[str, Any]:
     }
 
 
-def test_provider_metadata_works_without_importing_openjiuwen() -> None:
-    provider = OpenJiuwenProvider()
-    assert provider.info.name == "openjiuwen"
-    assert provider.info.capabilities == frozenset(
+def test_adapter_metadata_works_without_importing_openjiuwen() -> None:
+    adapter = OpenJiuwenAdapter()
+    assert adapter.info.name == "openjiuwen"
+    assert adapter.info.capabilities == frozenset(
         {
             Capability.STEER,
             Capability.GRACEFUL_ABORT,
@@ -54,7 +54,7 @@ def test_provider_metadata_works_without_importing_openjiuwen() -> None:
             Capability.MCP_TOOLS,
         }
     )
-    assert provider.info.required_host_capabilities == frozenset()
+    assert adapter.info.required_host_capabilities == frozenset()
 
 
 def test_config_reads_environment_fallbacks(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -111,13 +111,13 @@ def test_missing_required_values_raise(
 ) -> None:
     _clear_env(monkeypatch)
     with pytest.raises(ConfigurationError, match=missing):
-        OpenJiuwenProvider().create(values)
+        OpenJiuwenAdapter().create(values)
 
 
 @pytest.mark.parametrize(
     ("overrides", "message"),
     [
-        ({"unknown": 1}, "unknown openjiuwen driver config keys"),
+        ({"unknown": 1}, "unknown openjiuwen harness config keys"),
         ({"max_iterations": 0}, "max_iterations"),
         ({"max_iterations": True}, "max_iterations"),
         ({"event_buffer_capacity": 0}, "event_buffer_capacity"),
@@ -135,7 +135,7 @@ def test_invalid_config_is_rejected(
     _clear_env(monkeypatch)
     values = {**_base(), **overrides}
     with pytest.raises(ConfigurationError, match=message):
-        OpenJiuwenProvider().create(values)
+        OpenJiuwenAdapter().create(values)
 
 
 def test_config_accepts_tool_objects(monkeypatch: pytest.MonkeyPatch) -> None:

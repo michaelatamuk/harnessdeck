@@ -1,4 +1,4 @@
-"""Opt-in live tests for the openJiuwen driver.
+"""Opt-in live tests for the openJiuwen harness adapter.
 
 They run only when real model configuration is supplied through:
 
@@ -33,13 +33,13 @@ from harnessdeck.core import (
     ToolEvent,
     TurnPhase,
 )
-from harnessdeck.drivers.openjiuwen import OpenJiuwenProvider
+from harnessdeck.harnesses.openjiuwen import OpenJiuwenAdapter
 from tests.contract.helpers import (
     assert_turn_invariants,
     collect_turn,
     terminal_of,
 )
-from tests.integration.test_openjiuwen_driver import _make_add_tool
+from tests.integration.test_openjiuwen_harness import _make_add_tool
 
 _LIVE_API_KEY = os.getenv("OPENJIUWEN_API_KEY")
 _LIVE_API_BASE = os.getenv("OPENJIUWEN_API_BASE")
@@ -81,7 +81,7 @@ def _live_context(**overrides: Any) -> HarnessContext:
 
 
 async def test_live_plain_turn(tmp_path: Path) -> None:
-    harness = OpenJiuwenProvider().create(
+    harness = OpenJiuwenAdapter().create(
         _live_config(
             checkpoint_db_path=str(tmp_path / "live-checkpoints.db"),
             system_prompt="Follow the user's formatting constraints exactly. Do not add commentary.",
@@ -107,7 +107,7 @@ async def test_live_plain_turn(tmp_path: Path) -> None:
 
 async def test_live_tool_turn(tmp_path: Path) -> None:
     add_tool = _make_add_tool()
-    harness = OpenJiuwenProvider().create(
+    harness = OpenJiuwenAdapter().create(
         _live_config(
             checkpoint_db_path=str(tmp_path / "live-checkpoints.db"),
             tools=[add_tool],
@@ -141,7 +141,7 @@ async def test_live_tool_turn(tmp_path: Path) -> None:
 
 
 async def test_live_follow_up_memory(tmp_path: Path) -> None:
-    harness = OpenJiuwenProvider().create(
+    harness = OpenJiuwenAdapter().create(
         _live_config(
             checkpoint_db_path=str(tmp_path / "live-checkpoints.db"),
             system_prompt=(
@@ -170,7 +170,7 @@ async def test_live_follow_up_memory(tmp_path: Path) -> None:
 
 
 async def test_live_abort_active_turn(tmp_path: Path) -> None:
-    harness = OpenJiuwenProvider().create(
+    harness = OpenJiuwenAdapter().create(
         _live_config(
             checkpoint_db_path=str(tmp_path / "live-checkpoints.db"),
             system_prompt=(
@@ -215,7 +215,7 @@ async def test_live_checkpoint_resume_across_harness_cycles(tmp_path: Path) -> N
     system_prompt = (
         "You are a memory test assistant. Remember codewords exactly and repeat them when asked."
     )
-    first = OpenJiuwenProvider().create(
+    first = OpenJiuwenAdapter().create(
         _live_config(checkpoint_db_path=db_path, system_prompt=system_prompt)
     )
     context = HarnessContext(
@@ -236,9 +236,9 @@ async def test_live_checkpoint_resume_across_harness_cycles(tmp_path: Path) -> N
     finally:
         await first.stop()
 
-    # New provider instance, no explicit DB path: resume follows the DB path
+    # New adapter instance, no explicit DB path: resume follows the DB path
     # stored in the checkpoint and restores the conversation from disk.
-    second = OpenJiuwenProvider().create(_live_config(system_prompt=system_prompt))
+    second = OpenJiuwenAdapter().create(_live_config(system_prompt=system_prompt))
     await second.start(
         HarnessContext(
             agent_id="live-ckpt-agent",

@@ -11,15 +11,15 @@ class HarnessDeckError(Exception):
 
 
 class ConfigurationError(HarnessDeckError):
-    """Invalid driver or runtime configuration."""
+    """Invalid harness adapter or runtime configuration."""
 
 
-class DriverNotFoundError(HarnessDeckError):
-    """No driver is registered under the requested name."""
+class HarnessNotFoundError(HarnessDeckError):
+    """No harness is registered under the requested name."""
 
 
 class UnsupportedCapabilityError(HarnessDeckError):
-    """The driver does not support the requested operation."""
+    """The harness adapter does not support the requested operation."""
 
 
 class StateError(HarnessDeckError):
@@ -27,26 +27,26 @@ class StateError(HarnessDeckError):
 
 
 class ProtocolError(HarnessDeckError):
-    """A driver or codec violated the HarnessDeck contract."""
+    """A harness adapter or codec violated the HarnessDeck contract."""
 
 
 class CheckpointError(HarnessDeckError):
     """A checkpoint is missing, invalid, or incompatible."""
 
 
-class ProviderStartupError(HarnessDeckError):
-    """A driver failed to open its native session."""
+class HarnessStartupError(HarnessDeckError):
+    """A harness adapter failed to open its native session."""
 
 
-class ProviderTurnError(HarnessDeckError):
-    """A driver reports a safe, structured failure for the active turn."""
+class HarnessTurnError(HarnessDeckError):
+    """A harness adapter reports a safe, structured failure for the active turn."""
 
     def __init__(
         self,
         message: str,
         *,
-        code: str = "provider_error",
-        category: str = "provider",
+        code: str = "harness_error",
+        category: str = "harness",
         retryable: bool = False,
         details: Mapping[str, Any] | None = None,
     ) -> None:
@@ -59,7 +59,7 @@ class ProviderTurnError(HarnessDeckError):
 
 
 class TurnAborted(Exception):
-    """Drivers raise this from a turn hook after an abort request."""
+    """Adapters raise this from a turn hook after an abort request."""
 
     def __init__(self, finish_reason: str = "aborted") -> None:
         super().__init__(finish_reason)

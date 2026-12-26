@@ -1,6 +1,6 @@
-# openJiuwen driver
+# openJiuwen harness adapter
 
-The `openjiuwen` driver wraps one openJiuwen `ReActAgent` per HarnessDeck
+The `openjiuwen` harness adapter wraps one openJiuwen `ReActAgent` per HarnessDeck
 harness cycle. It uses the public Python SDK and imports it lazily, so
 HarnessDeck itself remains dependency-free.
 
@@ -71,7 +71,7 @@ config = {
 }
 ```
 
-The driver registers each tool through `agent.ability_manager.add_ability(...)`.
+The adapter registers each tool through `agent.ability_manager.add_ability(...)`.
 
 ## MCP servers
 
@@ -111,7 +111,7 @@ the portable mapping.
 
 Each server is registered in `Runner.resource_mgr` with a unique `server_id`
 and then attached to the agent through `ability_manager.add(server_config)`.
-On stop the driver removes the servers it registered. Portable stdio is
+On stop the adapter removes the servers it registered. Portable stdio is
 covered end-to-end by the integration test (a local FastMCP stdio server
 invoked through a fake-model tool call); Streamable HTTP mapping is covered by
 config-validation tests and uses openJiuwen's own HTTP client.
@@ -137,7 +137,7 @@ The streamed frames are mapped as follows:
 | openJiuwen stream item | HarnessDeck event |
 |---|---|
 | `llm_output` with `content` | `OutputEvent(DELTA, ANSWER)` |
-| `llm_output` with `tool_calls` only | Ignored here; tool lifecycle is emitted by the driver rail |
+| `llm_output` with `tool_calls` only | Ignored here; tool lifecycle is emitted by the adapter rail |
 | `llm_reasoning` with `content` | `OutputEvent(DELTA, REASONING)` |
 | `llm_usage` | Accumulated into `UsageEvent` and the terminal `TurnResult.usage` |
 | `harnessdeck.tool_call` | `ToolEvent(STARTED)` with tool name and parsed arguments |
@@ -145,22 +145,22 @@ The streamed frames are mapped as follows:
 | `harnessdeck.tool_error` | `ToolEvent(FAILED)` with a bounded error message |
 | `answer` | Authoritative `output`, `result_type`, and `termination_reason` for the turn |
 | `context.usage`, `tracer_*` | Ignored as SDK telemetry |
-| Any other type | `RawEvent(provider="openjiuwen", name=type, data=json_safe(payload))` |
+| Any other type | `RawEvent(harness="openjiuwen", name=type, data=json_safe(payload))` |
 
-At the end of a successful turn the driver emits one `OutputEvent(FINAL)` with
+At the end of a successful turn the adapter emits one `OutputEvent(FINAL)` with
 the authoritative answer and returns a `TurnResult` with `finish_reason` taken
 from openJiuwen's `termination_reason` (usually `text_termination`).
 
 ### Tool lifecycle rail
 
 `ReActAgent` streams model text and usage but not a complete tool lifecycle.
-The driver registers a small `AgentRail` that mirrors `before_tool_call`,
+The adapter registers a small `AgentRail` that mirrors `before_tool_call`,
 `after_tool_call`, and `on_tool_exception` into custom session frames using
 `session.write_stream(OutputSchema(...))`. No openJiuwen source is modified.
 
 ## Checkpoint and resume
 
-The driver injects an openJiuwen persistence checkpointer into every agent
+The adapter injects an openJiuwen persistence checkpointer into every agent
 session:
 
 - Store: SQLite via `CheckpointerConfig(type="persistence", conf={"db_type": "sqlite", "db_path": ...})`
@@ -169,7 +169,8 @@ session:
 - `:memory:` is accepted for deliberately ephemeral tests, but does not survive
   process restart.
 
-A checkpoint carries the normal contract fields plus:
+A checkpoint carries the normal contract fields (`harness`, `harness_version`,
+`agent_id`, `host_session_id`, `native_session_id`, `sequence`) plus:
 
 ```json
 {
@@ -182,23 +183,23 @@ Resume behavior:
 
 - `ResumePolicy.NEW` ignores any supplied checkpoint and starts a new native
   session id.
-- `ResumePolicy.REQUIRE` requires a checkpoint, validates provider/agent/host
-  ownership, verifies the SQLite store exists, and reuses the provider session
+- `ResumePolicy.REQUIRE` requires a checkpoint, validates harness/agent/host
+  ownership, verifies the SQLite store exists, and reuses the native session
   id. A checkpoint created against a different explicit `checkpoint_db_path`
   is rejected with `CheckpointError`.
 - `ResumePolicy.IF_AVAILABLE` resumes when a valid checkpoint is supplied and
   otherwise starts fresh.
-- If no `checkpoint_db_path` is configured on resume, the driver follows the
-  path stored inside the checkpoint. This lets a new provider instance or a
+- If no `checkpoint_db_path` is configured on resume, the adapter follows the
+  path stored inside the checkpoint. This lets a new adapter instance or a
   new process resume from the same checkpoint JSON.
 - The native agent card id is derived from the HarnessDeck `agent_id`, which is
   what lets openJiuwen's checkpointer key match across harness cycles.
 
-On close the driver does **not** call `agent.clear_session(...)`; the durable
+On close the adapter does **not** call `agent.clear_session(...)`; the durable
 checkpointer is the resume source for future cycles.
 
-Integration coverage proves that a checkpoint created by one provider instance
-restores conversation history in a brand-new provider instance. Live coverage
+Integration coverage proves that a checkpoint created by one adapter instance
+restores conversation history in a brand-new adapter instance. Live coverage
 proves the same against a real model (`test_live_checkpoint_resume_across_harness_cycles`).
 
 ## Steering
@@ -228,7 +229,7 @@ the exception type in `error.details`. The session returns to `IDLE`.
 
 - **Host interactions are not wired.** OpenJiuwen can pause a ReAct turn for
   approvals, ask-user, external tool calls, or workflow interactions when a
-  rail/tool triggers an interrupt. The driver currently reports those as
+  rail/tool triggers an interrupt. The adapter currently reports those as
   `openjiuwen_interaction_required` rather than blocking for a host response.
   Normal ReActAgent tool calls do not request approval by default.
 - **No model discovery or switching mid-cycle.** The model is fixed when the
@@ -239,7 +240,7 @@ the exception type in `error.details`. The session returns to `IDLE`.
 ## Runtime lifecycle and Runner leasing
 
 openJiuwen's `Runner` is process-global and is used for tool/MCP resource
-management. The driver uses a reference-counted lease:
+management. The adapter uses a reference-counted lease:
 
 1. The first harness opened on the current event loop starts `Runner`.
 2. Additional harnesses share that started Runner.
@@ -256,7 +257,7 @@ All tests use real openJiuwen code. No fake openJiuwen modules are used.
 
 ### Deterministic integration tests
 
-`tests/integration/test_openjiuwen_driver.py` runs a real openJiuwen
+`tests/integration/test_openjiuwen_harness.py` runs a real openJiuwen
 `ReActAgent` against `tests/integration/fake_openai.py`, a local
 OpenAI-compatible server, and `mcp_fixture_server.py`, a local FastMCP stdio
 server. Covered:
@@ -267,9 +268,9 @@ server. Covered:
 - follow-up conversation context
 - steering injected into an active turn
 - graceful abort while a model stream is active, then follow-up
-- durable checkpoint resume across a new provider instance, wrong-store
+- durable checkpoint resume across a new adapter instance, wrong-store
   rejection, and REQUIRE-without-checkpoint failure
-- provider HTTP error mapping to a structured failed turn
+- harness HTTP error mapping to a structured failed turn
 
 ### Live tests (opt-in)
 

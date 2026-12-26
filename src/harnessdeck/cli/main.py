@@ -22,7 +22,7 @@ from ..core.events import (
     TurnPhase,
     event_to_dict,
 )
-from ..core.models import ProviderInfo
+from ..core.models import HarnessInfo
 from ..runtime import Runtime
 
 
@@ -34,14 +34,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    subparsers.add_parser("drivers", help="list registered harness drivers")
+    subparsers.add_parser("harnesses", help="list available harnesses")
 
-    capabilities = subparsers.add_parser("capabilities", help="show capabilities of one or all drivers")
-    capabilities.add_argument("driver", nargs="?", help="driver name; omit to show all")
+    capabilities = subparsers.add_parser("capabilities", help="show capabilities of one or all harnesses")
+    capabilities.add_argument("harness", nargs="?", help="harness name; omit to show all")
 
-    run = subparsers.add_parser("run", help="run one turn with a driver")
-    run.add_argument("--driver", default="mock", help="driver name (default: mock)")
-    run.add_argument("--workspace", default=None, help="workspace directory exposed to the driver")
+    run = subparsers.add_parser("run", help="run one turn with a harness")
+    run.add_argument("--harness", default="mock", help="harness name (default: mock)")
+    run.add_argument("--workspace", default=None, help="workspace directory exposed to the harness")
     run.add_argument("--agent-name", default="agent", help="logical agent name")
     run.add_argument(
         "--json",
@@ -54,19 +54,19 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _cmd_drivers(runtime: Runtime) -> int:
+def _cmd_harnesses(runtime: Runtime) -> int:
     infos = runtime.infos()
     if not infos:
-        print("no drivers registered")
+        print("no harnesses registered")
         return 0
     width = max(len(name) for name in infos)
-    print(f"{'DRIVER'.ljust(width)}  {'VERSION':<8}  CAPABILITIES  DESCRIPTION")
+    print(f"{'HARNESS'.ljust(width)}  {'VERSION':<8}  CAPABILITIES  DESCRIPTION")
     for name, info in infos.items():
         print(f"{name.ljust(width)}  {info.version:<8}  {len(info.capabilities):<12}  {info.description}")
     return 0
 
 
-def _print_info(info: ProviderInfo, *, out: TextIO | None = None) -> None:
+def _print_info(info: HarnessInfo, *, out: TextIO | None = None) -> None:
     stream = out or sys.stdout
     print(f"{info.name} {info.version}", file=stream)
     if info.description:
@@ -86,9 +86,9 @@ def _print_info(info: ProviderInfo, *, out: TextIO | None = None) -> None:
     )
 
 
-def _cmd_capabilities(runtime: Runtime, driver: str | None) -> int:
-    if driver is not None:
-        _print_info(runtime.info(driver))
+def _cmd_capabilities(runtime: Runtime, harness: str | None) -> int:
+    if harness is not None:
+        _print_info(runtime.info(harness))
         return 0
     for info in runtime.infos().values():
         _print_info(info)
@@ -105,7 +105,7 @@ async def _cmd_run(runtime: Runtime, args: argparse.Namespace) -> int:
 
     approvals = allow_all if args.approve_tools else None
     async with await runtime.open(
-        args.driver,
+        args.harness,
         agent_name=args.agent_name,
         workspace=args.workspace,
         approvals=approvals,
@@ -184,10 +184,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     runtime = Runtime()
     try:
-        if args.command == "drivers":
-            return _cmd_drivers(runtime)
+        if args.command == "harnesses":
+            return _cmd_harnesses(runtime)
         if args.command == "capabilities":
-            return _cmd_capabilities(runtime, args.driver)
+            return _cmd_capabilities(runtime, args.harness)
         if args.command == "run":
             return asyncio.run(_cmd_run(runtime, args))
     except HarnessDeckError as exc:

@@ -1,4 +1,4 @@
-"""Public, provider-independent HarnessDeck contracts."""
+"""Public, adapter-independent HarnessDeck contracts."""
 
 from .enums import (
     AbortMode,
@@ -12,11 +12,11 @@ from .enums import (
 from .errors import (
     CheckpointError,
     ConfigurationError,
-    DriverNotFoundError,
     HarnessDeckError,
+    HarnessNotFoundError,
+    HarnessStartupError,
+    HarnessTurnError,
     ProtocolError,
-    ProviderStartupError,
-    ProviderTurnError,
     StateError,
     TurnAborted,
     UnsupportedCapabilityError,
@@ -54,18 +54,18 @@ from .models import (
     PROTOCOL_VERSION,
     Checkpoint,
     HarnessContext,
+    HarnessInfo,
     HarnessInput,
     JsonValue,
     ModelOption,
     ModelSelection,
-    ProviderInfo,
     SendReceipt,
     TurnError,
     TurnResult,
     Usage,
     new_context,
 )
-from .protocol import Harness, HarnessProvider
+from .protocol import Harness, HarnessAdapter
 
 __all__ = [
     "PROTOCOL_VERSION",
@@ -80,15 +80,18 @@ __all__ = [
     "ConfigurationError",
     "DeliveryMode",
     "DiagnosticEvent",
-    "DriverNotFoundError",
     "EventEnvelope",
     "EventPayload",
     "Harness",
+    "HarnessAdapter",
     "HarnessContext",
     "HarnessDeckError",
+    "HarnessInfo",
     "HarnessInput",
-    "HarnessProvider",
+    "HarnessNotFoundError",
+    "HarnessStartupError",
     "HarnessState",
+    "HarnessTurnError",
     "HostCapability",
     "ItemEvent",
     "JsonValue",
@@ -100,9 +103,6 @@ __all__ = [
     "OutputKind",
     "OutputOperation",
     "ProtocolError",
-    "ProviderInfo",
-    "ProviderStartupError",
-    "ProviderTurnError",
     "RawEvent",
     "ResumePolicy",
     "SendReceipt",

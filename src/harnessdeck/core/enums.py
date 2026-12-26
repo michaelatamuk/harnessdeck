@@ -1,4 +1,4 @@
-"""Core enumerations shared by every HarnessDeck driver."""
+"""Core enumerations shared by every HarnessDeck harness adapter."""
 
 from __future__ import annotations
 
@@ -17,10 +17,10 @@ class HarnessState(StrEnum):
 
 
 class Capability(StrEnum):
-    """Operations a driver may advertise.
+    """Operations a harness adapter may advertise.
 
-    Callers must check ``provider.info.supports(capability)`` before using an
-    optional operation. Drivers must raise ``UnsupportedCapabilityError`` when
+    Callers must check ``adapter.info.supports(capability)`` before using an
+    optional operation. Adapters must raise ``UnsupportedCapabilityError`` when
     an operation is not implemented; they must never silently approximate it.
     """
 

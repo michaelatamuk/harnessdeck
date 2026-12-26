@@ -6,8 +6,8 @@ from harnessdeck import (
     Capability,
     CheckpointError,
     ConfigurationError,
-    DriverNotFoundError,
     HarnessContext,
+    HarnessNotFoundError,
     HarnessState,
     ModelSelection,
     ProtocolError,
@@ -16,27 +16,27 @@ from harnessdeck import (
     StateError,
     TurnStatus,
 )
-from harnessdeck.drivers.mock import MockProvider
-from harnessdeck.runtime import ProviderRegistry, default_registry
+from harnessdeck.harnesses.mock import MockAdapter
+from harnessdeck.runtime import HarnessRegistry, default_registry
 from tests.contract.helpers import collect_turn
 
 
 def test_registry_registration_lookup_and_errors() -> None:
-    registry = ProviderRegistry()
+    registry = HarnessRegistry()
     assert registry.names() == ()
-    with pytest.raises(DriverNotFoundError):
+    with pytest.raises(HarnessNotFoundError):
         registry.get("mock")
 
-    provider = MockProvider()
-    assert registry.register(provider) is provider
+    adapter = MockAdapter()
+    assert registry.register(adapter) is adapter
     assert registry.names() == ("mock",)
-    assert registry.get("mock") is provider
+    assert registry.get("mock") is adapter
     assert registry.infos()["mock"].name == "mock"
     assert registry.create("mock").info.name == "mock"
 
     with pytest.raises(ConfigurationError):
-        registry.register(MockProvider())
-    replacement = MockProvider()
+        registry.register(MockAdapter())
+    replacement = MockAdapter()
     assert registry.register(replacement, replace=True) is replacement
     assert registry.get("mock") is replacement
 
@@ -49,8 +49,8 @@ def test_registry_registration_lookup_and_errors() -> None:
 
 
 def test_registry_accepts_a_factory_and_validates_it() -> None:
-    registry = ProviderRegistry()
-    created = registry.register(MockProvider)
+    registry = HarnessRegistry()
+    created = registry.register(MockAdapter)
     assert created.info.name == "mock"
 
     with pytest.raises(TypeError):
@@ -64,7 +64,7 @@ def test_default_registry_contains_mock() -> None:
 
 async def test_runtime_run_and_checkpoint_resume() -> None:
     runtime = Runtime(default_registry(load_entry_points=False))
-    assert runtime.drivers() == ("mock", "openjiuwen")
+    assert runtime.harnesses() == ("mock", "openjiuwen")
     assert runtime.info("mock").supports(Capability.CHECKPOINT)
 
     async with await runtime.open("mock", agent_name="demo") as session:
@@ -97,9 +97,9 @@ async def test_runtime_checkpoint_require_without_one_fails() -> None:
         await runtime.open("mock", resume_policy=ResumePolicy.REQUIRE)
 
 
-async def test_runtime_unknown_driver_and_bad_config() -> None:
+async def test_runtime_unknown_harness_and_bad_config() -> None:
     runtime = Runtime(default_registry(load_entry_points=False))
-    with pytest.raises(DriverNotFoundError):
+    with pytest.raises(HarnessNotFoundError):
         await runtime.open("missing")
     with pytest.raises(ConfigurationError):
         await runtime.open("mock", config={"unknown": True})
@@ -119,8 +119,8 @@ async def test_session_run_after_close_is_a_state_error() -> None:
         await session.abort()
 
 
-async def test_turn_events_rejects_wrong_turn_id(provider) -> None:
-    harness = provider.create()
+async def test_turn_events_rejects_wrong_turn_id(adapter) -> None:
+    harness = adapter.create()
     await harness.start(HarnessContext())
     first = await harness.send("one")
     with pytest.raises(ProtocolError):

@@ -1,6 +1,6 @@
-"""openJiuwen driver backed by the public Python SDK.
+"""openJiuwen harness adapter backed by the public Python SDK.
 
-The driver wraps an openJiuwen ``ReActAgent``. Each turn creates an
+The adapter wraps an openJiuwen ``ReActAgent``. Each turn creates an
 openJiuwen agent session with an injected SQLite persistence checkpointer and
 consumes ``agent.stream(...)``. The global openJiuwen ``Runner`` is leased for
 tool registration and MCP resources. openJiuwen is an optional dependency and
@@ -50,7 +50,7 @@ from ...core.enums import (
 from ...core.errors import (
     CheckpointError,
     ConfigurationError,
-    ProviderTurnError,
+    HarnessTurnError,
     TurnAborted,
 )
 from ...core.events import (
@@ -65,14 +65,14 @@ from ...core.events import (
 )
 from ...core.models import (
     HarnessContext,
+    HarnessInfo,
     HarnessInput,
-    ProviderInfo,
     TurnResult,
     Usage,
 )
 from ...runtime.base import ActiveTurn, BaseHarness, Emit
 
-_DRIVER_VERSION = "0.1.0"
+_ADAPTER_VERSION = "0.1.0"
 _TOOL_CALL_TYPE = "harnessdeck.tool_call"
 _TOOL_RESULT_TYPE = "harnessdeck.tool_result"
 _TOOL_ERROR_TYPE = "harnessdeck.tool_error"
@@ -203,7 +203,7 @@ def _parse_mcp_server(entry: Any) -> OpenJiuwenMcpServer | Any:
 
 @dataclass(frozen=True, slots=True)
 class OpenJiuwenConfig:
-    """Validated, provider-owned configuration for one openJiuwen harness."""
+    """Validated, adapter-owned configuration for one openJiuwen harness."""
 
     model_name: str
     model_provider: str = "OpenAI"
@@ -230,7 +230,7 @@ class OpenJiuwenConfig:
         values = dict(config or {})
         unknown = sorted(set(values) - _KNOWN_CONFIG_KEYS)
         if unknown:
-            raise ConfigurationError(f"unknown openjiuwen driver config keys: {', '.join(unknown)}")
+            raise ConfigurationError(f"unknown openjiuwen harness config keys: {', '.join(unknown)}")
         env = os.environ if environ is None else environ
 
         def pick(key: str, *env_names: str, default: Any = None) -> Any:
@@ -246,7 +246,7 @@ class OpenJiuwenConfig:
         model_name = pick("model_name", "OPENJIUWEN_MODEL_NAME", "MODEL_NAME")
         if not isinstance(model_name, str) or not model_name.strip():
             raise ConfigurationError(
-                "openjiuwen driver requires model_name (config key or OPENJIUWEN_MODEL_NAME)"
+                "openjiuwen harness requires model_name (config key or OPENJIUWEN_MODEL_NAME)"
             )
 
         model_provider = pick(
@@ -258,13 +258,13 @@ class OpenJiuwenConfig:
         api_key = pick("api_key", "OPENJIUWEN_API_KEY", "OPENAI_API_KEY", "API_KEY")
         if not isinstance(api_key, str) or not api_key.strip():
             raise ConfigurationError(
-                "openjiuwen driver requires api_key (config key or OPENJIUWEN_API_KEY / OPENAI_API_KEY)"
+                "openjiuwen harness requires api_key (config key or OPENJIUWEN_API_KEY / OPENAI_API_KEY)"
             )
 
         api_base = pick("api_base", "OPENJIUWEN_API_BASE", "OPENAI_BASE_URL", "API_BASE")
         if not isinstance(api_base, str) or not api_base.strip():
             raise ConfigurationError(
-                "openjiuwen driver requires api_base (config key or OPENJIUWEN_API_BASE / OPENAI_BASE_URL)"
+                "openjiuwen harness requires api_base (config key or OPENJIUWEN_API_BASE / OPENAI_BASE_URL)"
             )
 
         verify_ssl_raw = pick("verify_ssl", "LLM_SSL_VERIFY", default=True)
@@ -344,12 +344,12 @@ def _coerce_bool(value: Any, *, field_name: str) -> bool:
     raise ConfigurationError(f"{field_name} must be a boolean")
 
 
-class OpenJiuwenProvider:
+class OpenJiuwenAdapter:
     """Factory for openJiuwen ReActAgent harnesses."""
 
-    info = ProviderInfo(
+    info = HarnessInfo(
         name="openjiuwen",
-        version=_DRIVER_VERSION,
+        version=_ADAPTER_VERSION,
         description="openJiuwen ReActAgent via the openJiuwen Python SDK (optional dependency).",
         capabilities=frozenset(
             {
@@ -371,7 +371,7 @@ _SDK: dict[str, Any] | None = None
 
 
 def _load_openjiuwen_sdk() -> dict[str, Any]:
-    """Import openJiuwen lazily and cache the public names the driver uses."""
+    """Import openJiuwen lazily and cache the public names the adapter uses."""
 
     global _SDK
     if _SDK is not None:
@@ -387,8 +387,8 @@ def _load_openjiuwen_sdk() -> dict[str, Any]:
         from openjiuwen.core.single_agent import AgentCard, ReActAgent, ReActAgentConfig
         from openjiuwen.core.single_agent.rail.base import AgentRail, ToolCallInputs
     except ImportError:  # pragma: no cover - depends on optional package
-        raise ProviderTurnError(
-            "openjiuwen is required for the openjiuwen driver; install it with "
+        raise HarnessTurnError(
+            "openjiuwen is required for the openjiuwen harness adapter; install it with "
             "`pip install 'harnessdeck[openjiuwen]'`",
             code="dependency_missing",
             category="configuration",
@@ -480,9 +480,9 @@ class _TurnState:
 
 
 class OpenJiuwenHarness(BaseHarness):
-    """HarnessDeck driver over one openJiuwen ReActAgent session."""
+    """HarnessDeck adapter over one openJiuwen ReActAgent session."""
 
-    info = OpenJiuwenProvider.info
+    info = OpenJiuwenAdapter.info
 
     def __init__(self, config: OpenJiuwenConfig) -> None:
         super().__init__(event_buffer_capacity=config.event_buffer_capacity)
@@ -533,8 +533,8 @@ class OpenJiuwenHarness(BaseHarness):
             self._checkpointer = await self._create_checkpointer(sdk, db_path)
             self._resolved_checkpoint_db = db_path
             session_id = None
-            if resume_checkpoint is not None and resume_checkpoint.provider_session_id:
-                session_id = resume_checkpoint.provider_session_id
+            if resume_checkpoint is not None and resume_checkpoint.native_session_id:
+                session_id = resume_checkpoint.native_session_id
             if not session_id:
                 session_id = self._config.session_id or f"harnessdeck-{uuid.uuid4().hex[:16]}"
             self._session_id = session_id
@@ -571,15 +571,15 @@ class OpenJiuwenHarness(BaseHarness):
                     conf={"db_type": "sqlite", "db_path": db_path},
                 )
             )
-        except ModuleNotFoundError:  # pragma: no cover - optional driver extra installs aiosqlite
-            raise ProviderTurnError(
+        except ModuleNotFoundError:  # pragma: no cover - optional harness extra installs aiosqlite
+            raise HarnessTurnError(
                 "the openjiuwen checkpoint store requires aiosqlite; install "
                 "`pip install 'harnessdeck[openjiuwen]'`",
                 code="dependency_missing",
                 category="configuration",
             ) from None
         except Exception as exc:
-            raise ProviderTurnError(
+            raise HarnessTurnError(
                 f"failed to initialize openjiuwen checkpoint store: {_safe_error_message(exc)}",
                 code="openjiuwen_checkpoint_init_failed",
                 category="configuration",
@@ -623,7 +623,7 @@ class OpenJiuwenHarness(BaseHarness):
         if not self._config.mcp_servers:
             return
         if self._agent is None or self._session_id is None:  # pragma: no cover - guarded by _open
-            raise ProviderTurnError("openjiuwen harness is not ready for MCP servers", code="not_started")
+            raise HarnessTurnError("openjiuwen harness is not ready for MCP servers", code="not_started")
         for entry in self._config.mcp_servers:
             timeout_s: float | None = None
             if isinstance(entry, OpenJiuwenMcpServer):
@@ -634,7 +634,7 @@ class OpenJiuwenHarness(BaseHarness):
             server_name = str(getattr(server_config, "server_name", "mcp"))
             server_id = getattr(server_config, "server_id", None)
             if not isinstance(server_id, str) or not server_id:
-                raise ProviderTurnError(
+                raise HarnessTurnError(
                     f"MCP server {server_name!r} is missing server_id",
                     code="openjiuwen_mcp_config_invalid",
                     category="configuration",
@@ -649,7 +649,7 @@ class OpenJiuwenHarness(BaseHarness):
                 if hasattr(result, "msg"):
                     with suppress(Exception):
                         message = _shorten(str(result.msg()))
-                raise ProviderTurnError(
+                raise HarnessTurnError(
                     f"failed to mount MCP server {server_name!r}: {message or 'connection failed'}",
                     code="openjiuwen_mcp_mount_failed",
                     category="configuration",
@@ -659,7 +659,7 @@ class OpenJiuwenHarness(BaseHarness):
             failed = getattr(ability_result, "added", True) is False
             reason = str(getattr(ability_result, "reason", "") or "")
             if failed and reason not in {"duplicate_tool", "already_exists"}:
-                raise ProviderTurnError(
+                raise HarnessTurnError(
                     f"failed to register MCP server {server_name!r} with the agent: {reason or 'rejected'}",
                     code="openjiuwen_mcp_register_failed",
                     category="configuration",
@@ -753,10 +753,10 @@ class OpenJiuwenHarness(BaseHarness):
         sdk = self._sdk
         session_id = self._session_id
         if agent is None or sdk is None or session_id is None:  # pragma: no cover - guarded by base
-            raise ProviderTurnError("openjiuwen harness is not open", code="not_started")
+            raise HarnessTurnError("openjiuwen harness is not open", code="not_started")
         steering_queue = self._steering_queue
         if steering_queue is None:  # pragma: no cover - guarded by _open
-            raise ProviderTurnError("openjiuwen steering queue is not initialized", code="not_started")
+            raise HarnessTurnError("openjiuwen steering queue is not initialized", code="not_started")
 
         state = _TurnState()
         inputs: dict[str, Any] = {
@@ -801,17 +801,17 @@ class OpenJiuwenHarness(BaseHarness):
                 await asyncio.gather(task, return_exceptions=True)
                 self._clear_steering()
                 raise TurnAborted("aborted")
-        except (TurnAborted, ProviderTurnError, asyncio.CancelledError):
+        except (TurnAborted, HarnessTurnError, asyncio.CancelledError):
             self._clear_steering()
             raise
         except Exception as exc:
             self._clear_steering()
-            # Provider SDK exceptions can be long and may echo request details;
+            # Harness SDK exceptions can be long and may echo request details;
             # expose a bounded, single-line message as a structured turn error.
-            raise ProviderTurnError(
+            raise HarnessTurnError(
                 _safe_error_message(exc),
                 code="openjiuwen_runtime_error",
-                category="provider",
+                category="harness",
                 details={"exception_type": type(exc).__name__},
             ) from None
         finally:
@@ -833,25 +833,25 @@ class OpenJiuwenHarness(BaseHarness):
             raise TurnAborted(state.termination_reason or "cancelled")
 
         if result_type in {"interrupt", "interaction", "external_tool_call_required"}:
-            raise ProviderTurnError(
-                "openjiuwen requested a host interaction that this driver does not handle yet",
+            raise HarnessTurnError(
+                "openjiuwen requested a host interaction that this adapter does not handle yet",
                 code="openjiuwen_interaction_required",
                 category="interaction",
                 retryable=False,
             )
 
         if result_type == "error":
-            raise ProviderTurnError(
+            raise HarnessTurnError(
                 _shorten(final_text) or "openjiuwen reported an error",
                 code="openjiuwen_turn_error",
-                category="provider",
+                category="harness",
             )
 
         if result_type not in {"answer", ""}:
-            raise ProviderTurnError(
+            raise HarnessTurnError(
                 f"openjiuwen returned an unsupported result_type: {result_type[:64]}",
                 code="openjiuwen_unexpected_result_type",
-                category="provider",
+                category="harness",
             )
 
         if final_text:
@@ -865,7 +865,7 @@ class OpenJiuwenHarness(BaseHarness):
                 )
             )
         metadata: dict[str, Any] = {
-            "driver": "openjiuwen",
+            "harness": "openjiuwen",
             "model": self._config.model_name,
             "result_type": result_type,
         }
@@ -984,7 +984,7 @@ class OpenJiuwenHarness(BaseHarness):
 
         await emit(
             RawEvent(
-                provider="openjiuwen",
+                harness="openjiuwen",
                 name=chunk_type,
                 data=_json_safe(payload_raw if payload_raw is not None else payload),
             )
@@ -993,7 +993,7 @@ class OpenJiuwenHarness(BaseHarness):
     async def _steer(self, turn: ActiveTurn, content: HarnessInput) -> None:
         queue = self._steering_queue
         if queue is None:
-            raise ProviderTurnError("openjiuwen steering queue is not initialized", code="not_started")
+            raise HarnessTurnError("openjiuwen steering queue is not initialized", code="not_started")
         # openJiuwen injects queued steering as a [STEERING] user message before
         # its next model call in the same ReAct loop (and continues the loop if
         # the model had otherwise finished while steering was pending).
@@ -1123,7 +1123,7 @@ def _as_mapping(value: Any) -> Mapping[str, Any] | None:
 
 
 def _json_safe(value: Any, *, depth: int = 0) -> Any:
-    """Convert provider objects into bounded JSON-safe values for events."""
+    """Convert harness SDK objects into bounded JSON-safe values for events."""
 
     if depth > 6:
         return _shorten(str(value))
@@ -1191,8 +1191,8 @@ def _safe_error_message(exc: BaseException) -> str:
 
 
 __all__ = [
+    "OpenJiuwenAdapter",
     "OpenJiuwenConfig",
     "OpenJiuwenHarness",
     "OpenJiuwenMcpServer",
-    "OpenJiuwenProvider",
 ]

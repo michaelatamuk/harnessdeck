@@ -1,4 +1,4 @@
-"""Shared lifecycle, turn supervision, and event plumbing for drivers."""
+"""Shared lifecycle, turn supervision, and event plumbing for harness adapters."""
 
 from __future__ import annotations
 
@@ -22,8 +22,8 @@ from ..core.enums import (
 )
 from ..core.errors import (
     CheckpointError,
+    HarnessTurnError,
     ProtocolError,
-    ProviderTurnError,
     StateError,
     TurnAborted,
     UnsupportedCapabilityError,
@@ -47,10 +47,10 @@ from ..core.models import (
     PROTOCOL_VERSION,
     Checkpoint,
     HarnessContext,
+    HarnessInfo,
     HarnessInput,
     ModelOption,
     ModelSelection,
-    ProviderInfo,
     SendReceipt,
     TurnError,
     TurnResult,
@@ -62,7 +62,7 @@ Emit = Callable[[EventPayload], Awaitable[None]]
 
 @dataclass(slots=True)
 class ActiveTurn:
-    """Mutable per-turn state shared with provider hooks."""
+    """Mutable per-turn state shared with adapter hooks."""
 
     turn_id: str
     message_id: str
@@ -73,7 +73,7 @@ class ActiveTurn:
     abort_mode: AbortMode | None = None
     started_emitted: bool = False
     terminal_emitted: bool = False
-    provider_state: dict[str, Any] = field(default_factory=dict)
+    adapter_state: dict[str, Any] = field(default_factory=dict)
 
 
 class BaseHarness(ABC):
@@ -82,11 +82,11 @@ class BaseHarness(ABC):
     Subclasses normally implement ``_open``, ``_close``, and ``_run_turn`` and
     optionally override ``_steer``, ``_abort``, ``_checkpoint_data``,
     ``_list_models`` and ``_apply_model``. The base class serializes turns,
-    emits normalized lifecycle events, normalizes provider failures, and keeps
+    emits normalized lifecycle events, normalizes adapter failures, and keeps
     checkpoint metadata consistent.
     """
 
-    info: ProviderInfo
+    info: HarnessInfo
 
     def __init__(self, *, event_buffer_capacity: int = 1024) -> None:
         if event_buffer_capacity < 1:
@@ -139,7 +139,7 @@ class BaseHarness(ABC):
             raise StateError(f"cannot start a harness in state {self._state.value}")
         if self.info.protocol_version != PROTOCOL_VERSION:
             raise ProtocolError(
-                f"driver speaks protocol {self.info.protocol_version!r}; "
+                f"harness adapter speaks protocol {self.info.protocol_version!r}; "
                 f"this runtime speaks {PROTOCOL_VERSION!r}"
             )
         missing = self.info.required_host_capabilities - context.host_capabilities
@@ -151,11 +151,11 @@ class BaseHarness(ABC):
         self._pending.clear()
         try:
             native_id = await self._open(context)
-        except (CheckpointError, UnsupportedCapabilityError, ProviderTurnError):
+        except (CheckpointError, UnsupportedCapabilityError, HarnessTurnError):
             raise
         except Exception as exc:  # pragma: no cover - defensive normalization
-            raise ProviderTurnError(
-                f"driver failed to open session: {type(exc).__name__}",
+            raise HarnessTurnError(
+                f"harness adapter failed to open session: {type(exc).__name__}",
                 code="startup_failed",
                 category="startup",
             ) from exc
@@ -280,7 +280,7 @@ class BaseHarness(ABC):
             raise StateError("harness is stopping or stopped")
         if mode is DeliveryMode.STEER:
             if not self.info.supports(Capability.STEER):
-                raise UnsupportedCapabilityError("driver does not support steering")
+                raise UnsupportedCapabilityError("harness adapter does not support steering")
             active = self._active
             if self._state is not HarnessState.RUNNING or active is None:
                 raise StateError("steering requires an active turn")
@@ -324,19 +324,19 @@ class BaseHarness(ABC):
         """Request cancellation of the active turn."""
 
         if mode is AbortMode.GRACEFUL and not self.info.supports(Capability.GRACEFUL_ABORT):
-            raise UnsupportedCapabilityError("driver does not support graceful abort")
+            raise UnsupportedCapabilityError("harness adapter does not support graceful abort")
         if mode is AbortMode.FORCE and not self.info.supports(Capability.FORCE_ABORT):
-            raise UnsupportedCapabilityError("driver does not support forced abort")
+            raise UnsupportedCapabilityError("harness adapter does not support forced abort")
         active = self._active
         if self._state is not HarnessState.RUNNING or active is None:
             raise StateError("no active turn to abort")
         await self._abort(active, mode)
 
     async def pause(self) -> None:
-        raise UnsupportedCapabilityError("driver does not support pause/resume")
+        raise UnsupportedCapabilityError("harness adapter does not support pause/resume")
 
     async def resume(self) -> None:
-        raise UnsupportedCapabilityError("driver does not support pause/resume")
+        raise UnsupportedCapabilityError("harness adapter does not support pause/resume")
 
     async def export_checkpoint(self) -> Checkpoint | None:
         """Return the latest checkpoint published during this cycle."""
@@ -345,28 +345,28 @@ class BaseHarness(ABC):
 
     async def list_models(self) -> tuple[ModelOption, ...]:
         if not self.info.supports(Capability.MODEL_DISCOVERY):
-            raise UnsupportedCapabilityError("driver does not support model discovery")
+            raise UnsupportedCapabilityError("harness adapter does not support model discovery")
         if self._state is HarnessState.STOPPED:
             raise StateError("harness is stopped")
         return await self._list_models()
 
     async def set_model(self, selection: ModelSelection) -> None:
         if not self.info.supports(Capability.MODEL_SELECTION):
-            raise UnsupportedCapabilityError("driver does not support model selection")
+            raise UnsupportedCapabilityError("harness adapter does not support model selection")
         if self._state is HarnessState.STOPPED:
             raise StateError("harness is stopped")
         await self._apply_model(selection)
 
     # ------------------------------------------------------------------
-    # Provider hooks
+    # Adapter hooks
     # ------------------------------------------------------------------
 
     @abstractmethod
     async def _open(self, context: HarnessContext) -> str | None:
-        """Open the provider session and return its native ID if it has one."""
+        """Open the native harness session and return its ID if it has one."""
 
     async def _close(self) -> None:
-        """Close provider resources; must be safe after partial startup."""
+        """Close adapter resources; must be safe after partial startup."""
 
         return None
 
@@ -375,27 +375,27 @@ class BaseHarness(ABC):
         """Execute one turn and return its terminal result."""
 
     async def _steer(self, turn: ActiveTurn, content: HarnessInput) -> None:
-        raise UnsupportedCapabilityError("driver does not support steering")
+        raise UnsupportedCapabilityError("harness adapter does not support steering")
 
     async def _abort(self, turn: ActiveTurn, mode: AbortMode) -> None:
-        """Default abort signal: set the turn's event; drivers may override."""
+        """Default abort signal: set the turn's event; adapters may override."""
 
         turn.abort_mode = mode
         turn.abort_event.set()
 
     def _checkpoint_data(self) -> Mapping[str, Any]:
-        """Provider-owned extra checkpoint data (must be JSON-safe)."""
+        """Adapter-owned extra checkpoint data (must be JSON-safe)."""
 
         return {}
 
     async def _list_models(self) -> tuple[ModelOption, ...]:
-        raise UnsupportedCapabilityError("driver does not support model discovery")
+        raise UnsupportedCapabilityError("harness adapter does not support model discovery")
 
     async def _apply_model(self, selection: ModelSelection) -> None:
-        raise UnsupportedCapabilityError("driver does not support model selection")
+        raise UnsupportedCapabilityError("harness adapter does not support model selection")
 
     # ------------------------------------------------------------------
-    # Helpers for provider hooks
+    # Helpers for adapter hooks
     # ------------------------------------------------------------------
 
     @property
@@ -478,7 +478,7 @@ class BaseHarness(ABC):
 
     async def _emit_active(self, payload: EventPayload) -> None:
         if self._active is None:
-            raise ProtocolError("driver attempted to emit an event without an active turn")
+            raise ProtocolError("harness adapter attempted to emit an event without an active turn")
         await self._emit_payload(payload, turn_id=self._active.turn_id)
 
     # ------------------------------------------------------------------
@@ -530,7 +530,7 @@ class BaseHarness(ABC):
                 status=TurnStatus.ABORTED,
                 finish_reason=exc.finish_reason,
             )
-        except ProviderTurnError as exc:
+        except HarnessTurnError as exc:
             result = TurnResult(
                 status=TurnStatus.FAILED,
                 finish_reason="failed",
@@ -549,7 +549,7 @@ class BaseHarness(ABC):
                 status=TurnStatus.FAILED,
                 finish_reason="failed",
                 error=TurnError(
-                    message=f"unexpected driver error: {type(exc).__name__}",
+                    message=f"unexpected harness adapter error: {type(exc).__name__}",
                     code="unexpected_error",
                     category="internal",
                 ),
@@ -567,7 +567,7 @@ class BaseHarness(ABC):
                 TurnStatus.FAILED: "failed",
             }[result.status]
         if result.status is TurnStatus.FAILED and result.error is None:
-            updates["error"] = TurnError(message="driver reported a failed turn without an error")
+            updates["error"] = TurnError(message="harness adapter reported a failed turn without an error")
         return replace(result, **updates) if updates else result
 
     async def _emit_terminal(self, turn: ActiveTurn, result: TurnResult) -> None:
@@ -592,7 +592,7 @@ class BaseHarness(ABC):
             host_session_id=(
                 self._context.host_session_id if self._context is not None else "session"
             ),
-            provider_session_id=self._native_session_id,
+            native_session_id=self._native_session_id,
             turn_id=turn_id,
             payload=payload,
         )
@@ -605,11 +605,11 @@ class BaseHarness(ABC):
             return
         self._checkpoint_sequence += 1
         self._latest_checkpoint = Checkpoint(
-            provider=self.info.name,
-            provider_version=self.info.version,
+            harness=self.info.name,
+            harness_version=self.info.version,
             agent_id=self._context.agent_id,
             host_session_id=self._context.host_session_id,
-            provider_session_id=self._native_session_id,
+            native_session_id=self._native_session_id,
             sequence=self._checkpoint_sequence,
             data=dict(self._checkpoint_data()),
         )
@@ -629,9 +629,9 @@ class BaseHarness(ABC):
 
     @staticmethod
     def validate_checkpoint(
-        context: HarnessContext, info: ProviderInfo
+        context: HarnessContext, info: HarnessInfo
     ) -> Checkpoint | None:
-        """Validate policy/provider ownership and return the reusable checkpoint."""
+        """Validate policy and harness ownership and return the reusable checkpoint."""
 
         policy = context.resume_policy
         checkpoint = context.checkpoint
@@ -639,24 +639,12 @@ class BaseHarness(ABC):
             if policy is ResumePolicy.REQUIRE:
                 raise CheckpointError("resume_policy=REQUIRE needs a checkpoint")
             return None
-        if checkpoint.provider != info.name:
+        if checkpoint.harness != info.name:
             raise CheckpointError(
-                f"checkpoint belongs to provider {checkpoint.provider!r}, not {info.name!r}"
+                f"checkpoint belongs to harness {checkpoint.harness!r}, not {info.name!r}"
             )
         if checkpoint.agent_id != context.agent_id:
             raise CheckpointError("checkpoint agent_id does not match the current context")
         if checkpoint.host_session_id != context.host_session_id:
             raise CheckpointError("checkpoint host_session_id does not match the current context")
         return checkpoint
-
-    def mark_terminal_from_provider(self, result: TurnResult) -> TurnResult:
-        """Normalize a result a provider created outside ``_execute_turn``."""
-
-        if self._active is None:  # pragma: no cover - defensive
-            return result
-        return self._normalize_result(self._active, result)
-
-
-# Runtime-checkable against the protocol only after the class is fully defined.
-if not isinstance(BaseHarness, type):  # pragma: no cover
-    raise RuntimeError("unreachable")

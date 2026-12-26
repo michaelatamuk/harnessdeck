@@ -4,13 +4,13 @@
 
 HarnessDeck is an independent Python control plane for running different agent
 harnesses behind one contract. A caller works with the same session, turn,
-event, approval, and checkpoint concepts regardless of which driver executes
-the work.
+event, approval, and checkpoint concepts regardless of which harness adapter
+executes the work.
 
-> **Status: v0.1.x scaffold plus the first real driver.** The core contract,
-> shared supervisor, deterministic `mock` driver, **openJiuwen ReActAgent driver**,
-> reference contract suite, and `hd` CLI are implemented. Claude, Codex,
-> DeepSeek Harness, and generic ACP drivers are next.
+> **Status: v0.1.x scaffold plus the first real harness adapter.** The core
+> contract, shared supervisor, deterministic `mock` adapter, **openJiuwen
+> ReActAgent adapter**, reference contract suite, and `hd` CLI are implemented.
+> Claude, Codex, DeepSeek Harness, and generic ACP adapters are next.
 
 ```
 C:\workspace\openjiuwen-trc\harnessdeck
@@ -24,10 +24,10 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 
-hd drivers
+hd harnesses
 hd capabilities mock
-hd run --driver mock "hello harness"
-hd run --driver mock --json "hello harness"
+hd run --harness mock "hello harness"
+hd run --harness mock --json "hello harness"
 
 pytest
 ruff check src tests examples
@@ -36,7 +36,7 @@ mypy src\harnessdeck
 
 `hdeck` is an alias for `hd`; `python -m harnessdeck ...` works too.
 
-For the openJiuwen driver, install its optional dependency:
+For the openJiuwen harness adapter, install its optional dependency:
 
 ```powershell
 python -m pip install -e ".[openjiuwen]"
@@ -51,7 +51,7 @@ from harnessdeck import Runtime
 
 
 async def main() -> None:
-    runtime = Runtime()  # built-in drivers: mock, openjiuwen
+    runtime = Runtime()  # built-in harnesses: mock, openjiuwen
 
     async with await runtime.open(
         "mock",
@@ -83,20 +83,24 @@ async for envelope in session.turn_events(receipt.turn_id):
     print(envelope.payload)
 ```
 
-## Drivers
+## Harness adapters
 
-| Driver | Status | Highlights |
+| Harness | Status | Highlights |
 |---|---|---|
 | `mock` | Built in, fully tested | Streaming, steer, abort, tool lifecycle, approvals, checkpoint/resume, model selection |
-| `openjiuwen` | Implemented, integration-tested, live-tested | Real openJiuwen `ReActAgent`; streaming, usage, native + MCP tools, tool lifecycle, steering, graceful abort, durable SQLite checkpoint/resume, structured provider errors |
-| `claude` | Planned | `claude-agent-sdk` |
-| `codex` | Planned | Codex app-server JSON-RPC / `openai-codex` |
-| `deepseek` | Planned | `deepseek-harness-sdk` |
-| `acp` | Planned | Generic Agent Client Protocol driver for Gemini CLI, OpenCode, OpenHands, Goose, and peers |
+| `openjiuwen` | Implemented, integration-tested, live-tested | Real openJiuwen `ReActAgent`; streaming, usage, native + MCP tools, tool lifecycle, steering, graceful abort, durable SQLite checkpoint/resume, structured harness errors |
+| `claude` | Planned | Claude Agent SDK adapter |
+| `codex` | Planned | Codex app-server JSON-RPC / `openai-codex` adapter |
+| `deepseek` | Planned | DeepSeek Harness SDK adapter |
+| `acp` | Planned | Generic Agent Client Protocol adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers |
 
-### openJiuwen driver
+Each adapter lives under `src/harnessdeck/harnesses/<name>/` and is imported
+lazily. See [docs/architecture.md](docs/architecture.md) for the contract and
+harness mapping.
 
-The driver is independent code that uses the public openJiuwen SDK when
+### openJiuwen harness adapter
+
+The adapter is independent code that uses the public openJiuwen SDK when
 installed. It is tested against both openJiuwen `0.1.19` and `0.1.23.post1`,
 including opt-in live tests against DeepSeek V4 Flash.
 
@@ -149,7 +153,7 @@ async def main() -> None:
         print(result.final_text)
 ```
 
-Checkpoint resume uses the same contract as any driver:
+Checkpoint resume uses the same contract as any harness adapter:
 
 ```python
 checkpoint = await session.export_checkpoint()
@@ -162,29 +166,29 @@ async with await runtime.open(
 ```
 
 Common config keys can also come from environment variables. See
-[`docs/drivers/openjiuwen.md`](docs/drivers/openjiuwen.md) for the full table
-and current limitations.
+[`docs/harnesses/openjiuwen.md`](docs/harnesses/openjiuwen.md) for the full
+table and current limitations.
 
 ## CLI
 
 | Command | Purpose |
 |---|---|
-| `hd drivers` | List registered drivers |
-| `hd capabilities [driver]` | Show protocol capabilities and host requirements |
-| `hd run [--driver mock] [--json] [--approve-tools] <prompt>` | Run one turn |
+| `hd harnesses` | List available harnesses |
+| `hd capabilities [harness]` | Show protocol capabilities and host requirements |
+| `hd run [--harness mock] [--json] [--approve-tools] <prompt>` | Run one turn |
 | `hd --version` | Show version |
 
 In human mode, answer text goes to stdout; tool and failure notices go to
 stderr. `--json` emits one JSON event envelope per line on stdout.
 
-To use `hd run --driver openjiuwen`, set `OPENJIUWEN_MODEL_NAME`,
-`OPENJIUWEN_API_KEY`, and `OPENJIUWEN_API_BASE` (the driver also accepts the
+To use `hd run --harness openjiuwen`, set `OPENJIUWEN_MODEL_NAME`,
+`OPENJIUWEN_API_KEY`, and `OPENJIUWEN_API_BASE` (the adapter also accepts the
 standard `MODEL_NAME`/`API_KEY`/`API_BASE` fallbacks).
 
-## Mock driver command language
+## Mock harness command language
 
-The mock driver is deterministic and never calls a model. It exists to exercise
-the contract, CLI, and examples.
+The mock harness is deterministic and never calls a model. It exists to
+exercise the contract, CLI, and examples.
 
 | Input | Behaviour |
 |---|---|
@@ -197,7 +201,7 @@ the contract, CLI, and examples.
 
 ## Core contract at a glance
 
-- **Provider** (`HarnessProvider`): static `ProviderInfo` and `create(config)`.
+- **Harness adapter** (`HarnessAdapter`): static `HarnessInfo` and `create(config)`.
 - **Harness** (`Harness`): one single-agent cycle with `start`, `stop`, `send`,
   `abort`, `events`, `turn_events`, `export_checkpoint`, and optional pause,
   model discovery, and model selection.
@@ -207,29 +211,34 @@ the contract, CLI, and examples.
   `STARTED` event, ordered output/tool/usage events, and exactly one terminal
   `FINISHED`, `ABORTED`, or `FAILED` event carrying a `TurnResult`.
 - **Events:** one single-consumer, bounded, ordered stream. `turn_events()` is
-  a finite convenience view over the same channel. Unknown provider payloads
-  travel in `RawEvent`.
+  a finite convenience view over the same channel. Unknown harness payloads
+  travel in `RawEvent(harness=..., name=..., data=...)`.
 - **Approvals:** request/response callbacks are separate from observation
   events and fail closed when no handler is configured.
-- **Checkpoints:** opaque, versioned, provider-owned resume tokens. Hosts store
-  and return them; they never interpret provider state.
+- **Checkpoints:** opaque, versioned, harness-owned resume tokens. Hosts store
+  and return them; they never interpret native harness state.
 
 ## Project layout
 
 ```text
 src/harnessdeck/
-  core/       # provider-independent contracts, events, errors, interactions
-  runtime/    # BaseHarness supervisor, provider registry, Runtime facade
-  drivers/    # mock, openjiuwen (optional SDK), future vendor drivers
-  cli/        # hd / hdeck
+  core/        # adapter-independent contracts, events, errors, interactions
+  runtime/     # BaseHarness supervisor, harness registry, Runtime facade
+  harnesses/   # mock, openjiuwen (optional SDK), future vendor adapters
+    mock/
+      adapter.py
+    openjiuwen/
+      adapter.py
+  cli/         # hd / hdeck
 docs/
   architecture.md
   adr/0001-core-contract.md
-  drivers/openjiuwen.md
+  adr/0002-harness-adapter-naming.md
+  harnesses/openjiuwen.md
 tests/
-  contract/    # executable conformance checks against the mock driver
+  contract/    # executable conformance checks against the mock harness
   unit/        # event codec, registry/runtime, CLI, config validation
-  integration/ # real openjiuwen agent against fake OpenAI + stdio MCP fixtures
+  integration/ # real openjiuwen harness against fake OpenAI + stdio MCP fixtures
                # plus opt-in live DeepSeek tests (env-configured)
 examples/
 ```
@@ -238,20 +247,23 @@ examples/
 
 HarnessDeck does not import or vendor openJiuwen, Claude, Codex, or DeepSeek
 code. Its core has **no runtime dependencies outside the Python standard
-library**. Each real driver imports its vendor SDK lazily and owns its optional
-dependency extra.
+library**. Each harness adapter imports its vendor SDK lazily and owns its
+optional dependency extra.
 
 ## Roadmap
 
 1. Add JSON-RPC/HTTP transport and a multi-session runtime service.
-2. Add the remaining real drivers in this order: `claude`, `codex`, `deepseek`.
-3. Add a generic ACP driver for Gemini CLI, OpenCode, OpenHands, Goose, and peers.
-4. Extend the openJiuwen driver with host approval/interaction handling and
+2. Add the remaining real harness adapters in this order: `claude`, `codex`,
+   `deepseek`.
+3. Add a generic ACP adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers.
+4. Extend the openJiuwen adapter with host approval/interaction handling and
    model switching.
 5. Extend the contract with session `fork`, `list`, `delete`, budgets, and
    durable event replay.
-6. Generalize the conformance suite into a reusable `harnessdeck.testing` kit
-   with per-driver prompt profiles.
+6. Split the growing openJiuwen adapter into `config.py`, `mapping.py`, `mcp.py`,
+   and `adapter.py`.
+7. Generalize the conformance suite into a reusable `harnessdeck.testing` kit
+   with per-harness prompt profiles.
 
 ## License
 

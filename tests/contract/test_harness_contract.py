@@ -1,8 +1,8 @@
 """Reference conformance suite.
 
-Every driver is expected to pass these checks (using its own prompt profile for
+Every harness adapter is expected to pass these checks (using its own prompt profile for
 tool/steer/approval scenarios). The suite runs here against the built-in mock
-driver so the contract itself is executable.
+adapter so the contract itself is executable.
 """
 
 from __future__ import annotations
@@ -23,9 +23,9 @@ from harnessdeck.core import (
     ConfigurationError,
     DeliveryMode,
     Harness,
+    HarnessAdapter,
     HarnessContext,
     HarnessInput,
-    HarnessProvider,
     HarnessState,
     LifecyclePhase,
     ModelSelection,
@@ -55,9 +55,9 @@ def _context(**overrides: Any) -> HarnessContext:
     return HarnessContext(**values)
 
 
-async def test_provider_and_harness_satisfy_protocols(provider) -> None:
-    assert isinstance(provider, HarnessProvider)
-    harness = provider.create()
+async def test_adapter_and_harness_satisfy_protocols(adapter) -> None:
+    assert isinstance(adapter, HarnessAdapter)
+    harness = adapter.create()
     assert isinstance(harness, Harness)
     assert harness.info.name == "mock"
     assert harness.state is HarnessState.NEW
@@ -65,8 +65,8 @@ async def test_provider_and_harness_satisfy_protocols(provider) -> None:
     assert await harness.export_checkpoint() is None
 
 
-async def test_start_stop_is_idempotent_and_ends_the_stream(provider) -> None:
-    harness = provider.create()
+async def test_start_stop_is_idempotent_and_ends_the_stream(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context(agent_id="agent-lifecycle", host_session_id="session-lifecycle"))
     assert harness.state is HarnessState.IDLE
     assert harness.native_session_id
@@ -90,8 +90,8 @@ async def test_start_stop_is_idempotent_and_ends_the_stream(provider) -> None:
         await harness.send(HarnessInput("too late"))
 
 
-async def test_stop_before_start_is_a_clean_terminal_cycle(provider) -> None:
-    harness = provider.create()
+async def test_stop_before_start_is_a_clean_terminal_cycle(adapter) -> None:
+    harness = adapter.create()
     await harness.stop()
     await harness.stop()
     assert harness.state is HarnessState.STOPPED
@@ -103,8 +103,8 @@ async def test_stop_before_start_is_a_clean_terminal_cycle(provider) -> None:
         await harness.start(_context())
 
 
-async def test_concurrent_stop_is_serialized(provider) -> None:
-    harness = provider.create()
+async def test_concurrent_stop_is_serialized(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context())
     receipt = await harness.send(HarnessInput("slow 0.02 500"))
     await asyncio.gather(harness.stop(), harness.stop(), harness.stop())
@@ -128,8 +128,8 @@ async def test_concurrent_stop_is_serialized(provider) -> None:
     assert len(stopped_events) == 1
 
 
-async def test_text_turn_streams_and_completes(provider) -> None:
-    harness = provider.create()
+async def test_text_turn_streams_and_completes(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context())
     receipt = await harness.send(HarnessInput("hello harness"))
     assert receipt.accepted_mode is DeliveryMode.AUTO
@@ -154,8 +154,8 @@ async def test_text_turn_streams_and_completes(provider) -> None:
     await harness.stop()
 
 
-async def test_follow_up_turns_share_one_stream_without_interleaving(provider) -> None:
-    harness = provider.create()
+async def test_follow_up_turns_share_one_stream_without_interleaving(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context())
     cursor = harness.events()
     first = await harness.send(HarnessInput("first"))
@@ -199,8 +199,8 @@ async def test_follow_up_turns_share_one_stream_without_interleaving(provider) -
     await harness.stop()
 
 
-async def test_event_stream_has_a_single_consumer_lease(provider) -> None:
-    harness = provider.create()
+async def test_event_stream_has_a_single_consumer_lease(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context())
     receipt = await harness.send(HarnessInput("slow 0.005 500"))
     stream = harness.events()
@@ -218,8 +218,8 @@ async def test_event_stream_has_a_single_consumer_lease(provider) -> None:
     assert rest and rest[-1].payload.current is HarnessState.STOPPED
 
 
-async def test_steer_is_applied_to_the_active_turn(provider) -> None:
-    harness = provider.create()
+async def test_steer_is_applied_to_the_active_turn(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context())
     first = await harness.send(HarnessInput("slow 0.01 40"))
     steer = await harness.send(HarnessInput("focus on tests"), mode=DeliveryMode.STEER)
@@ -236,8 +236,8 @@ async def test_steer_is_applied_to_the_active_turn(provider) -> None:
     await harness.stop()
 
 
-async def test_abort_active_turn_then_continue(provider) -> None:
-    harness = provider.create()
+async def test_abort_active_turn_then_continue(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context())
     receipt = await harness.send(HarnessInput("slow 0.02 500"))
     collecting = asyncio.create_task(collect_turn(harness, receipt.turn_id))
@@ -259,8 +259,8 @@ async def test_abort_active_turn_then_continue(provider) -> None:
     await harness.stop()
 
 
-async def test_failed_turn_is_structured_and_session_recovers(provider) -> None:
-    harness = provider.create()
+async def test_failed_turn_is_structured_and_session_recovers(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context())
     receipt = await harness.send(HarnessInput("fail deliberate"))
     events = await collect_turn(harness, receipt.turn_id)
@@ -279,8 +279,8 @@ async def test_failed_turn_is_structured_and_session_recovers(provider) -> None:
     await harness.stop()
 
 
-async def test_tool_turn_emits_matching_tool_lifecycle(provider) -> None:
-    harness = provider.create()
+async def test_tool_turn_emits_matching_tool_lifecycle(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context())
     receipt = await harness.send(HarnessInput('tool:echo {"value": 7}'))
     events = await collect_turn(harness, receipt.turn_id)
@@ -299,14 +299,14 @@ async def test_tool_turn_emits_matching_tool_lifecycle(provider) -> None:
     await harness.stop()
 
 
-async def test_approval_allow_path(provider) -> None:
+async def test_approval_allow_path(adapter) -> None:
     seen: list[ApprovalRequest] = []
 
     async def handler(request: ApprovalRequest) -> ApprovalResponse:
         seen.append(request)
         return ApprovalResponse(request_id=request.request_id, approved=True, reason="looks safe")
 
-    harness = provider.create()
+    harness = adapter.create()
     await harness.start(_context(approvals=handler))
     receipt = await harness.send(HarnessInput('tool:guarded {"approval": true, "value": 1}'))
     events = await collect_turn(harness, receipt.turn_id)
@@ -323,11 +323,11 @@ async def test_approval_allow_path(provider) -> None:
     await harness.stop()
 
 
-async def test_approval_deny_path(provider) -> None:
+async def test_approval_deny_path(adapter) -> None:
     async def handler(request: ApprovalRequest) -> ApprovalResponse:
         return ApprovalResponse(request_id=request.request_id, approved=False, reason="not allowed")
 
-    harness = provider.create()
+    harness = adapter.create()
     await harness.start(_context(approvals=handler))
     receipt = await harness.send(HarnessInput('tool:guarded {"approval": true}'))
     events = await collect_turn(harness, receipt.turn_id)
@@ -343,8 +343,8 @@ async def test_approval_deny_path(provider) -> None:
     await harness.stop()
 
 
-async def test_approval_fails_closed_without_a_handler(provider) -> None:
-    harness = provider.create()
+async def test_approval_fails_closed_without_a_handler(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context())
     receipt = await harness.send(HarnessInput('tool:guarded {"approval": true}'))
     events = await asyncio.wait_for(collect_turn(harness, receipt.turn_id), timeout=2)
@@ -360,23 +360,23 @@ async def test_approval_fails_closed_without_a_handler(provider) -> None:
     await harness.stop()
 
 
-async def test_checkpoint_resume_and_validation(provider) -> None:
-    harness = provider.create()
+async def test_checkpoint_resume_and_validation(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context(agent_id="agent-ckpt", host_session_id="session-ckpt"))
     native_id = harness.native_session_id
     receipt = await harness.send(HarnessInput("remember cobalt"))
     assert terminal_of(await collect_turn(harness, receipt.turn_id)).phase is TurnPhase.FINISHED
     checkpoint = await harness.export_checkpoint()
     assert checkpoint is not None
-    assert checkpoint.provider == "mock"
+    assert checkpoint.harness == "mock"
     assert checkpoint.agent_id == "agent-ckpt"
     assert checkpoint.host_session_id == "session-ckpt"
-    assert checkpoint.provider_session_id == native_id
+    assert checkpoint.native_session_id == native_id
     assert checkpoint.sequence >= 2
     assert checkpoint.data["history_length"] >= 2
     await harness.stop()
 
-    resumed = provider.create()
+    resumed = adapter.create()
     await resumed.start(
         _context(
             agent_id="agent-ckpt",
@@ -393,7 +393,7 @@ async def test_checkpoint_resume_and_validation(provider) -> None:
     await resumed.stop()
 
     # Absent checkpoint with REQUIRE must fail instead of silently starting fresh.
-    missing = provider.create()
+    missing = adapter.create()
     with pytest.raises(CheckpointError):
         await missing.start(
             _context(
@@ -403,21 +403,21 @@ async def test_checkpoint_resume_and_validation(provider) -> None:
             )
         )
 
-    # Ownership is validated before a driver may resume.
-    wrong_provider = replace(checkpoint, provider="someone-else")
-    wrong = provider.create()
+    # Ownership is validated before a harness adapter may resume.
+    wrong_harness = replace(checkpoint, harness="someone-else")
+    wrong = adapter.create()
     with pytest.raises(CheckpointError):
         await wrong.start(
             _context(
                 agent_id="agent-ckpt",
                 host_session_id="session-ckpt",
-                checkpoint=wrong_provider,
+                checkpoint=wrong_harness,
                 resume_policy=ResumePolicy.REQUIRE,
             )
         )
 
     # NEW ignores a supplied checkpoint and starts an independent session.
-    fresh = provider.create()
+    fresh = adapter.create()
     await fresh.start(
         _context(
             agent_id="agent-ckpt",
@@ -434,8 +434,8 @@ async def test_checkpoint_resume_and_validation(provider) -> None:
     await fresh.stop()
 
     # IF_AVAILABLE with an unknown native session falls back to a fresh session.
-    unknown_session = replace(checkpoint, provider_session_id="mock-missing")
-    optional = provider.create()
+    unknown_session = replace(checkpoint, native_session_id="mock-missing")
+    optional = adapter.create()
     await optional.start(
         _context(
             agent_id="agent-ckpt",
@@ -448,8 +448,8 @@ async def test_checkpoint_resume_and_validation(provider) -> None:
     await optional.stop()
 
 
-async def test_model_discovery_and_selection(provider) -> None:
-    harness = provider.create()
+async def test_model_discovery_and_selection(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context())
     options = await harness.list_models()
     assert [option.id for option in options] == ["mock-fast", "mock-smart"]
@@ -477,8 +477,8 @@ async def test_model_discovery_and_selection(provider) -> None:
     await harness.stop()
 
 
-async def test_unsupported_capabilities_fail_loudly(provider) -> None:
-    harness = provider.create()
+async def test_unsupported_capabilities_fail_loudly(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context())
     with pytest.raises(UnsupportedCapabilityError):
         await harness.pause()
@@ -492,8 +492,8 @@ async def test_unsupported_capabilities_fail_loudly(provider) -> None:
     await harness.stop()
 
 
-async def test_stop_during_active_turn_aborts_and_closes(provider) -> None:
-    harness = provider.create()
+async def test_stop_during_active_turn_aborts_and_closes(adapter) -> None:
+    harness = adapter.create()
     await harness.start(_context())
     first = await harness.send(HarnessInput("slow 0.02 500"))
     queued = await harness.send(HarnessInput("queued follow-up"))

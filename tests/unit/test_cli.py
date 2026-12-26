@@ -6,15 +6,15 @@ from harnessdeck.cli import main
 from harnessdeck.core import TurnPhase, event_from_dict
 
 
-def test_drivers_lists_mock(capsys) -> None:
-    assert main(["drivers"]) == 0
+def test_harnesses_lists_mock(capsys) -> None:
+    assert main(["harnesses"]) == 0
     output = capsys.readouterr().out
-    assert "DRIVER" in output
+    assert "HARNESS" in output
     assert "mock" in output
     assert "Deterministic in-memory harness" in output
 
 
-def test_capabilities_for_one_driver(capsys) -> None:
+def test_capabilities_for_one_harness(capsys) -> None:
     assert main(["capabilities", "mock"]) == 0
     output = capsys.readouterr().out
     assert "mock 0.1.0" in output
@@ -23,28 +23,28 @@ def test_capabilities_for_one_driver(capsys) -> None:
     assert "tool_approval" in output
 
 
-def test_capabilities_for_all_drivers(capsys) -> None:
+def test_capabilities_for_all_harnesses(capsys) -> None:
     assert main(["capabilities"]) == 0
     output = capsys.readouterr().out
     assert "mock 0.1.0" in output
 
 
-def test_unknown_driver_returns_error(capsys) -> None:
+def test_unknown_harness_returns_error(capsys) -> None:
     assert main(["capabilities", "does-not-exist"]) == 2
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "unknown driver" in captured.err
+    assert "unknown harness" in captured.err
 
 
 def test_run_human_output(capsys) -> None:
-    assert main(["run", "--driver", "mock", "hello", "deck"]) == 0
+    assert main(["run", "--harness", "mock", "hello", "deck"]) == 0
     captured = capsys.readouterr()
     assert captured.out.strip() == "Echo: hello deck"
     assert captured.err == ""
 
 
 def test_run_json_output(capsys) -> None:
-    assert main(["run", "--driver", "mock", "--json", "hello"]) == 0
+    assert main(["run", "--harness", "mock", "--json", "hello"]) == 0
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     event_types = [line["event"]["type"] for line in lines]
     assert "output" in event_types
@@ -56,7 +56,7 @@ def test_run_json_output(capsys) -> None:
 
 
 def test_run_failure_returns_nonzero(capsys) -> None:
-    assert main(["run", "--driver", "mock", "fail", "deliberate"]) == 1
+    assert main(["run", "--harness", "mock", "fail", "deliberate"]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "[failed]" in captured.err
@@ -64,7 +64,7 @@ def test_run_failure_returns_nonzero(capsys) -> None:
 
 
 def test_run_tool_without_approval_fails_closed(capsys) -> None:
-    assert main(["run", "--driver", "mock", 'tool:guarded {"approval": true}']) == 0
+    assert main(["run", "--harness", "mock", 'tool:guarded {"approval": true}']) == 0
     captured = capsys.readouterr()
     assert "Tool denied: guarded" in captured.out
     assert "[tool:failed]" in captured.err
@@ -72,7 +72,7 @@ def test_run_tool_without_approval_fails_closed(capsys) -> None:
 
 
 def test_run_tool_with_approval_flag(capsys) -> None:
-    assert main(["run", "--driver", "mock", "--approve-tools", 'tool:guarded {"approval": true}']) == 0
+    assert main(["run", "--harness", "mock", "--approve-tools", 'tool:guarded {"approval": true}']) == 0
     captured = capsys.readouterr()
     assert "Tool guarded completed" in captured.out
     assert "[tool:done]" in captured.err

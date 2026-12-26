@@ -1,4 +1,4 @@
-"""Structural protocols implemented by every driver."""
+"""Structural protocols implemented by every harness adapter."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from .events import EventEnvelope
 from .models import (
     Checkpoint,
     HarnessContext,
+    HarnessInfo,
     HarnessInput,
     ModelOption,
     ModelSelection,
-    ProviderInfo,
     SendReceipt,
 )
 
@@ -28,8 +28,8 @@ class Harness(Protocol):
     """
 
     @property
-    def info(self) -> ProviderInfo:
-        """Static identity and capabilities of this driver."""
+    def info(self) -> HarnessInfo:
+        """Static identity and capabilities of this harness adapter."""
         ...
 
     @property
@@ -39,7 +39,7 @@ class Harness(Protocol):
 
     @property
     def native_session_id(self) -> str | None:
-        """Provider-native session/thread ID once the cycle is started."""
+        """Native harness session/thread ID once the cycle is started."""
         ...
 
     async def start(self, context: HarnessContext) -> None:
@@ -90,17 +90,17 @@ class Harness(Protocol):
 
 
 @runtime_checkable
-class HarnessProvider(Protocol):
-    """Factory and capability declaration for one driver."""
+class HarnessAdapter(Protocol):
+    """Factory and capability declaration for one harness adapter."""
 
     @property
-    def info(self) -> ProviderInfo:
-        """Static identity of harnesses created by this provider."""
+    def info(self) -> HarnessInfo:
+        """Static identity of harnesses created by this adapter."""
         ...
 
     def create(self, config: Mapping[str, Any] | None = None) -> Harness:
-        """Validate provider-owned config and return an unstarted harness."""
+        """Validate adapter-owned config and return an unstarted harness."""
         ...
 
 
-__all__ = ["Harness", "HarnessProvider"]
+__all__ = ["Harness", "HarnessAdapter"]
