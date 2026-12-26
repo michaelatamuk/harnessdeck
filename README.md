@@ -309,7 +309,7 @@ src/harnessdeck/
     registry.py              # HarnessRegistry, entry-point discovery
   harnesses/                 # one package per harness
     claude/
-      adapter.py, harness.py, connection.py, metadata.py, example_profile.py
+      adapter.py, harness.py, connection.py, model_controls.py, metadata.py, example_profile.py
       config/                # ClaudeConfig + field parsers (config/fields/)
       options/               # option builder, MCP/HostTool config, hooks, permissions
       session/               # resume validation, session planning, deletion

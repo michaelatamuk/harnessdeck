@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Mapping
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -16,11 +15,10 @@ from ...core.errors.system.configuration_error import ConfigurationError
 from ...core.errors.system.state_error import StateError
 from ...core.models.checkpoint import Checkpoint
 from ...core.models.harness.harness_context import HarnessContext
-from ...core.models.model.model_option import ModelOption
-from ...core.models.model.model_selection import ModelSelection
 from ...runtime.supervision.emitter import Emit
 from .config import ClaudeConfig
 from .config.fields.scalars import EFFORT_LEVELS
+from .model_controls import ClaudeModelController
 from .options import ClaudeHookBridge, ClaudeOptionBuilder, ClaudePermissionBridge
 from .session import delete_saved_session, plan_session, resolve_resume
 from .streaming.error_classifier import classify_claude_exception
@@ -43,6 +41,7 @@ class ClaudeConnection:
         self._client_lock = asyncio.Lock()
         self._hook_bridge: ClaudeHookBridge | None = None
         self._option_builder: ClaudeOptionBuilder | None = None
+        self.models = ClaudeModelController(self)
 
     def set_emit(self, emit: Emit | None) -> None:
         if self._hook_bridge is not None:
@@ -202,53 +201,5 @@ class ClaudeConnection:
             self.session_id = session_id
         if model:
             self.model = model
-
-    def list_models(self) -> tuple[ModelOption, ...]:
-        return self._config.models
-
-    async def apply_model(self, selection: ModelSelection) -> None:
-        options = {option.id: option for option in self._config.models}
-        target = selection.model or self.model
-        if target is None or target not in options:
-            raise ConfigurationError(f"unknown claude model {target!r}")
-        option = options[target]
-        new_effort = self.effort
-        if selection.effort is not None:
-            if selection.effort not in option.efforts:
-                raise ConfigurationError(
-                    f"unknown effort {selection.effort!r} for claude model {target!r}; "
-                    f"configured efforts: {', '.join(option.efforts) or 'none'}"
-                )
-            new_effort = selection.effort
-        model_changed = target != self.model
-        effort_changed = new_effort != self.effort
-        if not model_changed and not effort_changed:
-            return
-        if effort_changed:
-            self.model = target
-            self.effort = new_effort
-            client = self.client
-            self.client = None
-            if client is not None:
-                with suppress(Exception):
-                    await client.disconnect()
-            self._pending_resume = self.session_id
-            return
-        client = self.client
-        if client is not None:
-            try:
-                await client.set_model(target)
-            except Exception as exc:
-                raise classify_claude_exception(exc, self.sdk or {}) from None
-        self.model = target
-
-    def checkpoint_data(self) -> Mapping[str, Any]:
-        data: dict[str, Any] = {}
-        if self.model:
-            data["model"] = self.model
-        if self.effort is not None:
-            data["effort"] = self.effort
-        return data
-
 
 __all__ = ["ClaudeConnection"]

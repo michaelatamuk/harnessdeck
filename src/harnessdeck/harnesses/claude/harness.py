@@ -89,13 +89,13 @@ class ClaudeHarness(BaseHarness):
     # ------------------------------------------------------------------
 
     async def _list_models(self) -> tuple[ModelOption, ...]:
-        return self._connection.list_models()
+        return self._connection.models.list_models()
 
     async def _apply_model(self, selection: ModelSelection) -> None:
-        await self._connection.apply_model(selection)
+        await self._connection.models.apply_model(selection)
 
     def _checkpoint_data(self) -> Mapping[str, Any]:
-        return self._connection.checkpoint_data()
+        return self._connection.models.checkpoint_data()
 
 
 __all__ = ["ClaudeHarness"]
