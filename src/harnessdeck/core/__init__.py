@@ -65,7 +65,7 @@ from .models import (
     Usage,
     new_context,
 )
-from .protocol import Harness, HarnessAdapter
+from .protocols import Harness, HarnessAdapter
 
 __all__ = [
     "PROTOCOL_VERSION",

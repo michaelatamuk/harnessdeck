@@ -8,7 +8,7 @@ from typing import Any, cast
 
 from ..core.errors import ConfigurationError, HarnessNotFoundError
 from ..core.models import HarnessInfo
-from ..core.protocol import Harness, HarnessAdapter
+from ..core.protocols import Harness, HarnessAdapter
 
 HARNESS_ENTRY_POINT_GROUP = "harnessdeck.harnesses"
 AdapterFactory = Callable[[], HarnessAdapter]

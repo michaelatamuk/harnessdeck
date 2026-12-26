@@ -3,122 +3,19 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from ..core.enums import AbortMode, DeliveryMode, ResumePolicy
-from ..core.errors import ConfigurationError, ProtocolError, StateError
-from ..core.events import EventEnvelope, TurnLifecycle
-from ..core.interactions import ApprovalHandler
-from ..core.models import (
-    Checkpoint,
-    HarnessContext,
-    HarnessInfo,
-    HarnessInput,
-    ModelOption,
-    ModelSelection,
-    SendReceipt,
-    TurnResult,
-)
-from ..core.protocol import Harness
+from ..core.enums.resume_policy import ResumePolicy
+from ..core.errors.configuration_error import ConfigurationError
+from ..core.interactions.approval_handler import ApprovalHandler
+from ..core.models.checkpoint import Checkpoint
+from ..core.models.harness_context import HarnessContext
+from ..core.models.harness_info import HarnessInfo
+from ..core.protocols.harness import Harness
 from .registry import HarnessRegistry, default_registry
-
-
-class RuntimeSession:
-    """A started harness plus the host context that owns it."""
-
-    def __init__(self, harness: Harness, context: HarnessContext) -> None:
-        self.harness = harness
-        self.context = context
-        self._closed = False
-
-    @property
-    def id(self) -> str:
-        """Host-owned session identifier."""
-
-        return self.context.host_session_id
-
-    @property
-    def agent_id(self) -> str:
-        return self.context.agent_id
-
-    @property
-    def native_session_id(self) -> str | None:
-        return self.harness.native_session_id
-
-    @property
-    def info(self) -> HarnessInfo:
-        return self.harness.info
-
-    @property
-    def closed(self) -> bool:
-        return self._closed
-
-    async def send(
-        self, content: str | HarnessInput, *, mode: DeliveryMode = DeliveryMode.AUTO
-    ) -> SendReceipt:
-        self._ensure_open()
-        harness_input = HarnessInput(content=content) if isinstance(content, str) else content
-        return await self.harness.send(harness_input, mode=mode)
-
-    async def run(
-        self, content: str | HarnessInput, *, mode: DeliveryMode = DeliveryMode.AUTO
-    ) -> TurnResult:
-        """Send one input, consume its turn stream, and return its terminal result."""
-
-        self._ensure_open()
-        receipt = await self.send(content, mode=mode)
-        terminal: TurnLifecycle | None = None
-        async for envelope in self.harness.turn_events(receipt.turn_id):
-            if isinstance(envelope.payload, TurnLifecycle) and envelope.payload.result is not None:
-                terminal = envelope.payload
-        if terminal is None or terminal.result is None:
-            raise ProtocolError("turn stream ended without a terminal TurnResult")
-        return terminal.result
-
-    async def abort(self, *, mode: AbortMode = AbortMode.GRACEFUL) -> None:
-        self._ensure_open()
-        await self.harness.abort(mode=mode)
-
-    async def pause(self) -> None:
-        self._ensure_open()
-        await self.harness.pause()
-
-    async def resume(self) -> None:
-        self._ensure_open()
-        await self.harness.resume()
-
-    async def export_checkpoint(self) -> Checkpoint | None:
-        return await self.harness.export_checkpoint()
-
-    async def list_models(self) -> tuple[ModelOption, ...]:
-        return await self.harness.list_models()
-
-    async def set_model(self, selection: ModelSelection) -> None:
-        await self.harness.set_model(selection)
-
-    def events(self) -> AsyncIterator[EventEnvelope]:
-        return self.harness.events()
-
-    def turn_events(self, turn_id: str | None = None) -> AsyncIterator[EventEnvelope]:
-        return self.harness.turn_events(turn_id)
-
-    async def aclose(self) -> None:
-        if self._closed:
-            return
-        await self.harness.stop()
-        self._closed = True
-
-    async def __aenter__(self) -> RuntimeSession:
-        return self
-
-    async def __aexit__(self, exc_type: object, exc: object, tb: object) -> None:
-        await self.aclose()
-
-    def _ensure_open(self) -> None:
-        if self._closed:
-            raise StateError("session is closed")
+from .runtime_session import RuntimeSession
 
 
 class Runtime:
@@ -193,4 +90,4 @@ class Runtime:
         return RuntimeSession(harness_instance, context)
 
 
-__all__ = ["Runtime", "RuntimeSession"]
+__all__ = ["Runtime"]

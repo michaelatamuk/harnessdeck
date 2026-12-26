@@ -16,7 +16,7 @@ from harnessdeck.core.events import (
     TurnPhase,
 )
 from harnessdeck.core.models import TurnResult
-from harnessdeck.core.protocol import Harness
+from harnessdeck.core.protocols import Harness
 
 
 async def collect_turn(harness: Harness, turn_id: str, *, timeout: float = 5.0) -> list[EventEnvelope]:

@@ -1,21 +1,21 @@
-"""Structural protocols implemented by every harness adapter."""
+"""Structural protocol for one single-agent harness cycle."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping
-from typing import Any, Protocol, runtime_checkable
+from collections.abc import AsyncIterator
+from typing import Protocol, runtime_checkable
 
-from .enums import AbortMode, DeliveryMode, HarnessState
-from .events import EventEnvelope
-from .models import (
-    Checkpoint,
-    HarnessContext,
-    HarnessInfo,
-    HarnessInput,
-    ModelOption,
-    ModelSelection,
-    SendReceipt,
-)
+from ..enums.abort_mode import AbortMode
+from ..enums.delivery_mode import DeliveryMode
+from ..enums.harness_state import HarnessState
+from ..events.event_envelope import EventEnvelope
+from ..models.checkpoint import Checkpoint
+from ..models.harness_context import HarnessContext
+from ..models.harness_info import HarnessInfo
+from ..models.harness_input import HarnessInput
+from ..models.model_option import ModelOption
+from ..models.model_selection import ModelSelection
+from ..models.send_receipt import SendReceipt
 
 
 @runtime_checkable
@@ -87,20 +87,3 @@ class Harness(Protocol):
     async def set_model(self, selection: ModelSelection) -> None:
         """Select the model and/or effort used by subsequent turns."""
         ...
-
-
-@runtime_checkable
-class HarnessAdapter(Protocol):
-    """Factory and capability declaration for one harness adapter."""
-
-    @property
-    def info(self) -> HarnessInfo:
-        """Static identity of harnesses created by this adapter."""
-        ...
-
-    def create(self, config: Mapping[str, Any] | None = None) -> Harness:
-        """Validate adapter-owned config and return an unstarted harness."""
-        ...
-
-
-__all__ = ["Harness", "HarnessAdapter"]

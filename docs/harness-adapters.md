@@ -9,7 +9,7 @@ to add a new harness adapter.
 
 ### `HarnessAdapter` — factory and capability card
 
-`harnessdeck.core.protocol.HarnessAdapter` is a `typing.Protocol`:
+`harnessdeck.core.protocols.harness_adapter.HarnessAdapter` is a `typing.Protocol`:
 
 ```python
 @runtime_checkable
@@ -47,7 +47,7 @@ method or a static/class method. The registry calls `adapter_instance.create(con
 
 ### `Harness` — the running cycle
 
-`harnessdeck.core.protocol.Harness` lists the full public lifecycle surface:
+`harnessdeck.core.protocols.harness.Harness` lists the full public lifecycle surface:
 `info`, `state`, `native_session_id`, `start`, `stop`, `events`,
 `turn_events`, `send`, `abort`, `pause`, `resume`, `export_checkpoint`,
 `list_models`, and `set_model`.
@@ -57,7 +57,7 @@ You normally do **not** implement all of these yourself. Subclass
 
 ```python
 from harnessdeck import BaseHarness
-from harnessdeck.runtime.base import ActiveTurn, Emit
+from harnessdeck.runtime import ActiveTurn, Emit
 from harnessdeck.core import HarnessContext, TurnResult, TurnStatus
 
 
@@ -184,3 +184,29 @@ environment before it is considered supported.
    `harnessdeck.harnesses` entry point (external package).
 7. Add unit tests for config and integration tests for real turn/tool/abort
    behavior.
+
+## Project conventions
+
+- One primary class per module. Split helpers into meaningfully named files.
+- Keep modules focused; prefer folders and sub-folders over growing a single
+  file. The openJiuwen adapter is the reference layout:
+
+  ```text
+  harnesses/openjiuwen/
+    adapter.py          # OpenJiuwenAdapter only
+    harness.py          # OpenJiuwenHarness
+    config.py           # OpenJiuwenConfig
+    mcp_server.py       # OpenJiuwenMcpServer
+    mcp_registrar.py    # McpServerRegistrar
+    turn_mapper.py      # OpenJiuwenTurnMapper
+    turn_state.py       # OpenJiuwenTurnState
+    tool_rail.py        # tool lifecycle rail factory
+    runner_lease.py     # OpenJiuwenRunnerLease
+    sdk.py              # lazy SDK loader
+    serialization.py    # JSON-safe helpers
+    metadata.py         # static capability card
+    constants.py
+  ```
+
+- Core is similarly grouped into `enums/`, `errors/`, `models/`, `events/`,
+  `interactions/`, and `protocols/` packages, with one class per file.

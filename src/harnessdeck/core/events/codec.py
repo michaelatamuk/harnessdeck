@@ -1,157 +1,31 @@
-"""Normalized event model and JSON codec.
-
-Every harness emits one ordered stream of ``EventEnvelope`` objects.
-Harness-specific payloads are carried inside ``RawEvent`` instead of leaking
-arbitrary objects into the public contract.
-"""
+"""JSON codec for normalized event envelopes."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
-from enum import StrEnum
-from typing import Any, ClassVar, TypeAlias
+from typing import Any
 
-from .enums import HarnessState, TurnStatus
-from .errors import ProtocolError
-from .models import TurnError, TurnResult, Usage
-
-
-class OutputKind(StrEnum):
-    TEXT = "text"
-    STRUCTURED = "structured"
-
-
-class OutputChannel(StrEnum):
-    ANSWER = "answer"
-    REASONING = "reasoning"
-    SYSTEM = "system"
-
-
-class OutputOperation(StrEnum):
-    DELTA = "delta"
-    SNAPSHOT = "snapshot"
-    FINAL = "final"
-
-
-class LifecyclePhase(StrEnum):
-    STARTED = "started"
-    COMPLETED = "completed"
-    FAILED = "failed"
-    ABORTED = "aborted"
-
-
-class TurnPhase(StrEnum):
-    STARTED = "started"
-    FINISHED = "finished"
-    ABORTED = "aborted"
-    FAILED = "failed"
-
-
-TERMINAL_TURN_PHASES = frozenset({TurnPhase.FINISHED, TurnPhase.ABORTED, TurnPhase.FAILED})
-
-
-@dataclass(frozen=True, slots=True)
-class StateChanged:
-    previous: HarnessState
-    current: HarnessState
-
-    TYPE: ClassVar[str] = "state"
-
-
-@dataclass(frozen=True, slots=True)
-class TurnLifecycle:
-    phase: TurnPhase
-    result: TurnResult | None = None
-
-    TYPE: ClassVar[str] = "turn"
-
-
-@dataclass(frozen=True, slots=True)
-class OutputEvent:
-    output_id: str
-    kind: OutputKind
-    channel: OutputChannel
-    operation: OutputOperation
-    content: Any
-    index: int = 0
-
-    TYPE: ClassVar[str] = "output"
-
-
-@dataclass(frozen=True, slots=True)
-class ToolEvent:
-    tool_call_id: str
-    name: str
-    phase: LifecyclePhase
-    arguments: Mapping[str, Any] | None = None
-    result: Any = None
-    error: str | None = None
-
-    TYPE: ClassVar[str] = "tool"
-
-
-@dataclass(frozen=True, slots=True)
-class ItemEvent:
-    """Lifecycle of a harness item such as a step, plan, or subagent."""
-
-    item_id: str
-    item_type: str
-    name: str
-    phase: LifecyclePhase
-    data: Mapping[str, Any] = field(default_factory=dict)
-
-    TYPE: ClassVar[str] = "item"
-
-
-@dataclass(frozen=True, slots=True)
-class UsageEvent:
-    usage: Usage
-
-    TYPE: ClassVar[str] = "usage"
-
-
-@dataclass(frozen=True, slots=True)
-class DiagnosticEvent:
-    level: str
-    message: str
-    code: str | None = None
-
-    TYPE: ClassVar[str] = "diagnostic"
-
-
-@dataclass(frozen=True, slots=True)
-class RawEvent:
-    """Harness-native payload, preserved without interpretation."""
-
-    harness: str
-    name: str
-    data: Any = None
-
-    TYPE: ClassVar[str] = "raw"
-
-
-EventPayload: TypeAlias = (
-    StateChanged
-    | TurnLifecycle
-    | OutputEvent
-    | ToolEvent
-    | ItemEvent
-    | UsageEvent
-    | DiagnosticEvent
-    | RawEvent
-)
-
-
-@dataclass(frozen=True, slots=True)
-class EventEnvelope:
-    sequence: int
-    timestamp: float
-    agent_id: str
-    host_session_id: str
-    native_session_id: str | None
-    turn_id: str | None
-    payload: EventPayload
+from ..enums.harness_state import HarnessState
+from ..enums.turn_status import TurnStatus
+from ..errors.protocol_error import ProtocolError
+from ..models.turn_error import TurnError
+from ..models.turn_result import TurnResult
+from ..models.usage import Usage
+from .diagnostic_event import DiagnosticEvent
+from .event_envelope import EventEnvelope
+from .event_payload import EventPayload
+from .item_event import ItemEvent
+from .lifecycle_phase import LifecyclePhase
+from .output_channel import OutputChannel
+from .output_event import OutputEvent
+from .output_kind import OutputKind
+from .output_operation import OutputOperation
+from .raw_event import RawEvent
+from .state_changed import StateChanged
+from .tool_event import ToolEvent
+from .turn_lifecycle import TurnLifecycle
+from .turn_phase import TurnPhase
+from .usage_event import UsageEvent
 
 
 def _usage_to_dict(usage: Usage) -> dict[str, Any]:
@@ -376,27 +250,3 @@ def event_from_dict(data: Mapping[str, Any]) -> EventEnvelope:
     if envelope.sequence < 1:
         raise ProtocolError("event sequence must be positive")
     return envelope
-
-
-__all__ = [
-    "TERMINAL_TURN_PHASES",
-    "DiagnosticEvent",
-    "EventEnvelope",
-    "EventPayload",
-    "ItemEvent",
-    "LifecyclePhase",
-    "OutputChannel",
-    "OutputEvent",
-    "OutputKind",
-    "OutputOperation",
-    "RawEvent",
-    "StateChanged",
-    "ToolEvent",
-    "TurnLifecycle",
-    "TurnPhase",
-    "UsageEvent",
-    "event_from_dict",
-    "event_to_dict",
-    "payload_from_dict",
-    "payload_to_dict",
-]

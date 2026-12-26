@@ -49,7 +49,6 @@ Use harness-centric vocabulary throughout HarnessDeck:
 - Directories, API names, CLI commands, docs, and tests share one vocabulary.
 - Existing "driver" names from the scaffold are removed; because the project is
   pre-release there is no compatibility alias.
-- The openJiuwen adapter's large module remains under
-  `harnesses/openjiuwen/adapter.py` for now and should be split by
-  responsibility (`config.py`, `mapping.py`, `mcp.py`, `runtime.py`) without
-  changing the public package path.
+- The openJiuwen adapter was split into focused modules under
+  `harnesses/openjiuwen/` (`adapter.py`, `harness.py`, `config.py`,
+  `turn_mapper.py`, `mcp_registrar.py`, ...), with one primary class per file.

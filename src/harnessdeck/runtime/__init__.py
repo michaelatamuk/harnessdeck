@@ -1,13 +1,17 @@
 """Runtime machinery: shared supervisor, registry, and high-level facade."""
 
-from .base import ActiveTurn, BaseHarness, Emit
+from .active_turn import ActiveTurn
+from .base_harness import BaseHarness
+from .emitter import Emit
+from .event_channel import EventChannel
 from .registry import (
     HARNESS_ENTRY_POINT_GROUP,
     AdapterFactory,
     HarnessRegistry,
     default_registry,
 )
-from .runtime import Runtime, RuntimeSession
+from .runtime import Runtime
+from .runtime_session import RuntimeSession
 
 __all__ = [
     "HARNESS_ENTRY_POINT_GROUP",
@@ -15,6 +19,7 @@ __all__ = [
     "AdapterFactory",
     "BaseHarness",
     "Emit",
+    "EventChannel",
     "HarnessRegistry",
     "Runtime",
     "RuntimeSession",

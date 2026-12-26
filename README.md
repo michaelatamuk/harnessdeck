@@ -226,11 +226,13 @@ exercise the contract, CLI, and examples.
 src/harnessdeck/
   core/        # adapter-independent contracts, events, errors, interactions
   runtime/     # BaseHarness supervisor, harness registry, Runtime facade
-  harnesses/   # mock, openjiuwen (optional SDK), future vendor adapters
+  harnesses/   # one package per harness, one primary class per module
     mock/
-      adapter.py
+      adapter.py, harness.py, session_state.py, metadata.py
     openjiuwen/
-      adapter.py
+      adapter.py, config.py, harness.py, turn_mapper.py, turn_state.py,
+      tool_rail.py, mcp_server.py, mcp_registrar.py, sdk.py, runner_lease.py,
+      serialization.py, metadata.py, constants.py
   cli/         # hd / hdeck
 docs/
   architecture.md
@@ -263,9 +265,7 @@ optional dependency extra.
    model switching.
 5. Extend the contract with session `fork`, `list`, `delete`, budgets, and
    durable event replay.
-6. Split the growing openJiuwen adapter into `config.py`, `mapping.py`, `mcp.py`,
-   and `adapter.py`.
-7. Generalize the conformance suite into a reusable `harnessdeck.testing` kit
+6. Generalize the conformance suite into a reusable `harnessdeck.testing` kit
    with per-harness prompt profiles.
 
 ## License

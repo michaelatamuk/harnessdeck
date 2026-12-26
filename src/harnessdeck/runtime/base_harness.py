@@ -3,106 +3,77 @@
 from __future__ import annotations
 
 import asyncio
-import time
 import uuid
 from abc import ABC, abstractmethod
 from collections import deque
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Mapping
 from contextlib import suppress
-from dataclasses import dataclass, field, replace
 from typing import Any
 
-from ..core.enums import (
-    AbortMode,
-    Capability,
-    DeliveryMode,
-    HarnessState,
-    ResumePolicy,
-    TurnStatus,
+from ..core.enums.abort_mode import AbortMode
+from ..core.enums.capability import Capability
+from ..core.enums.delivery_mode import DeliveryMode
+from ..core.enums.harness_state import HarnessState
+from ..core.errors.checkpoint_error import CheckpointError
+from ..core.errors.harness_turn_error import HarnessTurnError
+from ..core.errors.protocol_error import ProtocolError
+from ..core.errors.state_error import StateError
+from ..core.errors.unsupported_capability_error import UnsupportedCapabilityError
+from ..core.events.event_envelope import EventEnvelope
+from ..core.events.event_payload import EventPayload
+from ..core.events.lifecycle_phase import LifecyclePhase
+from ..core.events.output_channel import OutputChannel
+from ..core.events.output_event import OutputEvent
+from ..core.events.output_kind import OutputKind
+from ..core.events.output_operation import OutputOperation
+from ..core.events.state_changed import StateChanged
+from ..core.events.tool_event import ToolEvent
+from ..core.events.turn_lifecycle import TurnLifecycle
+from ..core.events.turn_phase import TurnPhase
+from ..core.interactions.approval_request import ApprovalRequest
+from ..core.interactions.approval_response import ApprovalResponse
+from ..core.models.checkpoint import Checkpoint
+from ..core.models.constants import PROTOCOL_VERSION
+from ..core.models.harness_context import HarnessContext
+from ..core.models.harness_info import HarnessInfo
+from ..core.models.harness_input import HarnessInput
+from ..core.models.model_option import ModelOption
+from ..core.models.model_selection import ModelSelection
+from ..core.models.send_receipt import SendReceipt
+from ..core.models.turn_result import TurnResult
+from .active_turn import ActiveTurn
+from .checkpoint_policy import build_checkpoint, validate_checkpoint
+from .emitter import Emit
+from .event_channel import EventChannel
+from .turn_results import (
+    aborted_result,
+    normalize_result,
+    result_from_exception,
+    terminal_phase,
 )
-from ..core.errors import (
-    CheckpointError,
-    HarnessTurnError,
-    ProtocolError,
-    StateError,
-    TurnAborted,
-    UnsupportedCapabilityError,
-)
-from ..core.events import (
-    TERMINAL_TURN_PHASES,
-    EventEnvelope,
-    EventPayload,
-    LifecyclePhase,
-    OutputChannel,
-    OutputEvent,
-    OutputKind,
-    OutputOperation,
-    StateChanged,
-    ToolEvent,
-    TurnLifecycle,
-    TurnPhase,
-)
-from ..core.interactions import ApprovalRequest, ApprovalResponse
-from ..core.models import (
-    PROTOCOL_VERSION,
-    Checkpoint,
-    HarnessContext,
-    HarnessInfo,
-    HarnessInput,
-    ModelOption,
-    ModelSelection,
-    SendReceipt,
-    TurnError,
-    TurnResult,
-)
-
-_END = object()
-Emit = Callable[[EventPayload], Awaitable[None]]
-
-
-@dataclass(slots=True)
-class ActiveTurn:
-    """Mutable per-turn state shared with adapter hooks."""
-
-    turn_id: str
-    message_id: str
-    content: HarnessInput
-    accepted_mode: DeliveryMode
-    started_at: float = field(default_factory=time.monotonic)
-    abort_event: asyncio.Event = field(default_factory=asyncio.Event)
-    abort_mode: AbortMode | None = None
-    started_emitted: bool = False
-    terminal_emitted: bool = False
-    adapter_state: dict[str, Any] = field(default_factory=dict)
 
 
 class BaseHarness(ABC):
     """Base implementation of the single-consumer harness state machine.
 
-    Subclasses normally implement ``_open``, ``_close``, and ``_run_turn`` and
-    optionally override ``_steer``, ``_abort``, ``_checkpoint_data``,
-    ``_list_models`` and ``_apply_model``. The base class serializes turns,
-    emits normalized lifecycle events, normalizes adapter failures, and keeps
-    checkpoint metadata consistent.
+    Subclasses implement ``_open`` and ``_run_turn`` and optionally override
+    ``_close``, ``_steer``, ``_abort``, ``_checkpoint_data``, ``_list_models``
+    and ``_apply_model``. The base class serializes turns, emits normalized
+    lifecycle events, normalizes adapter failures, and keeps checkpoint
+    metadata consistent.
     """
 
     info: HarnessInfo
 
     def __init__(self, *, event_buffer_capacity: int = 1024) -> None:
-        if event_buffer_capacity < 1:
-            raise ValueError("event_buffer_capacity must be positive")
-        self._capacity = event_buffer_capacity
-        self._queue: asyncio.Queue[EventEnvelope | object] = asyncio.Queue(maxsize=event_buffer_capacity)
+        self._events = EventChannel(event_buffer_capacity)
         self._state = HarnessState.NEW
         self._context: HarnessContext | None = None
         self._native_session_id: str | None = None
-        self._sequence = 0
         self._pending: deque[ActiveTurn] = deque()
         self._active: ActiveTurn | None = None
         self._supervisor_task: asyncio.Task[None] | None = None
         self._stop_lock = asyncio.Lock()
-        self._consumer_active = False
-        self._ended = False
         self._stopping = False
         self._session_open = False
         self._latest_checkpoint: Checkpoint | None = None
@@ -196,12 +167,7 @@ class BaseHarness(ABC):
                     if not active.terminal_emitted:
                         if not active.started_emitted:
                             await self._emit_started(active)
-                        result = TurnResult(
-                            status=TurnStatus.ABORTED,
-                            finish_reason="stopped",
-                            duration_ms=self._elapsed_ms(active),
-                        )
-                        await self._emit_terminal(active, result)
+                        await self._emit_terminal(active, aborted_result(active))
             if task is not None and not task.done():
                 with suppress(asyncio.CancelledError):
                     await task
@@ -214,62 +180,20 @@ class BaseHarness(ABC):
         previous = self._state
         self._set_state(HarnessState.STOPPED)
         if previous is not HarnessState.NEW:
-            await self._emit_payload(
-                StateChanged(previous, HarnessState.STOPPED), turn_id=None
-            )
-        elif self._ended is False:
-            # NEW -> STOPPED still gets a visible terminal state event.
+            await self._emit_payload(StateChanged(previous, HarnessState.STOPPED), turn_id=None)
+        elif not self._events.ended:
             await self._emit_payload(StateChanged(HarnessState.NEW, HarnessState.STOPPED), turn_id=None)
         await self._finish_events()
 
-    async def events(self) -> Any:
-        """Yield events until ``stop`` closes the stream.
+    def events(self) -> AsyncIterator[EventEnvelope]:
+        """Return the cycle-long observation stream."""
 
-        Only one iterator may consume the observation channel at a time.
-        """
+        return self._events.events()
 
-        if self._consumer_active:
-            raise StateError("observation stream already has an active consumer")
-        if self._ended and self._queue.empty():
-            return
-        self._consumer_active = True
-        try:
-            while True:
-                item = await self._queue.get()
-                if item is _END:
-                    return
-                yield item
-        finally:
-            self._consumer_active = False
+    def turn_events(self, turn_id: str | None = None) -> AsyncIterator[EventEnvelope]:
+        """Return the next unconsumed turn from STARTED through its terminal."""
 
-    async def turn_events(self, turn_id: str | None = None) -> Any:
-        """Yield the next unconsumed turn, from STARTED through its terminal."""
-
-        cursor = self.events()
-        selected: str | None = None
-        try:
-            async for envelope in cursor:
-                payload = envelope.payload
-                if selected is None:
-                    if isinstance(payload, TurnLifecycle) and payload.phase is TurnPhase.STARTED:
-                        if turn_id is not None and envelope.turn_id != turn_id:
-                            raise ProtocolError(
-                                f"turn stream is at {envelope.turn_id!r}, not requested turn {turn_id!r}"
-                            )
-                        selected = envelope.turn_id
-                    else:
-                        continue
-                yield envelope
-                if (
-                    isinstance(payload, TurnLifecycle)
-                    and payload.phase in TERMINAL_TURN_PHASES
-                    and envelope.turn_id == selected
-                ):
-                    return
-        finally:
-            await cursor.aclose()
-        if selected is not None:
-            raise ProtocolError(f"event stream closed before turn {selected!r} terminated")
+        return self._events.turn_events(turn_id)
 
     async def send(
         self, content: HarnessInput, *, mode: DeliveryMode = DeliveryMode.AUTO
@@ -310,9 +234,7 @@ class BaseHarness(ABC):
             # immediately after send() targets it before the supervisor runs.
             self._active = turn
             self._set_state(HarnessState.RUNNING)
-            await self._emit_payload(
-                StateChanged(HarnessState.IDLE, HarnessState.RUNNING), turn_id=None
-            )
+            await self._emit_payload(StateChanged(HarnessState.IDLE, HarnessState.RUNNING), turn_id=None)
             self._supervisor_task = asyncio.create_task(
                 self._supervise(), name=f"harnessdeck-supervisor-{self.info.name}"
             )
@@ -525,78 +447,27 @@ class BaseHarness(ABC):
     async def _execute_turn(self, turn: ActiveTurn) -> TurnResult:
         try:
             result = await self._run_turn(turn, self._emit_active)
-        except TurnAborted as exc:
-            result = TurnResult(
-                status=TurnStatus.ABORTED,
-                finish_reason=exc.finish_reason,
-            )
-        except HarnessTurnError as exc:
-            result = TurnResult(
-                status=TurnStatus.FAILED,
-                finish_reason="failed",
-                error=TurnError(
-                    message=exc.message,
-                    code=exc.code,
-                    category=exc.category,
-                    retryable=exc.retryable,
-                    details=dict(exc.details),
-                ),
-            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            result = TurnResult(
-                status=TurnStatus.FAILED,
-                finish_reason="failed",
-                error=TurnError(
-                    message=f"unexpected harness adapter error: {type(exc).__name__}",
-                    code="unexpected_error",
-                    category="internal",
-                ),
-            )
-        return self._normalize_result(turn, result)
-
-    def _normalize_result(self, turn: ActiveTurn, result: TurnResult) -> TurnResult:
-        updates: dict[str, Any] = {}
-        if result.duration_ms is None:
-            updates["duration_ms"] = self._elapsed_ms(turn)
-        if result.finish_reason is None:
-            updates["finish_reason"] = {
-                TurnStatus.COMPLETED: "completed",
-                TurnStatus.ABORTED: "aborted",
-                TurnStatus.FAILED: "failed",
-            }[result.status]
-        if result.status is TurnStatus.FAILED and result.error is None:
-            updates["error"] = TurnError(message="harness adapter reported a failed turn without an error")
-        return replace(result, **updates) if updates else result
+            result = result_from_exception(exc)
+        return normalize_result(turn, result)
 
     async def _emit_terminal(self, turn: ActiveTurn, result: TurnResult) -> None:
         if turn.terminal_emitted:
             raise ProtocolError(f"turn {turn.turn_id!r} already has a terminal event")
-        phase = {
-            TurnStatus.COMPLETED: TurnPhase.FINISHED,
-            TurnStatus.ABORTED: TurnPhase.ABORTED,
-            TurnStatus.FAILED: TurnPhase.FAILED,
-        }[result.status]
         turn.terminal_emitted = True
-        await self._emit_payload(TurnLifecycle(phase, result), turn_id=turn.turn_id)
+        await self._emit_payload(TurnLifecycle(terminal_phase(result), result), turn_id=turn.turn_id)
 
     async def _emit_payload(self, payload: EventPayload, *, turn_id: str | None) -> None:
-        if self._ended:
-            raise ProtocolError("cannot emit events after the event stream ended")
-        self._sequence += 1
-        envelope = EventEnvelope(
-            sequence=self._sequence,
-            timestamp=time.time(),
-            agent_id=self._context.agent_id if self._context is not None else "agent",
-            host_session_id=(
-                self._context.host_session_id if self._context is not None else "session"
-            ),
+        context = self._context
+        await self._events.emit(
+            payload,
+            agent_id=context.agent_id if context is not None else "agent",
+            host_session_id=context.host_session_id if context is not None else "session",
             native_session_id=self._native_session_id,
             turn_id=turn_id,
-            payload=payload,
         )
-        await self._queue.put(envelope)
 
     async def _publish_checkpoint(self) -> None:
         if not self.info.supports(Capability.CHECKPOINT) or self._context is None:
@@ -604,14 +475,12 @@ class BaseHarness(ABC):
         if self._native_session_id is None:
             return
         self._checkpoint_sequence += 1
-        self._latest_checkpoint = Checkpoint(
-            harness=self.info.name,
-            harness_version=self.info.version,
-            agent_id=self._context.agent_id,
-            host_session_id=self._context.host_session_id,
+        self._latest_checkpoint = build_checkpoint(
+            info=self.info,
+            context=self._context,
             native_session_id=self._native_session_id,
             sequence=self._checkpoint_sequence,
-            data=dict(self._checkpoint_data()),
+            data=self._checkpoint_data(),
         )
 
     async def _safe_close(self) -> None:
@@ -619,32 +488,13 @@ class BaseHarness(ABC):
             await self._close()
 
     async def _finish_events(self) -> None:
-        if not self._ended:
-            self._ended = True
-            await self._queue.put(_END)
+        await self._events.finish()
 
     @staticmethod
-    def _elapsed_ms(turn: ActiveTurn) -> int:
-        return max(0, int((time.monotonic() - turn.started_at) * 1000))
-
-    @staticmethod
-    def validate_checkpoint(
-        context: HarnessContext, info: HarnessInfo
-    ) -> Checkpoint | None:
+    def validate_checkpoint(context: HarnessContext, info: HarnessInfo) -> Checkpoint | None:
         """Validate policy and harness ownership and return the reusable checkpoint."""
 
-        policy = context.resume_policy
-        checkpoint = context.checkpoint
-        if policy is ResumePolicy.NEW or checkpoint is None:
-            if policy is ResumePolicy.REQUIRE:
-                raise CheckpointError("resume_policy=REQUIRE needs a checkpoint")
-            return None
-        if checkpoint.harness != info.name:
-            raise CheckpointError(
-                f"checkpoint belongs to harness {checkpoint.harness!r}, not {info.name!r}"
-            )
-        if checkpoint.agent_id != context.agent_id:
-            raise CheckpointError("checkpoint agent_id does not match the current context")
-        if checkpoint.host_session_id != context.host_session_id:
-            raise CheckpointError("checkpoint host_session_id does not match the current context")
-        return checkpoint
+        return validate_checkpoint(context, info)
+
+
+__all__ = ["BaseHarness"]
