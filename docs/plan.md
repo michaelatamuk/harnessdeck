@@ -214,8 +214,8 @@ These are not code tasks, but they affect everything below.
 ### C2. Model and lifecycle controls (P1/P2)
 
 - [x] Implemented model discovery/selection for configured `models` via `Model`/`agent.set_llm`; selected model is checkpointed and restored; reasoning efforts are rejected (2026-12-26).
-- [x] openJiuwen exposes no real pause mechanism; `pause_resume` remains unsupported and documented (2026-12-26).
-- [x] Structured output and per-turn budgets remain unsupported and documented (2026-12-26).
+- [x] Single-agent `ReActAgent` turns expose no pause/resume (openJiuwen 0.1.23 has pause only in `TeamRunner`); `pause_resume` remains unsupported and documented (2026-12-26).
+- [x] Structured output and per-turn budgets are outside the current core contract and remain unadvertised; the adapter exposes `max_iterations`/`max_tokens` only (2026-12-26).
 - [x] Added validated `temperature`, `top_p`, `max_tokens`, `custom_headers`, and `ssl_cert` options with forwarding tests (2026-12-26).
 
 ### C3. MCP hardening (P1)
@@ -234,7 +234,7 @@ These are not code tasks, but they affect everything below.
 - [x] Added cross-process resume test using worker subprocesses for create and resume (2026-12-26).
 - [x] Tested concurrent harnesses sharing one SQLite store with a pooled checkpointer/engine; different workspaces are not forwarded by the adapter (2026-12-26).
 - [x] Kept default `~/.harnessdeck/openjiuwen/checkpoints.db`; POSIX parent chmod 0700; checkpoints store only a SHA-256 store fingerprint, never absolute paths (2026-12-26).
-- [x] Documented retention: openJiuwen 0.1.x exposes no `delete_session`; delete SQLite file/rows offline (2026-12-26).
+- [x] Documented retention: the adapter/core contract exposes no `delete_session` (SDK has `clear_session` and checkpointer/session-controller deletion internals); SQLite store is reclaimed offline (2026-12-26).
 - [x] Documented checkpoint schema v1, tolerance for extra data keys, and one-compatible-SDK-minor-per-DB expectation (2026-12-26).
 
 ### C5. Runner and process lifecycle (P1)

@@ -27,10 +27,10 @@ The optional extra declares `openjiuwen>=0.1.19,<0.2` and `aiosqlite>=0.22`
 | `checkpoint` / `persistent_session` | Yes - durable SQLite store shared by harnesses on the same path, validated on resume |
 | `host_tools` | Yes - portable `HostTool`s via `HarnessContext.tools` / `Runtime.open(tools=...)` are bridged to native openJiuwen tools; native tool objects are also accepted via `config["tools"]` |
 | `mcp_tools` | Yes - portable `McpServerSpec` declarations via `HarnessContext.mcp_servers` / `Runtime.open(mcp_servers=...)`, portable mappings/config in `config["mcp_servers"]`, or native `McpServerConfig` objects |
-| `model_selection` / `model_discovery` | Yes for models listed in `config["models"]` (defaults to the configured `model_name`); reasoning-effort selection is not exposed |
+| `model_selection` / `model_discovery` | Yes for models listed in `config["models"]` (defaults to the configured `model_name`); `set_model(effort=...)` is rejected by the adapter (SDK `ModelRequestConfig.reasoning` is not mapped yet) |
 | Local Agent Skills | Yes - `config["skills"]` registers local `SKILL.md` directories/files with openJiuwen and exposes the skill prompt plus `read_file` |
-| `pause_resume` | No - openJiuwen exposes no real pause mechanism |
-| `structured_output` / `budgets` | No - not part of the current core contract |
+| `pause_resume` | No - the adapter wraps single-agent `ReActAgent` turns, which have no pause/resume; openJiuwen's team runtime pause is outside this adapter |
+| `structured_output` / `budgets` | No - not part of the current core contract; the adapter exposes `max_iterations`, `max_tokens`, and token usage, not a per-turn budget or output schema |
 | Host `tool_approval` (optional) | Yes - `require_tool_approval` gate plus native openJiuwen permission/confirm interrupts |
 | Host `user_input` (optional) | Yes - native openJiuwen `ask_user` interrupts |
 
@@ -274,7 +274,8 @@ may report and switch to. It defaults to the single configured `model_name`.
 - `set_model(ModelSelection(model=...))` rebuilds the openJiuwen `Model` from the
   current client configuration and request options, applies it with
   `agent.set_llm(...)`, and uses it for subsequent turns.
-- Unknown models and non-empty reasoning efforts raise `ConfigurationError`.
+- Unknown models raise `ConfigurationError`; non-empty reasoning efforts are
+  rejected by the adapter even though the SDK supports `ModelRequestConfig.reasoning`.
 - The selected model is recorded in checkpoint data and restored when a new
   harness cycle resumes from that checkpoint.
 
@@ -317,9 +318,11 @@ async with await runtime.open("openjiuwen", config=config) as session:
   even when the host supplies no custom instructions.
 - `allowed_tools`, when set, still applies to `read_file`; include it if the
   model should be able to open skill files.
-- Remote skills (`GitHubTree`/`RemoteSkillUtil`) are not exposed. openJiuwen's
-  `AgentTemplateSpec` targets the separate `DeepAgent` harness, not the
-  `ReActAgent` used by this adapter, so agent templates are not exposed either.
+- Remote skills are not exposed by this adapter even though the SDK has
+  `register_remote_skills`/`GitHubTree`; only local `config["skills"]` is wired.
+- Agent templates are not exposed: openJiuwen's `AgentTemplateSpec` belongs to
+  the separate `DeepAgent`/`harness_providers` layer, not the `ReActAgent` used
+  by this adapter.
 
 ## Checkpoint and resume
 
@@ -392,9 +395,11 @@ Coverage includes:
   (workspace is not forwarded, created, or written);
 - engine disposal on stop.
 
-Retention: openJiuwen 0.1.x exposes no session deletion API through this
-adapter; delete the SQLite file or rows offline when reclaiming space. There is
-no runtime-session cleanup endpoint yet.
+Retention: the adapter does not expose a `delete_session` operation. openJiuwen
+itself provides `ReActAgent.clear_session` (releases/clears the in-memory
+context), checkpointer deletion internals, and `SessionController.remove_session`
+for its file-backed session controller; HarnessDeck's portable contract has no
+delete operation yet, so SQLite checkpoints are reclaimed offline.
 
 Schema/versioning: the HarnessDeck checkpoint envelope uses `schema_version`
 `"1"`; the adapter reads only its own data keys and tolerates unknown extra keys
@@ -506,14 +511,22 @@ openJiuwen's own import graph.
 
 ## Known limitations
 
-- **Pause/resume** is not supported because the SDK exposes no real pause.
+- **Pause/resume** is not supported for the adapter's single-agent `ReActAgent`
+  turns. openJiuwen 0.1.23 has pause support in `TeamRunner` for team runtimes,
+  not for `ReActAgent` turns.
 - **Structured output and budgets** are not part of the current core contract
-  and are not advertised.
+  and are not advertised. The SDK's `ModelRequestConfig` has extra fields and
+  LLM-layer response-format translation, and `ReActAgent` has `max_iterations`;
+  the adapter does not expose an output schema, cost/token budget, or
+  reasoning configuration.
 - **Local Agent Skills** are supported via `config["skills"]`; remote skills
-  and openJiuwen `DeepAgent` `AgentTemplateSpec` templates are not exposed
-  (templates target `DeepAgent`, not the adapter's `ReActAgent`).
-- **Reasoning-effort selection** is not mapped (`ModelRequestConfig.reasoning`
-  is provider-specific); `set_model(effort=...)` is rejected.
+  (`register_remote_skills`/`GitHubTree` exist in the SDK) and openJiuwen
+  `DeepAgent` `AgentTemplateSpec` templates are not exposed (templates target
+  `DeepAgent`, not the adapter's `ReActAgent`).
+- **Reasoning selection** is not mapped even though the SDK exposes
+  `ModelRequestConfig.reasoning` (`ReasoningConfig(mode="auto"|"enabled"|"disabled",
+  effort=..., budget_tokens=...)` in both supported versions); `set_model(effort=...)`
+  is rejected until that adapter mapping is implemented.
 - **`context.workspace` is not forwarded** to openJiuwen; native tools/rails own
   their working directories. Read-only or missing workspace paths are neither
   created nor written and do not prevent a session from opening.
@@ -525,7 +538,9 @@ openJiuwen's own import graph.
   its `os.O_NOFOLLOW` loader; use `SSL_CERT_FILE`.
 - **MCP servers use the global `Runner.resource_mgr`** with unique ids and tags;
   true per-session MCP isolation is not provided by the SDK.
-- **No `delete_session`/retention API** is exposed by openJiuwen 0.1.x.
+- **No portable `delete_session`** is exposed by the adapter/core contract;
+  use the SDK's `clear_session`/checkpointer deletion or reclaim the SQLite
+  store offline.
 - **Normal tools are not approval-gated by default**; set
   `require_tool_approval=True` or add native rails to enforce approvals.
 - **openJiuwen import-time logs** can appear if the application imports the SDK
