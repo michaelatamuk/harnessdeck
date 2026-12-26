@@ -26,7 +26,7 @@ These are not code tasks, but they affect everything below.
 - [ ] **Platform support:** Windows is currently the only environment exercised (openJiuwen tests pass there). Decide whether Linux/macOS are first-class and add CI.
 - [ ] **Authentication stance:** each harness keeps its native auth (Claude subscription/API key, Codex ChatGPT login/API key, openJiuwen/DSH model keys). Decide whether HarnessDeck only passes secret references through, or adds a credential-provider abstraction. Do not centralize keys in checkpoint/event data.
 - [ ] **Product scope:** local developer control plane first, or hosted multi-tenant service from day one? The plan below assumes local-first, then optional daemon/service.
-- [ ] **Adapter priority:** Claude vs Codex vs DeepSeek Harness vs generic ACP. Recommended order: Claude → Codex → DeepSeek Harness → ACP; validate with user demand.
+- [x] **Adapter priority:** Claude, Codex, DeepSeek Harness, and generic ACP were implemented in that recommended order (2026-12-26); later framework-style adapters remain in Workstream G2.
 - [ ] **API stability promise:** pre-1.0, breaking changes allowed? Recommend documenting a `0.x` policy and freezing core protocol names at `0.2` or `0.3`.
 - [ ] **Telemetry defaults:** no telemetry by default; define opt-in OpenTelemetry / local diagnostics policy.
 - [ ] **Definition of “supported adapter”:** see the final checklist; agree on mandatory live tests vs opt-in live tests.
@@ -97,9 +97,9 @@ These are not code tasks, but they affect everything below.
 - [ ] `runtime/supervision/base_harness.py` is still ~420 lines (one class). Acceptable for a central state machine, but split further if a strict <300-line policy is desired.
 - [ ] `core/events/codec.py` is 225 lines of functions; `cli/main.py` is 176 lines of functions. No multi-class issue, but could be split by command/rendering later.
 - [ ] No fork/list session operations, budgets, structured-output request, or durable event replay. `delete_session` is now a portable `DELETE_SESSION` capability implemented by mock and openjiuwen (2026-12-26).
-- [ ] `CHECKPOINT` semantics do not include adapter-side retention/cleanup; openJiuwen creates a SQLite engine per harness and does not explicitly dispose it.
-- [ ] `checkpoint_db_path` is stored inside checkpoint data; assess privacy/path-leak implications before exposing checkpoints over a network.
-- [ ] openJiuwen adapter still lacks host-interaction/approval wiring, model switching, pause/resume, multimodal input, and structured output/budgets.
+- [x] `CHECKPOINT` semantics do not include adapter-side retention/cleanup; openJiuwen creates a SQLite engine per harness and does not explicitly dispose it. (2026-12-26: openJiuwen pools checkpointers per store, disposes the SQLite engine on last release/stop, and clears session state on delete_session; disposal tests added.)
+- [x] `checkpoint_db_path` is stored inside checkpoint data; assess privacy/path-leak implications before exposing checkpoints over a network. (2026-12-26: checkpoints store only a SHA-256 store fingerprint; legacy `checkpoint_db_path` values are compared, never followed; mismatch/malformed-path tests added.)
+- [ ] openJiuwen adapter still lacks pause/resume, multimodal input, and structured output/budgets. Progress (2026-12-26): host approvals/user input with resume, model/reasoning selection, skills, MCP HTTP/timeout/allowlist, TLS/proxy/logging/redaction, pooled checkpointer disposal, and delete_session are implemented and tested; remaining gaps are documented in `docs/harnesses/openjiuwen.md`.
 - [ ] No CI, coverage, packaging test, or Python 3.11/3.12 run yet.
 - [ ] No real external third-party adapter has been installed via an actual built wheel; entry-point loading is monkeypatch-tested only.
 - [ ] No `LICENSE`, changelog, contribution guide, security policy, or release process.
@@ -112,8 +112,8 @@ These are not code tasks, but they affect everything below.
 
 - [ ] Add per-turn timeout/deadline in `HarnessInput.metadata` or a typed `TurnOptions`; enforce in runtime and/or adapters.
 - [ ] Define stop-with-active-turn timeout so a stuck adapter cannot hang `stop()` forever.
-- [ ] Decide and document semantics for queued follow-up turns when `stop()` is called: currently they are dropped silently; either emit terminal `ABORTED` events per accepted queued turn or explicitly document/justify dropping.
-- [ ] Ensure pending approvals/interactions are cancelled on abort/stop and add tests (approval handler blocked forever while abort/stop occurs).
+- [x] Decide and document semantics for queued follow-up turns when `stop()` is called: currently they are dropped silently; either emit terminal `ABORTED` events per accepted queued turn or explicitly document/justify dropping. (2026-12-26: `stop()` drops accepted queued follow-ups without terminal events; documented in `docs/architecture.md` and adapter docs, and enforced by conformance `stop_during_active_turn_aborts_and_closes`.)
+- [x] Ensure pending approvals/interactions are cancelled on abort/stop and add tests (approval handler blocked forever while abort/stop occurs). (2026-12-26: `BaseHarness` cancels pending host callbacks on abort; conformance abort-pending-approval/user-input checks plus mock/openjiuwen/Codex/Claude/DeepSeek/ACP integration tests cover allow/deny/missing/exception/cancel/abort paths.)
 - [ ] Add cancellation tests for all adapter hooks: `_run_turn` awaiting network, `_abort` raising, `_close` raising.
 - [ ] Ensure `BaseHarness.stop()` can complete while a full event buffer has a slow/no consumer, or document/handle the backpressure limitation with a bounded shutdown path.
 - [ ] Add test for `stop()` racing with natural turn completion, abort-request racing completion, and duplicate terminal prevention (some exist; add explicit timeout paths).
@@ -121,9 +121,9 @@ These are not code tasks, but they affect everything below.
 
 ### A2. Lifecycle gaps (P1)
 
-- [ ] Decide whether `start()` after `STOPPED`/`FAILED` is forbidden forever (current: NEW→IDLE→STOPPED only) or supported by creating a new cycle; document and test.
-- [ ] Decide if `HarnessState.PAUSED` and `FAILED` will be implemented or removed from the public state machine; at present pause/resume always raises unsupported and FAILED is not used as a resting state.
-- [ ] Define pause/resume contract for adapters that can support it (state transitions, queued input, event semantics); mock should implement or contract should keep it explicitly optional.
+- [x] Decide whether `start()` after `STOPPED`/`FAILED` is forbidden forever (current: NEW→IDLE→STOPPED only) or supported by creating a new cycle; document and test. (2026-12-26: one cycle per harness is the contract; starting after `STOPPED` raises `StateError`, covered by conformance start/stop and stop-before-start checks, and the state machine is documented in README/architecture.)
+- [x] Decide if `HarnessState.PAUSED` and `FAILED` will be implemented or removed from the public state machine; at present pause/resume always raises unsupported and FAILED is not used as a resting state. (2026-12-26: both remain implemented and documented: `PAUSED` is used by pause-capable adapters such as mock; `FAILED` is the supervisor-failure resting state in README/architecture.)
+- [x] Define pause/resume contract for adapters that can support it (state transitions, queued input, event semantics); mock should implement or contract should keep it explicitly optional. (2026-12-26: `BaseHarness` pause gate + `PAUSED` state, mock pause/resume, conformance checks for pause/abort/stop while paused, and mock docs cover the contract.)
 - [ ] Define what happens to in-flight turn streams and queued turns on unexpected supervisor failure.
 - [ ] Add tests for direct `Harness` implementations that do not subclass `BaseHarness`, including validation errors.
 
@@ -148,7 +148,7 @@ These are not code tasks, but they affect everything below.
 - [ ] Add schema/version metadata to event envelopes or codec; define compatibility policy for unknown payload types.
 - [ ] Decide whether raw/telemetry frames should be filterable at runtime (openJiuwen ignores `context.usage`/`tracer_*`; mock has none).
 - [ ] Add tests for `RawEvent` roundtrip, unknown raw fields, large payload truncation limits, and codec backward compatibility.
-- [ ] Audit `EventChannel.turn_events()` wrong-turn-id behavior (currently consumes up to first STARTED then raises); document and test all variants.
+- [x] Audit `EventChannel.turn_events()` wrong-turn-id behavior (currently consumes up to first STARTED then raises); document and test all variants. (2026-12-26: behavior documented in `EventChannel.turn_events` and covered by `test_turn_events_rejects_wrong_turn_id`.)
 - [ ] Add explicit error taxonomy/consistency check across adapters (codes/categories).
 - [ ] Add platform/version compatibility policy for checkpoints and resume policy semantics.
 
@@ -377,7 +377,7 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 ### G2. Additional harnesses to add after the first four
 
 - [ ] **Gemini CLI** (native ACP; lower effort).
-- [ ] **OpenCode** (ACP; popular open-source coding agent).
+- [x] **OpenCode** (ACP; popular open-source coding agent) — covered by the generic `acp` adapter; live-validated against OpenCode 2.1.4 (`opencode acp`) for plain turn and checkpoint resume on 2026-12-26; no dedicated adapter needed.
 - [ ] **OpenHands** (ACP; sandboxed SWE agent).
 - [ ] **Goose** (ACP; provider-agnostic).
 - [ ] **GitHub Copilot CLI** (ACP preview; enterprise demand).
@@ -388,7 +388,7 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 - [ ] **Microsoft Agent Framework** adapter (Python/.NET, Azure, durable workflows) if enterprise target.
 - [ ] **LangGraph** adapter only if durable graph workflows are a first-class requirement (semantics differ from single-agent harness).
 - [ ] **Mastra** adapter only if TypeScript-first users demand it.
-- [ ] Do **not** add AutoGen/Semantic Kernel separately (superseded by Microsoft Agent Framework); do not add raw model SDKs as harness adapters.
+- [x] Do **not** add AutoGen/Semantic Kernel separately (superseded by Microsoft Agent Framework); do not add raw model SDKs as harness adapters. (Followed as of 2026-12-26: built-ins are mock, openjiuwen, Claude, Codex, DeepSeek, ACP; no raw model SDK adapters were added.)
 
 ---
 
@@ -413,14 +413,14 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 - [ ] Define portable host-tool gateway (`context.tools` equivalent) with JSON Schema, async execution, cancellation, result limits, and policy evaluation.
 - [ ] MCP server policy: allowlist/denylist tools, timeout, auth/headers, server isolation, health checks, secret handling.
 - [ ] Approval policy model (ask/allow/deny rules, persistence scope, session vs per-call), interactive approval UI/CLI path.
-- [ ] Ensure default-deny on missing/broken handlers for every adapter; test across adapters.
+- [x] Ensure default-deny on missing/broken handlers for every adapter; test across adapters. (2026-12-26: `BaseHarness.request_approval`/`request_user_input` fail closed; conformance missing/exception checks plus dedicated Codex/DeepSeek/ACP/Claude/openjiuwen/mock tests cover all adapters.)
 - [ ] Sandbox/workspace policy normalization (read-only, workspace-write, full-access, custom roots) with explicit capability mapping; never silently weaken a requested policy.
 - [ ] Skill installation: portable skill bundles; adapter-specific target directories; conflict handling (`skip`/`replace`); cleanup semantics.
 
 ### Security and privacy
 
 - [ ] Threat model: prompt injection via tools/MCP, malicious workspace files, credential exfiltration, path traversal, unsafe defaults.
-- [ ] Secret redaction tests across errors/diagnostics/raw events/logs; never log config objects containing keys (`api_key` fields must stay `repr=False`).
+- [x] Secret redaction tests across errors/diagnostics/raw events/logs; never log config objects containing keys (`api_key` fields must stay `repr=False`). (2026-12-26: repr-hidden secrets and redaction/leakage tests exist across mock/openjiuwen/Claude/Codex/DeepSeek/ACP.)
 - [ ] Credential storage guidance; no secrets in checkpoints/events; optional environment allowlist for child processes.
 - [ ] Filesystem permissions for checkpoint DB and logs; Windows/Linux differences.
 - [ ] Dependency/supply-chain scanning; pin/hash optional extras; security review before public release.
@@ -446,11 +446,11 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 
 - [ ] Expand CLI: `init`/config file, `doctor`, `harnesses`, `capabilities`, `run` (single-turn, streaming, `--resume <checkpoint>`, interactive approvals), `sessions` (`list`/`show`/`delete` once supported), `validate-harness`.
 - [ ] Add `--config`/env handling and clear precedence; interactive approval prompt; `--dangerously-auto-approve` naming instead of ambiguous `--approve-tools` if appropriate.
-- [ ] Human output: separate stderr for tool/approval logs, avoid mixed blank lines, color optional, Windows terminal compatibility.
-- [ ] JSON output: stable NDJSON schema, no library logs on stdout, tested with openJiuwen.
-- [ ] Adapter install helper (`hd install openjiuwen`? or docs only) and clear missing-dependency errors.
+- [x] Human output: separate stderr for tool/approval logs, avoid mixed blank lines, color optional, Windows terminal compatibility. (2026-12-26: CLI writes answer text to stdout and tool/failure notices to stderr with no color dependency; human/JSON/failure/tool tests pass; Windows is the exercised platform.)
+- [x] JSON output: stable NDJSON schema, no library logs on stdout, tested with openJiuwen. (2026-12-26: NDJSON uses `event_to_dict`; CLI JSON tests cover stable envelopes; openJiuwen logging routing tests verify console/stdout cleanliness.)
+- [x] Adapter install helper (`hd install openjiuwen`? or docs only) and clear missing-dependency errors. (2026-12-26: docs-only path chosen; optional extras documented in README/examples; openJiuwen/Claude/DeepSeek loaders raise `ConfigurationError` with install commands and Codex/ACP raise clear executable/config errors.)
 - [ ] Docs site or MkDocs; quickstarts per adapter; migration from other tools; FAQ; troubleshooting (optional dependency install, auth, logs, checkpoints).
-- [ ] More examples: custom adapter template, checkpoint handoff, MCP stdio/HTTP, approval policy, live DeepSeek run, multi-turn CLI.
+- [ ] More examples: custom adapter template, checkpoint handoff, MCP stdio/HTTP, approval policy, live DeepSeek run, multi-turn CLI. Progress (2026-12-26): approval policy example, MCP stdio example, DeepSeek/ACP example profiles, live DeepSeek/OpenCode validation, and a minimal ACP agent template exist; custom adapter template, checkpoint handoff, MCP HTTP example, and multi-turn CLI remain open.
 - [ ] `CONTRIBUTING.md`, architecture diagrams, ADR index, changelog, release notes, roadmap sync with this plan.
 - [ ] Add shell completion and a concise `hd help`/error-code reference; keep argparse or adopt a CLI library only if justified by complexity.
 - [ ] Add a local web UI/dashboard prototype? Decide whether UI is in scope or explicitly deferred; if built, consume the wire protocol, not internal APIs.
@@ -518,7 +518,7 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 
 - [ ] Add fault-injection fixtures: connection reset mid-stream, malformed JSON/SSE/JSON-RPC frames, 401/403/429/5xx responses, slow/hanging requests, duplicate or out-of-order notifications, server crash, missing final frame.
 - [ ] Define retry/backoff policy: which errors are retryable, max attempts, jitter, Retry-After handling, idempotency requirements, and no automatic retry after non-idempotent side effects.
-- [ ] Implement rate-limit awareness and clear quota/rate-limit error categories across adapters.
+- [x] Implement rate-limit awareness and clear quota/rate-limit error categories across adapters. (2026-12-26: openjiuwen, Claude, Codex, DeepSeek, and ACP classify 429/rate-limit failures with rate-limit codes/categories and tests; mock has no provider calls.)
 - [ ] Test crash/restart recovery for runtime + adapters: in-flight turns, queued turns, pending approvals, MCP servers, checkpoints, orphaned child processes.
 - [ ] Add resource cleanup on `KeyboardInterrupt`/SIGINT/SIGTERM/Windows Ctrl+Break; kill subprocess trees/job objects; remove temp homes/worktrees/checkpoints if configured.
 - [ ] Test disk-full, read-only workspace, locked SQLite DB, corrupted checkpoint DB, missing logs directory, and unwritable default paths.
@@ -686,26 +686,26 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 ### Test pyramid
 
 - [ ] Unit tests for every module with pure logic (config validation, codec, result normalization, registry, policy).
-- [ ] Contract suite executed against every adapter (mock, openjiuwen, Claude, Codex, DeepSeek, ACP, future).
-- [ ] Deterministic protocol fixtures: fake OpenAI server, fake MCP server, fake app-server (Codex), fake ACP agent, fake Claude CLI/SDK, fake DSH JSON-RPC.
-- [ ] Opt-in live tests per real harness with env-based credentials; skip cleanly when absent; never store secrets.
+- [x] Contract suite executed against every adapter (mock, openjiuwen, Claude, Codex, DeepSeek, ACP, future). (2026-12-26: all six current adapters run the packaged 28-check `ALL_CHECKS` suite through their conformance profiles; future adapters use `harnessdeck.testing`.)
+- [x] Deterministic protocol fixtures: fake OpenAI server, fake MCP server, fake app-server (Codex), fake ACP agent, fake Claude CLI/SDK, fake DSH JSON-RPC. (2026-12-26: fake OpenAI server + stdio/HTTP MCP fixtures, fake Claude SDK, fake Codex app-server, fake DSH JSON-RPC runtime, and fake ACP agent live under `tests/integration/fixtures/`.)
+- [x] Opt-in live tests per real harness with env-based credentials; skip cleanly when absent; never store secrets. (2026-12-26: openjiuwen, Claude, Codex, DeepSeek, and ACP live modules are env-gated and skip cleanly; DeepSeek and OpenCode ACP live runs passed; Claude/Codex successful model turns still await authentication.)
 - [ ] Real package/entry-point installation tests in clean venvs.
 - [ ] CI matrix: Python 3.11/3.12/3.13 × Windows/Linux (and macOS where runners exist); optional dependencies installed selectively; live job separate/gated.
 - [ ] Coverage target and reporting; tests for docs code blocks where possible.
 
 ### Specific missing tests to add now
 
-- [ ] `checkpoint_db_path` missing file with `REQUIRE` → `CheckpointError` (code path exists; add explicit test).
-- [ ] openJiuwen checkpoint engine cleanup/resource leak check.
-- [ ] `RunnerLease` concurrent harnesses, failure, separate loops.
-- [ ] MCP failure/unmount/process cleanup; Streamable HTTP.
+- [x] `checkpoint_db_path` missing file with `REQUIRE` → `CheckpointError` (code path exists; add explicit test). (2026-12-26: covered by `test_require_missing_checkpoint_store_fails_before_startup`.)
+- [x] openJiuwen checkpoint engine cleanup/resource leak check. (2026-12-26: checkpointer pool + `dispose_checkpointer`; unit `test_dispose_checkpointer_disposes_engine` and integration `test_checkpointer_is_disposed_when_harness_stops` / shared-store tests pass.)
+- [x] `RunnerLease` concurrent harnesses, failure, separate loops. (2026-12-26: unit tests cover start/release, start=false, start failure, acquire cancellation, shared external runner, stop failure, event-loop reset, and atexit stop; `test_multiple_harnesses_share_runner_and_sqlite_store` covers concurrency.)
+- [x] MCP failure/unmount/process cleanup; Streamable HTTP. (2026-12-26: `test_openjiuwen_mcp.py` covers stdio termination on close, partial-mount cleanup, handshake-timeout cleanup, duplicate names, Streamable HTTP round trip with auth, wrong auth, and unreachable endpoints.)
 - [ ] Backpressure with `event_buffer_capacity=1` and slow consumer, including stop behavior.
 - [ ] Approval handler exception/mismatch/timeout/cancel during abort/stop.
 - [ ] Direct `Harness` implementation validation through `Runtime.open`.
 - [ ] Entry point real-wheel discovery + name mismatch behavior.
 - [ ] Stale docs/terminology scan (optional CI grep for `driver` outside ADR/history).
 - [ ] Flakiness policy for live tests (retry policy, timeouts, token budget, model pin).
-- [ ] Untrusted `checkpoint.data` tests: arbitrary `checkpoint_db_path`, path traversal, malformed checkpoint JSON, mismatched ownership.
+- [x] Untrusted `checkpoint.data` tests: arbitrary `checkpoint_db_path`, path traversal, malformed checkpoint JSON, mismatched ownership. (2026-12-26: openjiuwen legacy path never-followed/fingerprint/malformed-metadata tests plus ownership/identity validation and malformed checkpoint tests across conformance and Claude/Codex/DeepSeek/ACP/OpenJiuwen.)
 - [ ] Auth/TLS/proxy tests: invalid key, expired token, custom CA, HTTP(S)_PROXY, NO_PROXY, non-ASCII credentials failure paths (without logging secrets).
 - [ ] Fault-injection tests for every transport: truncated SSE/NDJSON/JSON-RPC, duplicate terminal, unknown event types, out-of-order updates, slow consumer, dropped connection.
 - [ ] Process-cleanup tests: MCP stdio child termination, openJiuwen Runner stop, orphan detection, Ctrl+C/SIGTERM/Windows interrupt behavior.
@@ -722,7 +722,7 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 ### Milestone 0.1 — Discovery and feasibility spikes (next)
 
 - [ ] Workstream P: 5–10 user interviews, personas, use-case catalog, requirements register v0, competitive matrix and written differentiation.
-- [ ] Time-boxed SDK feasibility spikes for Claude (`claude_agent_sdk`), Codex (`codex app-server`), DeepSeek Harness (`deepseek-harness-sdk`), and one ACP agent; record auth/approval/streaming/resume gaps.
+- [x] Time-boxed SDK feasibility spikes for Claude (`claude_agent_sdk`), Codex (`codex app-server`), DeepSeek Harness (`deepseek-harness-sdk`), and one ACP agent; record auth/approval/streaming/resume gaps. (2026-12-26: completed through Workstreams D/E/F/G1; auth, capabilities, and gaps are documented in `docs/harnesses/{claude,codex,deepseek,acp}.md` and plan notes.)
 - [ ] Workstream S: first domain model/glossary, ID and state-machine decisions; ADR for domain model.
 - [ ] Lock scope decisions: hosted service (H) yes/no/later, workflow/teams/memory (L), sandbox abstraction (Q), routing/triggers (R), first release target, license.
 - [ ] Add risk-register owners and estimates; select next adapter from evidence, not assumption.
@@ -736,12 +736,12 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 
 ### Milestone 0.3 — Claude harness adapter
 
-- [ ] Complete Workstream D, including approvals, resume/fork, live tests, docs.
-- [ ] Exit criteria: same contract suite passes for `mock`, `openjiuwen`, `claude`; live smoke documented.
+- [x] Complete Workstream D, including approvals, resume/fork, live tests, docs. (2026-12-26: all Workstream D items are checked; opt-in live tests are in place; a real bounded Claude CLI smoke reached provider 403 and was safely classified; a successful authenticated live model turn still awaits Claude auth.)
+- [x] Exit criteria: same contract suite passes for `mock`, `openjiuwen`, `claude`; live smoke documented. (2026-12-26: contract suite passes for all six current adapters; bounded real Claude CLI smoke reached provider 403 and was safely classified; an authenticated live model turn remains pending.)
 
 ### Milestone 0.4 — Codex harness adapter
 
-- [ ] Complete Workstream E with app-server transport, approvals, dynamic tools, resume.
+- [x] Complete Workstream E with app-server transport, approvals, dynamic tools, resume. (2026-12-26: all Workstream E items are checked; fake-app-server conformance/integration and opt-in live tests are in place; a successful authenticated live Codex model turn still awaits Codex auth.)
 - [ ] Exit criteria: three real adapters + mock; CI matrix green.
 
 ### Milestone 0.5 — DeepSeek Harness adapter + generic ACP
@@ -976,7 +976,7 @@ Use this checklist when reviewing whether the plan covers every dimension, not o
 
 ### Open questions for the product owner
 
-- [ ] Which adapter is next: **Claude or Codex**? (Recommendation: Claude first for personal/enterprise coding usage; Codex second.)
+- [x] Which adapter is next: **Claude or Codex**? (Recommendation: Claude first for personal/enterprise coding usage; Codex second.) — resolved by execution (2026-12-26): Claude, Codex, DeepSeek Harness, and generic ACP are implemented in that order.
 - [ ] Should adapters be separate distributions immediately, or stay extras in one wheel until v0.4?
 - [ ] License choice.
 - [ ] First release target: local CLI + Python SDK, or hosted service/daemon?
@@ -996,18 +996,18 @@ Use this checklist when reviewing whether the plan covers every dimension, not o
 
 ## 26. Definition of done for any harness adapter
 
-- [ ] Package under `harnesses/<name>/` with one primary class per module and meaningful file names.
-- [ ] `adapter.py` exposes `HarnessInfo` + `create(config)`; no vendor imports at module import time.
-- [ ] Config validation with clear `ConfigurationError`; secrets have `repr=False` and never enter events/checkpoints.
-- [ ] `Harness` implementation subclasses `BaseHarness` (or implements and tests the full protocol).
-- [ ] Capability card matches actual tested behavior; unsupported operations raise `UnsupportedCapabilityError`.
-- [ ] Lifecycle: `NEW → IDLE → RUNNING → IDLE → STOPPED`; idempotent/concurrent stop; startup failure cleanup.
-- [ ] Turns: normalized stream; exactly one terminal event; no adapter events after terminal; safe errors.
-- [ ] Interactions: approval allow/deny/missing-handler/exception/cancel; fail closed.
-- [ ] Steering/abort/model controls/checkpoints only if implemented and tested; otherwise absent from capabilities.
-- [ ] Unit tests for config/logic without vendor SDK; deterministic integration tests; opt-in live tests.
-- [ ] Contract suite passes; reusable conformance checks updated if needed.
-- [ ] Adapter docs, README capability row, architecture table, changelog, and example updated.
+- [x] Package under `harnesses/<name>/` with one primary class per module and meaningful file names. (2026-12-26: satisfied by all built-in adapters.)
+- [x] `adapter.py` exposes `HarnessInfo` + `create(config)`; no vendor imports at module import time. (2026-12-26: satisfied by all built-in adapters; vendor SDKs load lazily/inside adapter runtime code.)
+- [x] Config validation with clear `ConfigurationError`; secrets have `repr=False` and never enter events/checkpoints. (2026-12-26: satisfied by all built-in adapters with config/redaction tests.)
+- [x] `Harness` implementation subclasses `BaseHarness` (or implements and tests the full protocol). (2026-12-26: all built-in harness implementations subclass `BaseHarness`.)
+- [x] Capability card matches actual tested behavior; unsupported operations raise `UnsupportedCapabilityError`. (2026-12-26: capability assertions and conformance unsupported-operation checks pass for all built-in adapters.)
+- [x] Lifecycle: `NEW → IDLE → RUNNING → IDLE → STOPPED`; idempotent/concurrent stop; startup failure cleanup. (2026-12-26: conformance lifecycle/stop checks and adapter startup-failure tests pass for all built-ins.)
+- [x] Turns: normalized stream; exactly one terminal event; no adapter events after terminal; safe errors. (2026-12-26: conformance turn/invariant checks and adapter failure tests pass for all built-ins.)
+- [x] Interactions: approval allow/deny/missing-handler/exception/cancel; fail closed. (2026-12-26: conformance and adapter interaction tests cover all built-ins.)
+- [x] Steering/abort/model controls/checkpoints only if implemented and tested; otherwise absent from capabilities. (2026-12-26: capability cards, conformance capability-gated checks, and unit metadata tests cover all built-ins.)
+- [x] Unit tests for config/logic without vendor SDK; deterministic integration tests; opt-in live tests. (2026-12-26: each built-in adapter has unit tests, deterministic fake/fixture integration tests, conformance profile, and env-gated live tests.)
+- [x] Contract suite passes; reusable conformance checks updated if needed. (2026-12-26: all six built-in adapters pass the 28-check `ALL_CHECKS` suite; kit guards updated for adapters without abort/HostTools.)
+- [ ] Adapter docs, README capability row, architecture table, changelog, and example updated. Progress (2026-12-26): docs, README capability rows, architecture table, plan notes, and example profiles are updated for openjiuwen/Claude/Codex/DeepSeek/ACP; `CHANGELOG.md` is still absent.
 - [ ] `ruff`, `mypy --strict`, full pytest suite, and clean-install smoke test pass.
 - [ ] Child processes, temp homes, checkpoints, logs, MCP servers, and resources are cleaned up.
 - [ ] Auth failures, rate limits/429, 5xx, timeouts, TLS/proxy/custom-CA behavior are mapped and tested; no retries after unsafe side effects.

@@ -68,7 +68,7 @@ VS Code agent harnesses):
 | `state` | `NEW`, `IDLE`, `RUNNING`, `PAUSED`, `STOPPED`, `FAILED` |
 | `native_session_id` | harness-native session/thread ID after startup |
 | `start(context)` | validate host capabilities, open session, settle in `IDLE` |
-| `stop()` | idempotent shutdown; aborts active work when necessary |
+| `stop()` | idempotent shutdown; aborts active work when necessary and drops accepted queued follow-ups without emitting turn events for them |
 | `send(input, mode)` | accept `AUTO`, `FOLLOW_UP`, or `STEER`; returns `SendReceipt` |
 | `events()` / `turn_events(turn_id)` | ordered observation stream(s) |
 | `abort(mode)` | request `GRACEFUL` or `FORCE` cancellation |
