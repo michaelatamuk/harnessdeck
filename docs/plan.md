@@ -293,7 +293,7 @@ Build under `src/harnessdeck/harnesses/claude/` with lazy `claude_agent_sdk` imp
 - [x] Permissions: `can_use_tool` → host `ApprovalRequest`/`ApprovalResponse`; normalized `mcp__harnessdeck__*` tool names; fail closed without handler; permission mode and allow/deny lists forwarded; HostTools pre-approved unless `require_tool_approval=True` (2026-12-26).
 - [x] Hooks: `config["hooks"]` callbacks wrapped to emit redacted `RawEvent(name="hook")` observations after callback execution; no raw hook input/output in events (2026-12-26).
 - [x] Steering: not advertised (streaming input mode not used for mid-turn steering) (2026-12-26).
-- [x] Abort: `ClaudeSDKClient.interrupt()` with abort-event racing, bounded result grace, and single terminal `ABORTED` event; follow-up recovery tested (2026-12-26).
+- [x] Abort: graceful `ClaudeSDKClient.interrupt()` and `FORCE_ABORT` via immediate client disconnect/reconnect; abort-event racing, bounded result grace, single terminal `ABORTED` event, and follow-up recovery tested (2026-12-26).
 - [x] Model controls: configured `models` discovery and `set_model(model=...)` via `client.set_model`; effort selection rejected; selected model restored from checkpoint; no provider catalog query (2026-12-26).
 - [x] Checkpoints: opaque Claude session UUID + resume/fork rules; delete makes old checkpoints stale; unsupported combinations (`continue_conversation` with resume, fork without resume) rejected (2026-12-26).
 
@@ -301,7 +301,7 @@ Build under `src/harnessdeck/harnesses/claude/` with lazy `claude_agent_sdk` imp
 
 - [x] Unit tests for metadata and config validation without importing the SDK (`tests/unit/claude/test_claude_config.py`) (2026-12-26).
 - [x] Deterministic fake Claude SDK boundary using real SDK option/message dataclasses; all 28 packaged `ALL_CHECKS` conformance checks pass; additional feature/session/option tests pass (2026-12-26).
-- [x] Opt-in live tests added (`tests/integration/claude/test_claude_live.py`, gated by `HARNESSDECK_CLAUDE_LIVE=1`); automated live model run requires valid Claude auth (real bounded CLI smoke reached provider 403 and was safely classified) (2026-12-26).
+- [x] Opt-in live tests added (`test_claude_live.py` for plain turn/HostTool/follow-up/resume/fork/delete; `test_claude_live_controls.py` for graceful/force abort and approval allow/deny), gated by `HARNESSDECK_CLAUDE_LIVE=1`; automated live model run requires valid Claude auth (real bounded CLI smoke reached provider 403 and was safely classified) (2026-12-26).
 - [x] Settings isolation test: default `setting_sources=[]`, explicit `claude_config_dir` → `CLAUDE_CONFIG_DIR`, no implicit user/project settings loading (2026-12-26).
 - [x] Windows process test: bundled Windows `claude.exe` started via the real SDK in an adapter smoke; fake-SDK tests cover process contract without platform CLIs. Cross-platform live process matrix remains environment-dependent (2026-12-26).
 - [x] Adapter docs (`docs/harnesses/claude.md`) cover config, skills/agents/hooks/MCP, auth, examples, limitations, and tests (2026-12-26).

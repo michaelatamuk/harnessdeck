@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from ...core.enums.operations.abort_mode import AbortMode
+from ...core.enums.operations.capability import Capability
 from ...core.errors.harness.harness_turn_error import HarnessTurnError
 from ...core.models.harness.harness_context import HarnessContext
 from ...core.models.model.model_option import ModelOption
@@ -49,7 +50,10 @@ class ClaudeHarness(BaseHarness):
     async def _abort(self, turn: ActiveTurn, mode: AbortMode) -> None:
         turn.abort_mode = mode
         turn.abort_event.set()
-        await self._connection.interrupt()
+        if mode is AbortMode.FORCE and self.info.supports(Capability.FORCE_ABORT):
+            await self._connection.force_abort()
+        else:
+            await self._connection.interrupt()
 
     async def _close(self) -> None:
         await self._connection.close()

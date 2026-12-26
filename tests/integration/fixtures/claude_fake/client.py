@@ -46,6 +46,7 @@ class FakeClaudeClient:
 
     async def disconnect(self) -> None:
         self.connected = False
+        self._interrupted.set()
 
     async def query(self, prompt: str, session_id: str = "default") -> None:
         if not self.connected:

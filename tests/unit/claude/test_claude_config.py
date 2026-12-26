@@ -20,6 +20,7 @@ def test_claude_metadata_does_not_import_sdk() -> None:
     assert adapter.info.capabilities == frozenset(
         {
             Capability.GRACEFUL_ABORT,
+            Capability.FORCE_ABORT,
             Capability.CHECKPOINT,
             Capability.PERSISTENT_SESSION,
             Capability.DELETE_SESSION,

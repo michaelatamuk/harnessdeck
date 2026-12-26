@@ -95,7 +95,7 @@ async for envelope in session.turn_events(receipt.turn_id):
 |---|---|---|
 | `mock` | Built in, fully tested | Streaming, steer, abort, pause/resume, tool lifecycle, approvals, user input, checkpoint/resume, model selection |
 | `openjiuwen` | Implemented, integration-tested, live-tested | Real openJiuwen `ReActAgent`; streaming, usage, native + MCP tools (stdio and Streamable HTTP), tool lifecycle, steering, graceful abort, host approvals and user input, model/reasoning selection, local + remote skills, durable SQLite checkpoint/resume/delete, structured/safe errors |
-| `claude` | Implemented, fake-SDK conformance-tested, live opt-in | Claude Agent SDK (`ClaudeSDKClient`); streamed text/reasoning, HostTool in-process MCP, portable MCP, approvals via `can_use_tool`, hooks, agents/skills/sandbox config, structured output/budgets config, session resume/fork/delete, model selection; steering/pause/force abort/user input not advertised |
+| `claude` | Implemented, fake-SDK conformance-tested, live opt-in | Claude Agent SDK (`ClaudeSDKClient`); streamed text/reasoning, HostTool in-process MCP, portable MCP, approvals via `can_use_tool`, hooks, agents/skills/sandbox config, structured output/budgets config, session resume/fork/delete, model selection, graceful + force abort; steering/pause/user input not advertised |
 | `codex` | Planned | Codex app-server JSON-RPC / `openai-codex` adapter |
 | `deepseek` | Planned | DeepSeek Harness SDK adapter |
 | `acp` | Planned | Generic Agent Client Protocol adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers |

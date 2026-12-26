@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from harnessdeck import (
+    AbortMode,
     ApprovalRequest,
     ApprovalResponse,
     HarnessInput,
+    HarnessState,
     LifecyclePhase,
     OutputChannel,
     OutputEvent,
@@ -105,6 +108,26 @@ async def test_structured_output_thinking_and_hooks(fake_claude: FakeClaudeState
             for item in raw
         )
         assert len(hook_calls) == 1
+    finally:
+        await harness.stop()
+
+
+async def test_force_abort_disconnects_and_reconnects(fake_claude: FakeClaudeState) -> None:
+    harness = ClaudeAdapter().create({})
+    await harness.start(make_context())
+    try:
+        receipt = await harness.send(HarnessInput("slow working request"))
+        collecting = asyncio.create_task(collect_turn(harness, receipt.turn_id, timeout=10))
+        await asyncio.sleep(0.05)
+        await harness.abort(mode=AbortMode.FORCE)
+        events = await asyncio.wait_for(collecting, timeout=10)
+        assert terminal_of(events).phase is TurnPhase.ABORTED
+        assert harness.state is HarnessState.IDLE
+
+        follow_up = await harness.send(HarnessInput("hello after force abort"))
+        terminal = terminal_of(await collect_turn(harness, follow_up.turn_id, timeout=10))
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None and terminal.result.final_text == "Hello from fake!"
     finally:
         await harness.stop()
 

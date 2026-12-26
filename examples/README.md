@@ -70,8 +70,8 @@ application code can pass `model_name`, `model_provider`, `api_key`, `api_base`,
    - `CLAUDE_CONFIG_DIR` — isolated Claude config/session directory
 
 The `user_input` example is not supported on Claude because the adapter does not
-advertise `USER_INPUT`; `turn_control.py` only runs graceful abort (steer,
-pause/resume, and force abort are skipped).
+advertise `USER_INPUT`; `turn_control.py` runs graceful + force abort on Claude
+(steer and pause/resume are skipped).
 
 ## Layout
 
@@ -179,7 +179,7 @@ $env:CLAUDE_ALT_MODEL = "claude-opus-5"         # optional switching target
 python examples/basics/model_control.py --harness claude
 python examples/basics/checkpoint_resume.py --harness claude
 python examples/interactions/approvals.py --harness claude
-python examples/interactions/turn_control.py --harness claude  # graceful abort only
+python examples/interactions/turn_control.py --harness claude  # graceful + force abort
 python examples/mcp/mcp_tools.py --harness claude
 ```
 

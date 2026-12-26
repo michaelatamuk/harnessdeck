@@ -102,6 +102,11 @@ class ClaudeTurnRunner:
                 except StopAsyncIteration:
                     pending = None
                     break
+                except Exception:
+                    if turn.abort_event.is_set():
+                        pending = None
+                        raise TurnAborted("aborted") from None
+                    raise
                 pending = None
                 await mapper.handle(message, state, emit)
                 if isinstance(message, self._sdk["ResultMessage"]):

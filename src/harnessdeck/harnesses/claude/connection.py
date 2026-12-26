@@ -164,6 +164,15 @@ class ClaudeConnection:
             with suppress(Exception):
                 await client.interrupt()
 
+    async def force_abort(self) -> None:
+        """Drop the client/CLI process; the next turn reconnects lazily."""
+
+        client = self.client
+        self.client = None
+        if client is not None:
+            with suppress(Exception):
+                await client.disconnect()
+
     async def close(self) -> None:
         client = self.client
         self.client = None

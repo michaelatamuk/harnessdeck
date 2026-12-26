@@ -14,6 +14,7 @@ CLAUDE_HARNESS_INFO = HarnessInfo(
     capabilities=frozenset(
         {
             Capability.GRACEFUL_ABORT,
+            Capability.FORCE_ABORT,
             Capability.CHECKPOINT,
             Capability.PERSISTENT_SESSION,
             Capability.DELETE_SESSION,

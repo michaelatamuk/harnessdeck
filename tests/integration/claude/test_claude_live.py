@@ -145,4 +145,23 @@ async def test_claude_live_resume(tmp_path: Path) -> None:
         assert "COBALT-LIVE" in (terminal.result.final_text or "")
     finally:
         await second.stop()
+
+    forked = ClaudeAdapter().create({**config, "fork_session": True})
+    await forked.start(
+        _context(
+            agent_id="claude-live-agent",
+            host_session_id="claude-live-fork",
+            checkpoint=checkpoint,
+            resume_policy=ResumePolicy.REQUIRE,
+        )
+    )
+    try:
+        assert forked.native_session_id != native_id
+        receipt = await forked.send(HarnessInput("Reply with exactly: FORK-OK"))
+        terminal = terminal_of(
+            await collect_turn(forked, receipt.turn_id, timeout=CONTRACT_TIMEOUT_S)
+        )
+        assert terminal.phase is TurnPhase.FINISHED
+    finally:
+        await forked.stop()
         await asyncio.sleep(0)

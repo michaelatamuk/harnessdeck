@@ -37,7 +37,8 @@ API-key environment.
 |---|---|
 | `steer` | No - not advertised |
 | `graceful_abort` | Yes - `ClaudeSDKClient.interrupt()`, reconciled to one `ABORTED` terminal event |
-| `force_abort` / `pause_resume` | No - not advertised |
+| `force_abort` | Yes - disconnects the Claude client/CLI immediately and reconnects lazily on the next turn |
+| `pause_resume` | No - not advertised |
 | `checkpoint` / `persistent_session` | Yes - Claude session UUID; resume via `options.resume`; optional fork via `fork_session` |
 | `delete_session` | Yes - removes the Claude transcript/subagent files and starts a fresh native session UUID |
 | `host_tools` | Yes - portable `HostTool`s become an in-process SDK MCP server named `harnessdeck` |
@@ -185,18 +186,19 @@ because Claude's adapter does not advertise `USER_INPUT`.
 - `.../test_claude_features.py` - tool lifecycle, approval routing, structured
   output, thinking deltas, hooks, result error classification.
 - `.../test_claude_sessions.py` - resume/fork/delete and model selection.
-- `.../test_claude_live.py` - opt-in live tests gated by
-  `HARNESSDECK_CLAUDE_LIVE=1`.
+- `.../test_claude_live.py` and `test_claude_live_controls.py` - opt-in live
+  tests gated by `HARNESSDECK_CLAUDE_LIVE=1` (plain turn, HostTool, follow-up,
+  resume/fork/delete, graceful/force abort, approval allow/deny).
 
 Full offline suite passes on openJiuwen `0.1.19` and `0.1.23.post1` plus the
-Claude fake-SDK suite: **386 passed, 2 skipped** (both opt-in live modules).
+Claude fake-SDK suite: **387 passed, 3 skipped** (opt-in live modules).
 
 ## Known limitations
 
 - **Single-agent session:** Claude native subagents (`agents`) are passed
   through as Claude definitions; their events are not mapped to a portable
   team/subagent contract.
-- **No steering, pause/resume, force abort, or user input** are advertised.
+- **No steering, pause/resume, or user input** are advertised.
 - **Model controls are configured-list only:** `list_models()` does not query
   a provider; `set_model(effort=...)` is rejected (use static `effort`).
 - **MCP config limits:** per-server `cwd` and `timeout_s` are rejected.
