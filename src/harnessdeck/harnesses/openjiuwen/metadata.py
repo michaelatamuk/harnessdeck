@@ -20,6 +20,7 @@ OPENJIUWEN_HARNESS_INFO = HarnessInfo(
             Capability.DELETE_SESSION,
             Capability.HOST_TOOLS,
             Capability.MCP_TOOLS,
+            Capability.STRUCTURED_OUTPUT,
             Capability.MODEL_SELECTION,
             Capability.MODEL_DISCOVERY,
         }

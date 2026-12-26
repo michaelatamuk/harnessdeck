@@ -97,7 +97,7 @@ Add `--json` to `hd run` for newline-delimited JSON events. `hdeck` and `python 
 | [`claude`](docs/harnesses/claude.md) | Claude Code via official `claude-agent-sdk` | `.[claude]` | Structured output, budgets, hooks, host tools, MCP |
 | [`codex`](docs/harnesses/codex.md) | Codex CLI via `codex app-server` JSON-RPC | Codex CLI 0.180.0+ | Steering, dynamic host tools, MCP, structured output |
 | [`deepseek`](docs/harnesses/deepseek.md) | DeepSeek's DSH runtime via pinned SDK preview | `.[deepseek]` + `DSH_HOME` | Native DSH sessions, MCP, approvals, user questions |
-| [`openjiuwen`](docs/harnesses/openjiuwen.md) | openJiuwen `ReActAgent` via Python SDK | `.[openjiuwen]` | Steering, Agent Skills, host tools, MCP, SQLite checkpoints |
+| [`openjiuwen`](docs/harnesses/openjiuwen.md) | openJiuwen `ReActAgent` via Python SDK | `.[openjiuwen]` | Steering, Agent Skills, host tools, MCP, structured output, SQLite checkpoints |
 | [`acp`](docs/harnesses/acp.md) | Any ACP v1 agent over stdio JSON-RPC | An ACP agent command | OpenCode and the ACP ecosystem; ACP v2 is rejected loudly |
 
 Install an extra with `pip install -e ".[name]"`. Codex and ACP use their own CLI/agent installation and native authentication. The `deepseek` adapter wraps DeepSeek's DSH runtime using the pinned `deepseek-harness-sdk==0.3.0rc2` and requires an explicit DSH home.
@@ -121,7 +121,7 @@ Every adapter streams normalized events. The matrix shows what each HarnessDeck 
 | Tool approvals | ✅ | ✅ | ✅ | ✅ | ✅ |
 | User input | — | ✅ | ✅ | ✅ | ✅ |
 | Model selection | ✅ | ✅ | — | ✅ | — |
-| Structured output | ✅ | ✅ | — | — | — |
+| Structured output | ✅ | ✅ | — | ✅ | — |
 | Budgets & hooks | ✅ | — | — | — | — |
 
 **Legend:** ✅ supported · ◐ agent-dependent · — not advertised.

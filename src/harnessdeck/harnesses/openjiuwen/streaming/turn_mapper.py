@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any
 
@@ -202,7 +203,14 @@ class OpenJiuwenTurnMapper:
             if request is not None:
                 state.add_interaction(request)
 
-    async def finalize(self, state: OpenJiuwenTurnState, emit: Emit) -> TurnResult:
+    async def finalize(
+        self,
+        state: OpenJiuwenTurnState,
+        emit: Emit,
+        *,
+        structured_output: Mapping[str, Any] | None = None,
+        structured_required: bool = False,
+    ) -> TurnResult:
         result_type = (state.result_type or "answer").strip().lower()
         final_text = state.answer_output if state.answer_output is not None else state.streamed_answer
 
@@ -234,6 +242,19 @@ class OpenJiuwenTurnMapper:
                 category="harness",
             )
 
+        structured: dict[str, Any] | None = None
+        if structured_output is not None:
+            structured = dict(structured_output)
+            final_text = json.dumps(structured, ensure_ascii=False, sort_keys=True)
+        elif structured_required:
+            raise HarnessTurnError(
+                "openjiuwen finished without submitting a valid result through the "
+                "structured_output tool",
+                code="openjiuwen_structured_output_missing",
+                category="harness",
+                retryable=False,
+            )
+
         if final_text:
             await emit(
                 OutputEvent(
@@ -256,6 +277,7 @@ class OpenJiuwenTurnMapper:
         return TurnResult(
             status=TurnStatus.COMPLETED,
             final_text=final_text,
+            structured_output=structured,
             usage=state.usage,
             finish_reason=state.termination_reason or "end_turn",
             messages=({"role": "assistant", "content": final_text},) if final_text else (),

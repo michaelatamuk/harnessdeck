@@ -35,9 +35,15 @@ from .streaming.rails import (
     make_tool_rail,
 )
 from .streaming.turn_runner import OpenJiuwenTurnRunner
+from .structured_output import (
+    OpenJiuwenStructuredOutputCapture,
+    make_structured_output_rail,
+    make_structured_output_tool,
+)
 from .support.constants import (
     CHECKPOINT_STORE_KIND,
     DEFAULT_SYSTEM_PROMPT,
+    STRUCTURED_OUTPUT_TOOL_NAME,
 )
 from .support.host_tools import to_native_tool
 from .support.runner_lease import OpenJiuwenRunnerLease
@@ -65,6 +71,7 @@ class OpenJiuwenHarness(BaseHarness):
         self._model_name = config.model_name
         self._effort: str | None = None
         self._tool_stream_state = OpenJiuwenToolStreamState()
+        self._structured_capture: OpenJiuwenStructuredOutputCapture | None = None
 
     @property
     def agent(self) -> Any:
@@ -119,6 +126,11 @@ class OpenJiuwenHarness(BaseHarness):
                 remote_skills=self._config.remote_skills,
             )
             self._skills.prepare()
+            self._structured_capture = (
+                OpenJiuwenStructuredOutputCapture(self._config.output_schema)
+                if self._config.output_schema is not None
+                else None
+            )
             self._agent = self._build_agent(context, sdk, model_name=self._model_name)
             self._steering_queue = asyncio.Queue()
             self._register_tools(sdk, context)
@@ -126,6 +138,11 @@ class OpenJiuwenHarness(BaseHarness):
             self._tool_stream_state = OpenJiuwenToolStreamState()
             await self._agent.register_rail(make_tool_rail(sdk, self._tool_stream_state))
             if self._config.require_tool_approval or self._config.allowed_tools is not None:
+                exempt_tools = (
+                    frozenset({STRUCTURED_OUTPUT_TOOL_NAME})
+                    if self._structured_capture is not None
+                    else frozenset()
+                )
                 await self._agent.register_rail(
                     make_tool_policy_rail(
                         sdk,
@@ -133,7 +150,12 @@ class OpenJiuwenHarness(BaseHarness):
                         harness=self,
                         require_approval=self._config.require_tool_approval,
                         allowed_tools=self._config.allowed_tools,
+                        exempt_tools=exempt_tools,
                     )
+                )
+            if self._structured_capture is not None:
+                await self._agent.register_rail(
+                    make_structured_output_rail(sdk, self._structured_capture)
                 )
             for rail in self._config.rails:
                 await self._agent.register_rail(rail)
@@ -150,6 +172,8 @@ class OpenJiuwenHarness(BaseHarness):
     def _register_tools(self, sdk: dict[str, Any], context: HarnessContext) -> None:
         native_tools = [to_native_tool(sdk, tool) for tool in context.tools]
         all_tools = [*native_tools, *self._config.tools]
+        if self._structured_capture is not None:
+            all_tools.append(make_structured_output_tool(sdk, self._structured_capture))
         names: set[str] = set()
         for tool in all_tools:
             card = getattr(tool, "card", None)
@@ -297,6 +321,7 @@ class OpenJiuwenHarness(BaseHarness):
         self._agent = None
         self._session_id = None
         self._steering_queue = None
+        self._structured_capture = None
         if self._lease_held:
             self._lease_held = False
             with suppress(Exception):
@@ -353,6 +378,7 @@ class OpenJiuwenHarness(BaseHarness):
             self._agent = None
             self._session_id = None
             self._steering_queue = None
+            self._structured_capture = None
         if self._lease_held:
             self._lease_held = False
             with suppress(Exception):
@@ -382,6 +408,7 @@ class OpenJiuwenHarness(BaseHarness):
             effort=self._effort,
             approve=self.request_approval,
             ask_user=self.request_user_input,
+            structured_capture=self._structured_capture,
         )
         return await runner.run(turn, emit)
 

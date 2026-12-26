@@ -49,6 +49,11 @@ class _Handler(BaseHTTPRequestHandler):
         last_user = self._last_user_text(messages)
         lowered = last_user.lower()
         has_tool_result = any(message.get("role") == "tool" for message in messages)
+        tool_result_count = sum(
+            1
+            for message in messages
+            if isinstance(message, dict) and message.get("role") == "tool"
+        )
         last_tool_text = ""
         for message in reversed(messages):
             if isinstance(message, dict) and message.get("role") == "tool":
@@ -117,8 +122,18 @@ class _Handler(BaseHTTPRequestHandler):
 
         has_steering = any("STEER-TARGET" in str(message.get("content", "")) for message in messages)
         wants_mcp = "mcp" in lowered
+        wants_structured = "structured" in lowered and "no-structured-please" not in lowered
+        structured_retry = "structured-retry" in lowered
         if has_steering:
             kind = "steered"
+        elif "no-structured-please" in lowered:
+            kind = "text"
+        elif wants_structured and (
+            not has_tool_result or (structured_retry and tool_result_count == 1)
+        ):
+            kind = "structured_tool"
+        elif wants_structured:
+            kind = "structured_result"
         elif has_tool_result and any(
             token in last_tool_text for token in ("denied", "approval", "rejected")
         ):
@@ -138,10 +153,29 @@ class _Handler(BaseHTTPRequestHandler):
 
         tool_name = self._pick_tool_name(body, default="add", prompt=lowered)
         add_args = self._add_args(last_user)
+        structured_args: str | None = None
+        if kind == "structured_tool":
+            if structured_retry and tool_result_count == 0:
+                structured_args = json.dumps({"answer": "not-an-integer"})
+            else:
+                structured_args = json.dumps({"answer": 42})
         if body.get("stream"):
-            self._send_stream(kind, tool_name=tool_name, add_args=add_args)
+            self._send_stream(
+                kind,
+                tool_name=tool_name,
+                add_args=add_args,
+                structured_args=structured_args,
+            )
         else:
-            self._send_json(200, self._completion(kind, tool_name=tool_name, add_args=add_args))
+            self._send_json(
+                200,
+                self._completion(
+                    kind,
+                    tool_name=tool_name,
+                    add_args=add_args,
+                    structured_args=structured_args,
+                ),
+            )
 
     @staticmethod
     def _add_args(prompt: str) -> tuple[int, int]:
@@ -166,6 +200,11 @@ class _Handler(BaseHTTPRequestHandler):
             name = str(function.get("name", ""))
             if name:
                 names.append(name)
+        if "structured" in prompt:
+            for name in names:
+                if "structured" in name.lower():
+                    return name
+            return "structured_output"
         for keyword in ("explode", "blowup", "add"):
             if keyword in prompt:
                 for name in names:
@@ -212,11 +251,36 @@ class _Handler(BaseHTTPRequestHandler):
         return payload
 
     def _completion(
-        self, kind: str, *, tool_name: str = "add", add_args: tuple[int, int] = (1, 2)
+        self,
+        kind: str,
+        *,
+        tool_name: str = "add",
+        add_args: tuple[int, int] = (1, 2),
+        structured_args: str | None = None,
     ) -> dict[str, Any]:
-        arguments = self._tool_arguments(tool_name, add_args)
+        arguments = (
+            structured_args
+            if structured_args is not None
+            else self._tool_arguments(tool_name, add_args)
+        )
         total = add_args[0] + add_args[1]
-        if kind == "tool":
+        if kind == "structured_tool":
+            message: dict[str, Any] = {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call_structured_1",
+                        "type": "function",
+                        "function": {"name": tool_name, "arguments": arguments},
+                    }
+                ],
+            }
+            finish_reason = "tool_calls"
+        elif kind == "structured_result":
+            message = {"role": "assistant", "content": '{"answer": 42}'}
+            finish_reason = "stop"
+        elif kind == "tool":
             message: dict[str, Any] = {
                 "role": "assistant",
                 "content": None,
@@ -272,19 +336,51 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
 
     def _send_stream(
-        self, kind: str, *, tool_name: str = "add", add_args: tuple[int, int] = (1, 2)
+        self,
+        kind: str,
+        *,
+        tool_name: str = "add",
+        add_args: tuple[int, int] = (1, 2),
+        structured_args: str | None = None,
     ) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
-        arguments = self._tool_arguments(tool_name, add_args)
+        arguments = (
+            structured_args
+            if structured_args is not None
+            else self._tool_arguments(tool_name, add_args)
+        )
         split_at = arguments.index(",") + 1 if "," in arguments else len(arguments)
         total = add_args[0] + add_args[1]
         try:
             if kind == "text":
                 self._write_sse(self._chunk({"role": "assistant", "content": "Hello "}))
                 self._write_sse(self._chunk({"content": "from fake!"}))
+                self._write_sse(self._chunk({}, "stop", self._usage()))
+            elif kind == "structured_tool":
+                self._write_sse(
+                    self._chunk(
+                        {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_structured_1",
+                                    "type": "function",
+                                    "function": {"name": tool_name, "arguments": arguments},
+                                }
+                            ],
+                        }
+                    )
+                )
+                self._write_sse(self._chunk({}, "tool_calls", self._usage()))
+            elif kind == "structured_result":
+                self._write_sse(
+                    self._chunk({"role": "assistant", "content": '{"answer": 42}'})
+                )
                 self._write_sse(self._chunk({}, "stop", self._usage()))
             elif kind == "tool":
                 self._write_sse(

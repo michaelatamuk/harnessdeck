@@ -26,6 +26,7 @@ class OpenJiuwenConfig:
     top_p: float | None = None
     max_tokens: int | None = None
     reasoning: Mapping[str, Any] | None = None
+    output_schema: Mapping[str, Any] | None = None
     custom_headers: Mapping[str, str] | None = field(default=None, repr=False)
     tools: tuple[Any, ...] = ()
     mcp_servers: tuple[Any, ...] = field(default_factory=tuple, repr=False)

@@ -78,6 +78,7 @@ def test_adapter_metadata_works_without_importing_openjiuwen() -> None:
             Capability.DELETE_SESSION,
             Capability.HOST_TOOLS,
             Capability.MCP_TOOLS,
+            Capability.STRUCTURED_OUTPUT,
             Capability.MODEL_SELECTION,
             Capability.MODEL_DISCOVERY,
         }
@@ -199,6 +200,8 @@ def test_missing_required_values_raise(
         ({"reasoning": {"effort": ""}}, "reasoning.effort"),
         ({"reasoning": {"budget_tokens": -1}}, "budget_tokens"),
         ({"reasoning": {"unknown": 1}}, "unknown reasoning keys"),
+        ({"output_schema": []}, "output_schema"),
+        ({"output_schema": {"type": "string"}}, "output_schema"),
         ({"remote_skills": "owner/repo"}, "remote_skills"),
         ({"remote_skills": [{"repo_owner": "o"}]}, "repo_name"),
         ({"remote_skills": [{"repo_owner": "o", "repo_name": "r"}]}, "skills_dir"),
@@ -264,6 +267,11 @@ def test_request_logging_and_control_options(monkeypatch: pytest.MonkeyPatch, tm
         "top_p": 0.9,
         "max_tokens": 128,
         "reasoning": {"mode": "enabled", "effort": "high", "budget_tokens": 2048},
+        "output_schema": {
+            "type": "object",
+            "properties": {"answer": {"type": "integer"}},
+            "required": ["answer"],
+        },
         "custom_headers": {"X-Tenant": "alpha"},
         "rails": [rail],
         "allowed_tools": ["lookup", "lookup", "search"],
@@ -297,6 +305,7 @@ def test_request_logging_and_control_options(monkeypatch: pytest.MonkeyPatch, tm
         "effort": "high",
         "budget_tokens": 2048,
     }
+    assert dict(config.output_schema or {})["type"] == "object"
     assert dict(config.custom_headers or {}) == {"X-Tenant": "alpha"}
     if hasattr(os, "O_NOFOLLOW"):
         assert config.ssl_cert == str(tmp_path / "ca.pem")

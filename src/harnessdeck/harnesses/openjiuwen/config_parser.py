@@ -27,6 +27,7 @@ KNOWN_CONFIG_KEYS = frozenset(
         "top_p",
         "max_tokens",
         "reasoning",
+        "output_schema",
         "custom_headers",
         "tools",
         "mcp_servers",
@@ -94,6 +95,7 @@ class OpenJiuwenConfigParser:
             "top_p": cls._float(values.get("top_p"), "top_p", 0.0, 1.0, exclusive_min=True),
             "max_tokens": cls._optional_int(values.get("max_tokens"), "max_tokens", 1, 10_000_000),
             "reasoning": cls._reasoning(values.get("reasoning")),
+            "output_schema": cls._output_schema(values.get("output_schema")),
             "custom_headers": cls._string_map(values.get("custom_headers"), "custom_headers"),
             "tools": cls._tools(values.get("tools", ())),
             "mcp_servers": cls._mcp_servers(values.get("mcp_servers", ())),
@@ -197,6 +199,17 @@ class OpenJiuwenConfigParser:
                 budget_tokens, "reasoning.budget_tokens", 0, 10_000_000
             )
         return MappingProxyType(result)
+
+    @staticmethod
+    def _output_schema(value: Any) -> Mapping[str, Any] | None:
+        if value is None:
+            return None
+        if not isinstance(value, Mapping):
+            raise ConfigurationError("output_schema must be a JSON Schema mapping")
+        schema_type = value.get("type")
+        if schema_type is not None and schema_type != "object":
+            raise ConfigurationError("output_schema must describe a JSON object (type: 'object')")
+        return MappingProxyType(dict(value))
 
     @staticmethod
     def _string_map(value: Any, name: str) -> Mapping[str, str] | None:

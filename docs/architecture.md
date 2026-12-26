@@ -215,7 +215,7 @@ cleanup. Adapter hooks must not emit events after `_run_turn` returns.
 
 | Harness | Primary integration surface | Status / notes |
 |---|---|---|
-| `openjiuwen` | `openjiuwen` Python SDK (`ReActAgent`, agent session + `agent.stream`, injected persistence checkpointer) | **Implemented.** Streaming, native + MCP tools (stdio and Streamable HTTP), tool lifecycle + approval rails, host approvals and user input, steering, graceful abort, model selection, durable SQLite checkpoint/resume, safe error classification, log routing. Details: [harnesses/openjiuwen.md](harnesses/openjiuwen.md). |
+| `openjiuwen` | `openjiuwen` Python SDK (`ReActAgent`, agent session + `agent.stream`, injected persistence checkpointer) | **Implemented.** Streaming, native + MCP tools (stdio and Streamable HTTP), tool lifecycle + approval rails, host approvals and user input, structured output via a validated `structured_output` tool + finish rail, steering, graceful abort, model selection, durable SQLite checkpoint/resume, safe error classification, log routing. Details: [harnesses/openjiuwen.md](harnesses/openjiuwen.md). |
 | `mock` | In-process deterministic simulator | **Built in.** Full contract coverage for tests and CLI demos, including pause/resume and host approvals/user input. Details: [harnesses/mock.md](harnesses/mock.md). |
 | `claude` | Claude Agent SDK (Python) | **Implemented.** Streamed text/reasoning, HostTool in-process MCP, portable MCP, `can_use_tool` → approvals, hooks, structured output/budgets config, `interrupt()`, session resume/fork/delete, model selection. Details: [harnesses/claude.md](harnesses/claude.md). |
 | `codex` | Direct `codex app-server --listen stdio://` JSON-RPC over stdio | **Implemented.** Thread start/resume/fork/delete, streaming text/reasoning, tool items, HostTool dynamic tools, portable MCP, command/file/dynamic approvals, user input, model discovery + per-turn model/effort, structured output, steer, graceful + force abort, cumulative usage; pause/budgets/hooks not advertised. Details: [harnesses/codex.md](harnesses/codex.md). |
@@ -239,6 +239,7 @@ OpenJiuwenHarness._open
   -> build AgentCard(id=agent_id) + ReActAgent + ReActAgentConfig
      (model client, TLS, headers, request options, prompt, max iterations)
   -> register native config tools + context HostTool bridge, and native rails
+  -> with output_schema: mount structured_output tool + finish rail (reserved name)
   -> register tool-observation rail and optional allowlist/approval rail
   -> acquire shared persistence checkpointer from the per-store pool
   -> native session id = resumed harness session id or generated id
@@ -255,9 +256,8 @@ OpenJiuwenHarness._run_turn -> OpenJiuwenTurnRunner.run
      release Runner lease and restore log routing
 ```
 
-Unsupported openJiuwen features (pause/resume, structured output/budgets,
-skills/templates, reasoning efforts, `delete_session`) are documented in
-[harnesses/openjiuwen.md](harnesses/openjiuwen.md).
+Unsupported openJiuwen features (pause/resume, budgets, and `DeepAgent`
+templates) are documented in [harnesses/openjiuwen.md](harnesses/openjiuwen.md).
 
 ## Planned contract extensions
 
@@ -265,8 +265,8 @@ skills/templates, reasoning efforts, `delete_session`) are documented in
   harness forks only.
 - Durable command IDs and `send` idempotency.
 - Replayable event cursors with acknowledgement for reconnecting clients.
-- Per-turn budgets (tokens, cost, wall clock, steps) and structured output
-  schemas.
+- Per-turn budgets (tokens, cost, wall clock, steps) and first-class per-turn
+  structured-output options beyond adapter-level config.
 - Session `list` and `delete` at the runtime layer.
 - JSON-RPC/HTTP transport and a daemon exposing the control plane to
   TypeScript clients and UIs.

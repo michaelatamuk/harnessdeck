@@ -31,7 +31,7 @@ The optional extra declares `openjiuwen>=0.1.19,<0.2` and `aiosqlite>=0.22`
 | `model_selection` / `model_discovery` | Yes for models listed in `config["models"]` (defaults to the configured `model_name`), including configured reasoning efforts via `set_model(effort=...)` |
 | Agent Skills | Yes - local `config["skills"]` and GitHub `config["remote_skills"]`; registers skills with openJiuwen and exposes the skill prompt plus `read_file` |
 | `pause_resume` | No - the adapter wraps single-agent `ReActAgent` turns, which have no pause/resume; openJiuwen's team runtime pause is outside this adapter |
-| `structured_output` | No - not currently wired by this adapter. openJiuwen's team/tiny-agent layers implement it with a `structured_output` tool + finish rail; the core `ReActAgent` wrapped here has no first-class schema option |
+| `structured_output` | Yes - `config["output_schema"]` mounts a reserved native `structured_output` tool whose input schema is the requested JSON Schema, validates and captures the submitted arguments, and finishes the round on a valid call; `TurnResult.structured_output` carries the captured object |
 | `budgets` | No - not advertised; the adapter exposes `max_iterations`, `max_tokens`, reasoning config, and token usage, not a per-turn cost/token budget |
 | Host `tool_approval` (optional) | Yes - `require_tool_approval` gate plus native openJiuwen permission/confirm interrupts |
 | Host `user_input` (optional) | Yes - native openJiuwen `ask_user` interrupts |
@@ -60,6 +60,7 @@ variable, then the default.
 | `top_p` | No | Optional `(0.0..1.0]` model request setting |
 | `max_tokens` | No | Optional positive per-response token limit |
 | `reasoning` | No | Optional mapping `{"mode": "auto"\|"enabled"\|"disabled", "effort": str, "budget_tokens": int>=0}` forwarded to `ModelRequestConfig.reasoning` (`ReasoningConfig`); provider-specific wire mapping is done by openJiuwen |
+| `output_schema` | No | Optional JSON Schema mapping describing an object (`type: "object"` when `type` is present). Enables structured output: a reserved native `structured_output` tool is mounted, validated against the schema, and force-finishes the round; `TurnResult.structured_output` carries the captured object. The name `structured_output` is reserved and cannot also be supplied as a native/HostTool name |
 | `custom_headers` | No | Optional string-to-string HTTP headers (redacted from `repr`) |
 | `models` | No | Sequence of model ids or `{"id", "display_name", "efforts"}` mappings; defaults to `[model_name]`, must include `model_name`; `efforts` is an optional sequence of effort names enabled for `set_model(effort=...)` |
 | `tools` | No | Sequence of native openJiuwen tool objects (portable `HostTool`s are passed through `Runtime.open(tools=...)` / `HarnessContext.tools`) |
@@ -314,6 +315,52 @@ and skips `set_model`; with the alternate set it switches to it. Switching
 reuses the same provider, base URL, and API key, and an alternate id the
 provider does not serve fails on the next model call.
 
+## Structured output
+
+openJiuwen's single-agent `ReActAgent` has no first-class `response_format`
+parameter. This adapter uses the same pattern as openJiuwen's own team/tiny-agent
+layers: it mounts a native `structured_output` tool whose `input_params` is the
+requested JSON Schema, appends a short structured-output reminder to the turn
+query, and adds a finish rail that ends the round as soon as a valid submission
+is captured.
+
+```python
+schema = {
+    "type": "object",
+    "properties": {
+        "answer": {"type": "integer"},
+        "confidence": {"type": "number"},
+    },
+    "required": ["answer", "confidence"],
+    "additionalProperties": False,
+}
+
+async with await runtime.open(
+    "openjiuwen",
+    config={"output_schema": schema, **model_config},
+) as session:
+    result = await session.run("Return the answer and confidence as JSON.")
+    print(result.structured_output)  # {"answer": 42, "confidence": 0.9}
+    print(result.final_text)         # canonical JSON text of structured_output
+```
+
+Behavior:
+
+- The tool name `structured_output` is reserved. Supplying a native or portable
+  tool with that name raises `ConfigurationError` at startup.
+- The tool is adapter-owned, so it bypasses `allowed_tools` and
+  `require_tool_approval`; user tools remain subject to both.
+- Tool arguments are validated against `output_schema` before capture. Invalid
+  submissions become tool errors, letting the model correct and resubmit within
+  the same turn (bounded by `max_iterations`).
+- A successful call sets `TurnResult.structured_output` to a plain mapping,
+  sets `final_text` (and the final answer event) to canonical JSON, and ends
+  the round with `finish_reason="force_finish"`.
+- If the round ends without a valid submission, the turn fails with
+  `openjiuwen_structured_output_missing` instead of returning free text.
+- `output_schema` is fixed for the harness cycle and is not written into
+  checkpoints.
+
 ## Agent Skills
 
 `config["skills"]` registers local openJiuwen Agent Skills and
@@ -561,12 +608,6 @@ openJiuwen's own import graph.
 - **Pause/resume** is not supported for the adapter's single-agent `ReActAgent`
   turns. openJiuwen 0.1.23 has pause support in `TeamRunner` for team runtimes,
   not for `ReActAgent` turns.
-- **Structured output** is not currently exposed by this adapter. The
-  single-agent `ReActAgent` it wraps has no first-class schema/response-format
-  option. openJiuwen's own team/tiny-agent layers implement structured output
-  by mounting a `structured_output` tool (whose input schema is the requested
-  JSON Schema) plus a finish rail. Wiring that pattern into this adapter would
-  be an adapter feature, not an openJiuwen limitation.
 - **Budgets** are not advertised. `ReActAgent` has `max_iterations` and token
   usage, and the adapter exposes `max_tokens`, reasoning, and token usage, but
   there is no per-turn cost/token or USD budget contract.

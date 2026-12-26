@@ -17,6 +17,7 @@ def make_tool_policy_rail(
     harness: Any,
     require_approval: bool,
     allowed_tools: tuple[str, ...] | None,
+    exempt_tools: frozenset[str] = frozenset(),
 ) -> Any:
     """Create a rail enforcing the optional allowlist and host approval gate."""
 
@@ -32,6 +33,8 @@ def make_tool_policy_rail(
             if not isinstance(inputs, ToolCallInputs):
                 return
             tool_name = str(getattr(inputs, "tool_name", "tool") or "tool")
+            if tool_name in exempt_tools:
+                return
             call_id = state.call_id(inputs, create=True)
             if call_id in state.denied:
                 _deny(ctx, call_id, tool_name, "tool call was denied")

@@ -14,7 +14,8 @@ from ....core.interactions.user_inputs.user_input_response import UserInputRespo
 from ....core.models.turn.turn_result import TurnResult
 from ....runtime.supervision.active_turn import ActiveTurn
 from ....runtime.supervision.emitter import Emit
-from ..support.constants import MAX_INTERACTION_ROUNDS
+from ..structured_output import OpenJiuwenStructuredOutputCapture
+from ..support.constants import MAX_INTERACTION_ROUNDS, STRUCTURED_OUTPUT_REMINDER
 from ..support.serialization import safe_error_message
 from .error_classifier import classify_openjiuwen_error
 from .interaction_request import OpenJiuwenInteractionRequest
@@ -40,6 +41,7 @@ class OpenJiuwenTurnRunner:
         effort: str | None = None,
         approve: ApproveCallback,
         ask_user: UserInputCallback,
+        structured_capture: OpenJiuwenStructuredOutputCapture | None = None,
     ) -> None:
         self._sdk = sdk
         self._agent = agent
@@ -50,18 +52,27 @@ class OpenJiuwenTurnRunner:
         self._effort = effort
         self._approve = approve
         self._ask_user = ask_user
+        self._structured_capture = structured_capture
 
     async def run(self, turn: ActiveTurn, emit: Emit) -> TurnResult:
         """Run the first stream round and resume until a terminal answer is reached."""
 
         state = OpenJiuwenTurnState()
         mapper = OpenJiuwenTurnMapper(model_name=self._model_name, effort=self._effort)
-        inputs = self._inputs(turn.content.text())
+        if self._structured_capture is not None:
+            self._structured_capture.reset()
+        inputs = self._inputs(self._turn_query(turn.content.text()))
         for round_index in range(MAX_INTERACTION_ROUNDS):
             await self._run_stream_round(inputs, turn, mapper, state, emit)
             if not state.interactions:
                 self._clear_steering()
-                return await mapper.finalize(state, emit)
+                capture = self._structured_capture
+                return await mapper.finalize(
+                    state,
+                    emit,
+                    structured_output=capture.captured if capture is not None else None,
+                    structured_required=capture is not None,
+                )
             if round_index == MAX_INTERACTION_ROUNDS - 1:
                 self._clear_steering()
                 raise HarnessTurnError(
@@ -88,6 +99,11 @@ class OpenJiuwenTurnRunner:
             "conversation_id": self._session_id,
             "_steering_queue": self._steering_queue,
         }
+
+    def _turn_query(self, text: str) -> str:
+        if self._structured_capture is None:
+            return text
+        return f"{text}\n\n{STRUCTURED_OUTPUT_REMINDER}"
 
     async def _run_stream_round(
         self,
