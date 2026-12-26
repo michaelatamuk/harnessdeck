@@ -46,7 +46,7 @@ Your app makes the same calls for every harness: start and resume sessions, stre
 **Is HarnessDeck for you?** If your app uses one harness and its SDK fits, keep it simple — you probably don't need this layer yet. HarnessDeck is for apps that use, or expect to use, more than one harness: start with one, and add a second without rewriting the app.
 
 <p align="center">
-  <img src="docs/assets/when-to-use.svg" alt="Good fit if: you use or expect more than one harness; you want the same approvals and saved progress across harnesses; you want to test offline without credentials. Probably not if: you use one harness and its SDK is enough; you want a full agent framework or gateway. Built for the day a second harness shows up." width="100%">
+  <img src="docs/assets/when-to-use.svg" alt="Good fit if: you use or expect more than one harness; you want the same approvals and saved progress across harnesses; you want to switch harnesses without a rewrite. Probably not if: you use one harness and its SDK is enough; you want a full agent framework or gateway. Built for the day a second harness shows up." width="100%">
 </p>
 
 ## Quick start
