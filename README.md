@@ -263,9 +263,11 @@ asyncio.run(main())
 
 `DEEPSEEK_API_KEY` and optional `DEEPSEEK_BASE_URL` are inherited from the
 environment or passed via `config["api_key"]` / `config["base_url"]` (hidden
-from `repr`, checkpoints, and events). Details, protocol mapping, error table,
-MCP patch format, and limitations are in
-[`docs/harnesses/deepseek.md`](docs/harnesses/deepseek.md).
+from `repr`, checkpoints, and events). The `deepseek-official` provider uses
+the DeepSeek Messages API: omit the base URL for the official default, or use
+the Messages API base (`https://api.deepseek.com/anthropic`) when overriding
+it. Details, protocol mapping, error table, MCP patch format, and limitations
+are in [`docs/harnesses/deepseek.md`](docs/harnesses/deepseek.md).
 
 ## Examples
 

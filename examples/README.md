@@ -114,8 +114,13 @@ Codex host user input comes from Codex's own `request_user_input` tool calls
 
    ```powershell
    $env:DEEPSEEK_API_KEY = "sk-..."
-   # optional: $env:DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+   # optional: $env:DEEPSEEK_BASE_URL = "https://api.deepseek.com/anthropic"
    ```
+
+   DSH's `deepseek-official` provider uses the DeepSeek Messages API. Omit
+   `DEEPSEEK_BASE_URL` for the official default, or set the Messages API base
+   (`https://api.deepseek.com/anthropic`); the OpenAI-compatible root returns
+   HTTP 404 for DSH message requests.
 
 4. Optional variables:
    - `DEEPSEEK_MODEL` - model id (adapter default `deepseek-v4-flash`)

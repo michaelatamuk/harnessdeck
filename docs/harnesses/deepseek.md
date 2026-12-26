@@ -49,6 +49,15 @@ flow:
   in `config["env"]`;
 - any credential/profile state configured in the selected `dsh_home`.
 
+The built-in `deepseek-official` provider speaks the DeepSeek **Messages API**.
+When `DEEPSEEK_BASE_URL` / `config["base_url"]` is unset, the runtime uses the
+official endpoint and the default model alias (`deepseek-v4-flash`, accepted by
+the official endpoint alongside the current catalog ids `deepseek-flash` and
+`deepseek-v4-pro`). When overriding the official provider's base URL, point it
+at the Messages API base (`https://api.deepseek.com/anthropic`), **not** the
+OpenAI-compatible root (`https://api.deepseek.com` or `/v1`), which returns
+HTTP 404 for DSH Messages requests.
+
 Secrets are never written to checkpoints, events, logs, or config `repr`
 (`api_key` and `env` are `repr=False`). Checkpoint data never includes `env`,
 `api_key`, `base_url`, or patch contents.
@@ -108,7 +117,7 @@ follow-ups, and closes the event stream.
 | `model` | `deepseek-v4-flash` | Startup route model (checkpoint fills it when config leaves it unset) |
 | `reasoning_effort` | none | Optional adapter-owned effort identifier passed on initialize |
 | `max_tokens` | none | Optional positive per-response output cap passed on initialize |
-| `base_url` | none | Optional DeepSeek-compatible endpoint passed to the runtime as `DEEPSEEK_BASE_URL` |
+| `base_url` | none | Optional DSH Messages-API base URL passed to the runtime as `DEEPSEEK_BASE_URL` (official endpoint: `https://api.deepseek.com/anthropic`; omitted uses the runtime default) |
 | `api_key` | none | Optional API key passed to the runtime as `DEEPSEEK_API_KEY`; hidden from `repr` |
 | `approval_requests` | `true` | Advertise `approvalRequests: true` and answer `approval/request` server requests through the host `ApprovalHandler` |
 | `user_questions` | `true` | Register the SDK `on_user_question` handler and advertise `capabilities.userQuestions` |
@@ -357,9 +366,11 @@ environment. The following generic examples are intentionally not wired:
   blocks.
 - The pinned SDK/runtime version is `0.3.0rc2`; upgrading requires updating the
   compatibility shim and re-running the fake-runtime and conformance suites.
-- A successful live model turn is opt-in and requires valid DeepSeek
-  credentials (`DEEPSEEK_API_KEY`); automated tests run against the fake DSH
-  JSON-RPC runtime.
+- Live model turns are opt-in and require valid DeepSeek credentials
+  (`DEEPSEEK_API_KEY`); automated offline tests run against the fake DSH
+  JSON-RPC runtime. The opt-in live suite passed on 2026-12-26 against the
+  official DeepSeek endpoint (plain turn + checkpoint resume; model
+  `deepseek-flash`, with the default `deepseek-v4-flash` alias also resolving).
 
 ## Tests
 
@@ -392,4 +403,7 @@ environment. The following generic examples are intentionally not wired:
   Optional env: `HARNESSDECK_DEEPSEEK_LIVE_MODEL`,
   `HARNESSDECK_DEEPSEEK_LIVE_PROVIDER`, `HARNESSDECK_DEEPSEEK_LIVE_EFFORT`,
   `HARNESSDECK_DEEPSEEK_LIVE_PROFILE`, `HARNESSDECK_DEEPSEEK_LIVE_BIN`,
-  `HARNESSDECK_DEEPSEEK_LIVE_BASE_URL`.
+  `HARNESSDECK_DEEPSEEK_LIVE_BASE_URL` (use the Messages API base for
+  `deepseek-official`). The live run on 2026-12-26 executed both tests
+  successfully with credentials loaded at runtime from the local provider
+  configuration; credentials are never stored in the repository.
