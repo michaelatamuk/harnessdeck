@@ -219,12 +219,13 @@ cleanup. Adapter hooks must not emit events after `_run_turn` returns.
 | `mock` | In-process deterministic simulator | **Built in.** Full contract coverage for tests and CLI demos, including pause/resume and host approvals/user input. Details: [harnesses/mock.md](harnesses/mock.md). |
 | `claude` | Claude Agent SDK (Python) | **Implemented.** Streamed text/reasoning, HostTool in-process MCP, portable MCP, `can_use_tool` → approvals, hooks, structured output/budgets config, `interrupt()`, session resume/fork/delete, model selection. Details: [harnesses/claude.md](harnesses/claude.md). |
 | `codex` | Direct `codex app-server --listen stdio://` JSON-RPC over stdio | **Implemented.** Thread start/resume/fork/delete, streaming text/reasoning, tool items, HostTool dynamic tools, portable MCP, command/file/dynamic approvals, user input, model discovery + per-turn model/effort, structured output, steer, graceful + force abort, cumulative usage; pause/budgets/hooks not advertised. Details: [harnesses/codex.md](harnesses/codex.md). |
-| `deepseek` | `deepseek-harness-sdk` (Python) | Planned: start with MCP tools + streaming + resume; add control features only as the SDK exposes them |
+| `deepseek` | `deepseek-harness-sdk` (Python, pinned `0.3.0rc2`) launching the bundled DSH runtime over JSON-RPC | **Implemented (preview).** Streamed text/reasoning, tool lifecycle, subagent/raw events, usage, checkpoint/resume with `dsh_home` + profile identity, portable MCP via per-cycle `mcp-manager` patch, host approvals via `approval/request`, native user questions via `on_user_question`, safe error classification; steer/abort/pause/delete/HostTools/model selection/structured output/budgets/hooks are not exposed by the SDK and are not advertised. Details: [harnesses/deepseek.md](harnesses/deepseek.md). |
 | `acp` | Agent Client Protocol over stdio | Planned: one adapter for Gemini CLI, OpenCode, OpenHands, Goose, and other ACP agents |
 
 Every real harness adapter must have an integration profile that exercises the
 same contract assertions run against `mock`, `openjiuwen`, the Claude adapter's
-fake-SDK profile, and the Codex adapter's fake app-server profile.
+fake-SDK profile, the Codex adapter's fake app-server profile, and the DeepSeek
+adapter's fake DSH JSON-RPC runtime profile.
 
 ### openJiuwen adapter control flow
 

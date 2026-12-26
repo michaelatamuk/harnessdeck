@@ -195,6 +195,8 @@ async def check_abort_cancels_active_turn_and_continues(profile: ConformanceProf
     """Graceful abort produces an ABORTED terminal turn and the session recovers."""
 
     scenario = profile.scenario("slow")
+    if not scenario.adapter.info.supports(Capability.GRACEFUL_ABORT):
+        return
     harness = scenario.adapter.create()
     await harness.start(scenario.context)
     try:

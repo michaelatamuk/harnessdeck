@@ -7,11 +7,11 @@ harnesses behind one contract. A caller works with the same session, turn,
 event, approval, and checkpoint concepts regardless of which harness adapter
 executes the work.
 
-> **Status: v0.1.x with three real harness adapters.** The core contract, shared
+> **Status: v0.1.x with four real harness adapters.** The core contract, shared
 > supervisor, deterministic `mock` adapter, **openJiuwen ReActAgent adapter**,
-> **Claude Agent SDK adapter**, **Codex app-server adapter**, packaged
-> conformance suite, and `hd` CLI are implemented. DeepSeek Harness and generic
-> ACP adapters are next.
+> **Claude Agent SDK adapter**, **Codex app-server adapter**, **DeepSeek Harness
+> adapter** (developer preview), packaged conformance suite, and `hd` CLI are
+> implemented. The generic ACP adapter is next.
 
 ```
 C:\workspace\openjiuwen-trc\harnessdeck
@@ -53,6 +53,19 @@ The Codex harness adapter needs no Python extra: install the Codex CLI
 separately (`codex` on `PATH` or `config["codex_bin"]`) and authenticate it
 natively. See [docs/harnesses/codex.md](docs/harnesses/codex.md).
 
+For the DeepSeek Harness adapter, install its optional dependency and seed an
+explicit DSH home plus DeepSeek credentials:
+
+```powershell
+python -m pip install -e ".[deepseek]"
+$env:DSH_HOME = "C:\work\dsh-home"
+$env:DEEPSEEK_API_KEY = "sk-..."
+```
+
+The adapter pins `deepseek-harness-sdk==0.3.0rc2`, never uses `~/.dsh`
+implicitly, and advertises only the features the SDK exposes. See
+[docs/harnesses/deepseek.md](docs/harnesses/deepseek.md).
+
 ## Python API
 
 ```python
@@ -62,7 +75,7 @@ from harnessdeck import Runtime
 
 
 async def main() -> None:
-    runtime = Runtime()  # built-in harnesses: mock, openjiuwen, claude, codex
+    runtime = Runtime()  # built-in harnesses: mock, openjiuwen, claude, codex, deepseek
 
     async with await runtime.open(
         "mock",
@@ -102,7 +115,7 @@ async for envelope in session.turn_events(receipt.turn_id):
 | `openjiuwen` | Implemented, integration-tested, live-tested | Real openJiuwen `ReActAgent`; streaming, usage, native + MCP tools (stdio and Streamable HTTP), tool lifecycle, steering, graceful abort, host approvals and user input, model/reasoning selection, local + remote skills, durable SQLite checkpoint/resume/delete, structured/safe errors |
 | `claude` | Implemented, fake-SDK conformance-tested, live opt-in | Claude Agent SDK (`ClaudeSDKClient`); streamed text/reasoning, HostTool in-process MCP, portable MCP, approvals via `can_use_tool`, hooks, agents/skills/sandbox config, structured output/budgets config, session resume/fork/delete, session_store, model + effort selection, graceful + force abort; steering/pause/user input not advertised |
 | `codex` | Implemented, fake app-server conformance-tested, live opt-in | Direct `codex app-server --listen stdio://` JSON-RPC (CLI 0.180.0 protocol); thread start/resume/fork/delete, streaming text/reasoning, portable MCP, HostTool dynamic tools, command/file/dynamic approvals, user input, model discovery + per-turn model/effort, structured output, steer, graceful + force abort, cumulative usage; pause/budgets/hooks not advertised |
-| `deepseek` | Planned | DeepSeek Harness SDK adapter |
+| `deepseek` | Implemented (preview), fake DSH JSON-RPC runtime conformance-tested, live opt-in | Official `deepseek-harness-sdk==0.3.0rc2` launching the bundled DSH runtime; streamed text/reasoning, tool lifecycle, subagent/raw events, usage, checkpoint/resume with explicit `dsh_home` + profile identity, portable MCP via per-cycle temporary `mcp-manager` patch, host approvals via `approval/request`, native user questions via `on_user_question`, safe error classification; steer/abort/pause/delete/HostTools/model selection/structured output/budgets/hooks not advertised |
 | `acp` | Planned | Generic Agent Client Protocol adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers |
 
 Each adapter lives under `src/harnessdeck/harnesses/<name>/` and is imported
@@ -202,10 +215,63 @@ openJiuwen logs INFO records to stdout by default. For clean program output call
 `harnessdeck.harnesses.openjiuwen`) before importing openJiuwen tool classes, or
 pass `log_dir`/`console_logs` in the adapter config.
 
+### DeepSeek Harness adapter
+
+The `deepseek` adapter is independent code that wraps the pinned public
+`deepseek-harness-sdk` Python package when its optional extra is installed. The
+SDK launches the bundled DSH runtime subprocess; the adapter runs the blocking
+SDK calls in worker threads, maps notifications in wire order, and owns all
+HarnessDeck-facing config, checkpoints, MCP patches, approvals, and user
+questions.
+
+Current capabilities: `checkpoint` / `persistent_session` (native DSH session
+under an explicit `dsh_home` + `profile`), `mcp_tools` (portable
+stdio/Streamable HTTP declarations converted to a temporary DSH
+`mcp-manager` patch), optional host `tool_approval` (native DSH
+`approval/request`) and `user_input` (SDK `on_user_question`). Streamed text
+and reasoning deltas, tool call/result lifecycle, subagent/raw events, usage,
+and safe error classification are implemented. Token steering, graceful/force
+abort, pause/resume, session deletion, portable HostTools, runtime model
+selection/discovery, structured output, budgets, and hook callbacks are not
+exposed by the SDK and are not advertised; unsupported operations raise
+`UnsupportedCapabilityError`. Portable HostTools raise `ConfigurationError`.
+
+```python
+import os
+
+from harnessdeck import Runtime
+
+
+async def main() -> None:
+    async with await Runtime().open(
+        "deepseek",
+        agent_name="deepseek-demo",
+        workspace=".",
+        config={
+            "dsh_home": os.environ["DSH_HOME"],
+            "provider": "deepseek-official",
+            "model": "deepseek-v4-flash",
+            "reasoning_effort": "low",
+        },
+    ) as session:
+        result = await session.run("Reply with exactly: deepseek ok")
+        print(result.final_text)
+
+
+asyncio.run(main())
+```
+
+`DEEPSEEK_API_KEY` and optional `DEEPSEEK_BASE_URL` are inherited from the
+environment or passed via `config["api_key"]` / `config["base_url"]` (hidden
+from `repr`, checkpoints, and events). Details, protocol mapping, error table,
+MCP patch format, and limitations are in
+[`docs/harnesses/deepseek.md`](docs/harnesses/deepseek.md).
+
 ## Examples
 
 `examples/` contains harness-neutral, feature-grouped examples that accept
-`--harness mock` (default) or `--harness openjiuwen`; see
+`--harness mock` (default) or any registered harness (`openjiuwen`, `claude`,
+`codex`, `deepseek`); see
 [`examples/README.md`](examples/README.md). Mock needs no credentials.
 openJiuwen examples require `python -m pip install -e ".[openjiuwen]"` and read
 `OPENJIUWEN_MODEL_NAME`, `OPENJIUWEN_API_KEY`, and `OPENJIUWEN_API_BASE` from the
@@ -329,6 +395,14 @@ src/harnessdeck/
       session/               # start/resume/fork planning, checkpoint settings restore
       streaming/             # notification mapper, tool events, usage, result builder, runner
       support/               # constants, serialization/redaction, version checks
+    deepseek/
+      adapter.py, harness.py, connection.py, metadata.py, example_profile.py
+      config/                # DeepSeekConfig + scalar/collection/MCP field parsers
+      interactions/          # approval/request thread bridge, native user-question bridge
+      options/               # SDK runtime kwargs/env, prompt blocks, MCP patch workspace
+      session/               # start/resume planner, checkpoint identity/data helpers
+      streaming/             # notification mapper, tool events, result builder, runner, errors
+      support/               # pinned lazy SDK loader, serialization/redaction, constants
     mock/
       adapter.py, harness.py, session_state.py, metadata.py
     openjiuwen/
@@ -350,14 +424,16 @@ docs/
   harnesses/openjiuwen.md
   harnesses/claude.md
   harnesses/codex.md
+  harnesses/deepseek.md
 tests/
   contract/    # packaged conformance suite against mock + mock-specific behavior tests
   unit/        # event codec, registry/runtime, CLI, config, checkpoint, lease, logging
   integration/
-    fixtures/  # fake OpenAI server (HTTP/TLS), stdio/HTTP MCP fixtures, fake Claude SDK, fake Codex app-server
+    fixtures/  # fake OpenAI server (HTTP/TLS), stdio/HTTP MCP fixtures, fake Claude SDK, fake Codex app-server, fake DSH runtime
     openjiuwen/ # real openJiuwen integration tests + opt-in live DeepSeek tests
     claude/     # fake-SDK integration/conformance tests + opt-in live Claude tests
     codex/      # fake app-server integration/conformance tests + opt-in live Codex tests
+    deepseek/   # fake DSH JSON-RPC runtime integration/conformance tests + opt-in live DSH tests
 examples/      # feature-grouped generic --harness examples; adapter-owned example_profile.py modules
 ```
 
@@ -374,9 +450,9 @@ The detailed, checkbox-driven backlog with acceptance criteria and a self-critiq
 lives in [`docs/plan.md`](docs/plan.md). Summary:
 
 1. Add JSON-RPC/HTTP transport and a multi-session runtime service.
-2. Add the remaining real harness adapters: `deepseek`, then the generic ACP
-   adapter for Gemini CLI, OpenCode, OpenHands, Goose, and peers.
-4. Extend the contract with session `fork`, `list`, `delete`, budgets, and
+2. Add the generic ACP adapter for Gemini CLI, OpenCode, OpenHands, Goose, and
+   peers.
+3. Extend the contract with session `fork`, `list`, `delete`, budgets, and
    durable event replay.
 
 ## License

@@ -110,6 +110,7 @@ def default_registry(*, load_entry_points: bool = True) -> HarnessRegistry:
 
     from ..harnesses.claude import ClaudeAdapter
     from ..harnesses.codex import CodexAdapter
+    from ..harnesses.deepseek import DeepSeekAdapter
     from ..harnesses.mock import MockAdapter
     from ..harnesses.openjiuwen import OpenJiuwenAdapter
 
@@ -118,6 +119,7 @@ def default_registry(*, load_entry_points: bool = True) -> HarnessRegistry:
     registry.register(OpenJiuwenAdapter())
     registry.register(ClaudeAdapter())
     registry.register(CodexAdapter())
+    registry.register(DeepSeekAdapter())
     if load_entry_points:
         registry.load_entry_points()
     return registry

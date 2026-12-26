@@ -10,6 +10,7 @@ from ...core import (
     AbortMode,
     ApprovalRequest,
     ApprovalResponse,
+    Capability,
     EventEnvelope,
     HarnessInfo,
     HarnessInput,
@@ -66,6 +67,8 @@ async def check_portable_host_tool_is_invoked(profile: ConformanceProfile) -> No
     calls: list[tuple[int, int]] = []
     tool = _add_tool(calls)
     scenario = profile.scenario("tool", tools=(tool,))
+    if not scenario.adapter.info.supports(Capability.HOST_TOOLS):
+        return
     harness = scenario.adapter.create()
     await harness.start(scenario.context)
     try:
@@ -96,6 +99,8 @@ async def check_portable_host_tool_error_emits_failed_event(
 
     tool = _explode_tool()
     scenario = profile.scenario("tool_error", tools=(tool,))
+    if not scenario.adapter.info.supports(Capability.HOST_TOOLS):
+        return
     harness = scenario.adapter.create()
     await harness.start(scenario.context)
     try:
@@ -243,6 +248,8 @@ async def check_abort_cancels_pending_approval(profile: ConformanceProfile) -> N
 
     if _approval_scenario(profile) is None:
         return
+    if not profile.scenario("slow").adapter.info.supports(Capability.GRACEFUL_ABORT):
+        return
     started = asyncio.Event()
     cancelled = asyncio.Event()
 
@@ -347,6 +354,8 @@ async def check_abort_cancels_pending_user_input(profile: ConformanceProfile) ->
     probe = profile.scenario("user_input")
     if not _supports_host(probe.adapter.info, HostCapability.USER_INPUT):
         return
+    if not probe.adapter.info.supports(Capability.GRACEFUL_ABORT):
+        return
     started = asyncio.Event()
     cancelled = asyncio.Event()
 
@@ -378,6 +387,9 @@ async def check_abort_cancels_pending_user_input(profile: ConformanceProfile) ->
 def _approval_scenario(profile: ConformanceProfile) -> Any:
     probe = profile.scenario("approval", tools=(_add_tool([]),))
     if not _supports_host(probe.adapter.info, HostCapability.TOOL_APPROVAL):
+        return None
+    if not probe.adapter.info.supports(Capability.HOST_TOOLS):
+        # The portable approval scenarios gate a portable HostTool call.
         return None
     return probe
 

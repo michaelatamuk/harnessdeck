@@ -27,6 +27,9 @@ openjiuwen = [
 claude = [
     "claude-agent-sdk>=0.2.205,<0.3",
 ]
+deepseek = [
+    "deepseek-harness-sdk==0.3.0rc2",
+]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",

@@ -62,7 +62,10 @@ async def check_operations_fail_loudly_when_unavailable(profile: ConformanceProf
         else:
             await _expect(UnsupportedCapabilityError, harness.pause)
             await _expect(UnsupportedCapabilityError, harness.resume)
-        await _expect(StateError, harness.abort)
+        if harness.info.supports(Capability.GRACEFUL_ABORT):
+            await _expect(StateError, harness.abort)
+        else:
+            await _expect(UnsupportedCapabilityError, harness.abort)
         if harness.info.supports(Capability.STEER):
             await _expect(
                 StateError,

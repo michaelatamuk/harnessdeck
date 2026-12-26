@@ -2,12 +2,14 @@
 
 Every example is **harness-neutral** and grouped by capability. Each accepts
 `--harness mock` (default) or any registered real adapter (`openjiuwen`,
-`claude`, `codex`); available harness names come from the runtime registry. Set
-`HARNESSDECK_EXAMPLE_HARNESS` to change the default. Mock needs no credentials;
-openJiuwen needs the optional extra and `OPENJIUWEN_*` credentials; Claude needs
-the optional extra and Claude Code auth or `ANTHROPIC_API_KEY`; Codex needs an
-external authenticated Codex CLI. Some examples skip automatically when the
-selected harness does not advertise a capability or supports the workflow.
+`claude`, `codex`, `deepseek`); available harness names come from the runtime
+registry. Set `HARNESSDECK_EXAMPLE_HARNESS` to change the default. Mock needs no
+credentials; openJiuwen needs the optional extra and `OPENJIUWEN_*`
+credentials; Claude needs the optional extra and Claude Code auth or
+`ANTHROPIC_API_KEY`; Codex needs an external authenticated Codex CLI; DeepSeek
+Harness needs the optional extra, an explicit `DSH_HOME`, and DeepSeek
+credentials. Some examples skip automatically when the selected harness does
+not advertise a capability or supports the workflow.
 
 Run them from the repository root with the project virtual environment active.
 
@@ -91,6 +93,46 @@ catalog. The `user_input` example is not wired for the generic Codex profile:
 Codex host user input comes from Codex's own `request_user_input` tool calls
 (typically plan mode), not the generic `record_color` tool.
 
+### DeepSeek Harness prerequisites
+
+1. Install the optional adapter dependency:
+
+   ```powershell
+   python -m pip install -e ".[deepseek]"
+   ```
+
+   The adapter pins `deepseek-harness-sdk==0.3.0rc2` and the SDK provides the
+   bundled DSH runtime binary.
+2. Set an explicit DSH home (the adapter never uses `~/.dsh` implicitly):
+
+   ```powershell
+   $env:DSH_HOME = "C:\work\dsh-home"
+   ```
+
+3. Set DeepSeek credentials in the environment (or pass `api_key`/`base_url`
+   in application config). No key is stored by the examples:
+
+   ```powershell
+   $env:DEEPSEEK_API_KEY = "sk-..."
+   # optional: $env:DEEPSEEK_BASE_URL = "https://api.deepseek.com"
+   ```
+
+4. Optional variables:
+   - `DEEPSEEK_MODEL` - model id (adapter default `deepseek-v4-flash`)
+   - `DEEPSEEK_PROVIDER` - provider id (adapter default `deepseek-official`)
+   - `DEEPSEEK_REASONING_EFFORT` - optional reasoning effort
+   - `DSH_BIN` - explicit `dsh` executable instead of the bundled runtime
+
+`quickstart.py`, `checkpoint_resume.py`, `turn_control.py` (all capability
+sections are skipped because steer/abort/pause are not advertised), and
+`mcp/mcp_tools.py` work with `--harness deepseek`. `mcp_tools.py` generates a
+temporary DSH `mcp-manager` patch for the portable MCP server. `host_tools.py`
+and `model_control.py` are not wired for DeepSeek (no portable HostTools or
+runtime model discovery/selection). `approvals.py` and `user_input.py` are also
+not wired for the generic profile: DSH approvals and user questions are raised
+by native DSH tools configured in the profile, not by the generic portable
+`deploy`/`record_color` tools.
+
 ## Layout
 
 ```text
@@ -128,7 +170,7 @@ create `Runtime`, load a scenario, call `Runtime.open`, and stream output.
 | Model discovery and selection | `basics/model_control.py` |
 | Checkpoint / persistent session / session deletion | `basics/checkpoint_resume.py` |
 | Host approvals (`TOOL_APPROVAL`) | `interactions/approvals.py` |
-| Host user input (`USER_INPUT`) | `interactions/user_input.py` (mock + openJiuwen; Claude does not advertise it and the generic example is not wired for Codex's model-driven `request_user_input` tool) |
+| Host user input (`USER_INPUT`) | `interactions/user_input.py` (mock + openJiuwen; Claude does not advertise it and the generic example is not wired for Codex's model-driven `request_user_input` tool or DeepSeek's native DSH question tools) |
 | `STEER`, `GRACEFUL_ABORT`, `FORCE_ABORT`, `PAUSE_RESUME` | `interactions/turn_control.py` (each section is skipped when the harness does not advertise that capability) |
 | MCP tools (`MCP_TOOLS`) | `mcp/mcp_tools.py` (only harnesses advertising the capability are offered) |
 | Agent Skills | Adapter extension: openJiuwen `config["skills"]` / `config["remote_skills"]`, Claude `config["skills"]`; documented in the harness docs. No portable core skill contract yet, so no generic example |
@@ -144,6 +186,7 @@ src/harnessdeck/harnesses/mock/example_profile.py
 src/harnessdeck/harnesses/openjiuwen/example_profile.py
 src/harnessdeck/harnesses/claude/example_profile.py
 src/harnessdeck/harnesses/codex/example_profile.py
+src/harnessdeck/harnesses/deepseek/example_profile.py
 ```
 
 `_shared.cli.load_scenario(runtime, harness, name, **options)` loads that module
@@ -210,6 +253,13 @@ python examples/basics/checkpoint_resume.py --harness codex
 python examples/interactions/approvals.py --harness codex
 python examples/interactions/turn_control.py --harness codex  # steer + graceful/force abort; pause skipped
 python examples/mcp/mcp_tools.py --harness codex
+
+# Real DeepSeek Harness (PowerShell; install .[deepseek], set DSH_HOME + DEEPSEEK_API_KEY)
+python examples/basics/quickstart.py --harness deepseek
+$env:DEEPSEEK_MODEL = "deepseek-v4-flash"       # optional model override
+python examples/basics/checkpoint_resume.py --harness deepseek  # uses a temporary DSH home
+python examples/interactions/turn_control.py --harness deepseek # steer/abort/pause skipped
+python examples/mcp/mcp_tools.py --harness deepseek
 ```
 
 The examples read openJiuwen credentials only from the environment and never
@@ -232,6 +282,10 @@ print or persist API keys.
 - Codex profile: queries Codex's live `model/list` catalog through the app
   server (including advertised reasoning efforts) and selects the last listed
   model; `CODEX_MODEL` only sets the initial model.
+- DeepSeek profile: not wired for `model_control.py`; provider/model/effort are
+  startup route configuration (`DEEPSEEK_PROVIDER`, `DEEPSEEK_MODEL`,
+  `DEEPSEEK_REASONING_EFFORT`) and the SDK exposes no runtime discovery or
+  selection API.
 
 Switching reuses the configured provider, base URL, and API key and only changes
 the model name. For configured allowlists (openJiuwen/Claude), the alternate id
@@ -240,5 +294,6 @@ serve it, the next model call fails. Codex validates the model/effort against
 the catalog returned by `model/list`.
 
 See `docs/harnesses/openjiuwen.md`, `docs/harnesses/claude.md`,
-`docs/harnesses/codex.md`, and `docs/harnesses/mock.md` for the full capability,
-configuration, approval, checkpoint, and MCP reference.
+`docs/harnesses/codex.md`, `docs/harnesses/deepseek.md`, and
+`docs/harnesses/mock.md` for the full capability, configuration, approval,
+checkpoint, and MCP reference.
