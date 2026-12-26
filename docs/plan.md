@@ -86,7 +86,7 @@ transport or adapter live path.
 | 2026-12-26 | **Do not publish to PyPI yet**; install from checkout. |
 | 2026-12-26 | README lists five adapters (four native + generic ACP); `mock` is presented as a test harness, not a product harness. |
 | 2026-12-26 | Hero uses brand names (Claude Code, Codex, DeepSeek, openJiuwen) plus “and more”; no side illustration. |
-| 2026-12-26 | README visuals use one idea per image with large labels and sparse text. The problem visual shows a realistic first-to-second harness story, not a team integrating all five at once. |
+| 2026-12-26 | README visuals use one idea per image with large labels and sparse text. The architecture picture sits before “Why”; the Why section uses three distinct pictures: the five-integration contrast, the adapter boundary (what HarnessDeck normalizes vs what stays native), and the four principles. |
 | 2026-12-26 | openJiuwen structured output uses openJiuwen's native pattern: reserved `structured_output` tool + finish rail. |
 
 ## Definition of done for an adapter

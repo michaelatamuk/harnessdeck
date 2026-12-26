@@ -23,18 +23,24 @@ HarnessDeck is a Python control plane for agent harnesses. It wraps Claude Code,
 
 Each adapter wraps a native SDK, CLI, or protocol — keeping the harness's own models, tools, and authentication — and fails loudly when an operation isn't supported. It is not an agent framework or a model gateway.
 
+Three parts make it work: your application, HarnessDeck's Runtime API and shared contract, and the adapters that wrap native SDKs, CLIs, or protocols.
+
+<p align="center">
+  <img src="docs/assets/architecture.svg" alt="Three parts: your app; HarnessDeck's Runtime API and shared contract for sessions, streaming, host tools, MCP, approvals, and checkpoints; and five adapters for Claude Code, Codex, DeepSeek, openJiuwen, and ACP." width="100%">
+</p>
+
 ## Why HarnessDeck
 
 Most teams start with one harness. Then a second need appears: another model, an evaluation suite, a customer's preferred agent, a fallback, or a cheaper runtime. Without a shared layer, each new harness means another integration for sessions, events, tools, approvals, and checkpoints. HarnessDeck gives your application one Runtime API to build against, so adding a supported harness becomes an adapter setup step.
 
 <p align="center">
-  <img src="docs/assets/why-problem.svg" alt="Without HarnessDeck, your app needs one integration per harness: Claude Code, Codex, and every next harness. With HarnessDeck, your app connects once to one Runtime API, and Claude Code, Codex, and the next harness are adapters." width="100%">
+  <img src="docs/assets/why-problem.svg" alt="Without HarnessDeck, your app needs five separate integrations for Claude Code, Codex, DeepSeek, openJiuwen, and ACP. With HarnessDeck, your app connects once to one Runtime API and its adapters connect to all five harnesses." width="100%">
 </p>
 
-Three parts make it work: your application, HarnessDeck's Runtime API and shared contract, and the adapters that wrap native SDKs, CLIs, or protocols.
+HarnessDeck normalizes the control surface; the harness keeps its native runtime.
 
 <p align="center">
-  <img src="docs/assets/architecture.svg" alt="Three parts: your app; HarnessDeck's Runtime API and shared contract for sessions, streaming, host tools, MCP, approvals, and checkpoints; and five adapters for Claude Code, Codex, DeepSeek, openJiuwen, and ACP." width="100%">
+  <img src="docs/assets/why-boundary.svg" alt="HarnessDeck normalizes the control surface — sessions, streaming events, host tools, MCP servers, approvals, and checkpoints — while the harness keeps native auth, models, tools, and its agent loop. The adapter translates the control surface; it does not replace Claude Code, Codex, DeepSeek, openJiuwen, or ACP." width="100%">
 </p>
 
 Four principles shape the design.
