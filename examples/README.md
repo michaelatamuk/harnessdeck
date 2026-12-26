@@ -19,6 +19,7 @@ openJiuwen needs the optional extra and `OPENJIUWEN_*` credentials.
 |---|---|
 | `quickstart.py` | one streamed turn through `Runtime.open` + `send`/`turn_events` |
 | `checkpoint_resume.py` | export a checkpoint, resume the same native session with `resume_policy="require"` |
+| `tools.py` | one portable `HostTool` (`add`) passed through `Runtime.open(tools=...)` to either harness |
 | `approvals.py` | `ApprovalHandler` allow and deny paths using the same portable `HostTool` (`deploy`) for both harnesses; openJiuwen adds its `require_tool_approval` gate, mock uses its tool DSL prompt |
 | `user_input.py` | `UserInputHandler` answering a question with a portable `record_color` `HostTool` where needed (mock `ask:` prompt or native openJiuwen `ask_user` interrupt rail) |
 | `models.py` | `list_models()` and `set_model()` (mock's two models or openJiuwen `models` config) |
@@ -61,6 +62,7 @@ Shared runnable helpers that are not adapter code live in their own folders:
 # Mock / general (no credentials)
 python examples/quickstart.py
 python examples/checkpoint_resume.py
+python examples/tools.py
 python examples/approvals.py
 python examples/user_input.py
 python examples/models.py
@@ -72,6 +74,7 @@ $env:OPENJIUWEN_API_BASE = "https://api.deepseek.com"
 
 python examples/quickstart.py --harness openjiuwen
 python examples/checkpoint_resume.py --harness openjiuwen
+python examples/tools.py --harness openjiuwen
 python examples/approvals.py --harness openjiuwen
 python examples/user_input.py --harness openjiuwen
 $env:OPENJIUWEN_ALT_MODEL = "deepseek-v4-pro"   # optional, for models.py switching
