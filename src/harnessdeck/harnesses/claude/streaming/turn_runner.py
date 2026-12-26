@@ -40,6 +40,8 @@ class ClaudeTurnRunner:
         self.model: str | None = None
 
     async def run(self, turn: ActiveTurn, emit: Emit) -> TurnResult:
+        if turn.abort_event.is_set():
+            raise TurnAborted("aborted")
         state = ClaudeTurnState()
         mapper = ClaudeTurnMapper(self._sdk, model_name=self._model_name, effort=self._effort)
         iterator: AsyncIterator[Any] | None = None
@@ -80,7 +82,7 @@ class ClaudeTurnRunner:
             while True:
                 if pending is None:
                     pending = asyncio.ensure_future(anext(iterator))
-                if abort_wait is None and not turn.abort_event.is_set():
+                if abort_wait is None:
                     abort_wait = asyncio.create_task(turn.abort_event.wait())
                 wait_for: set[asyncio.Future[Any]] = {pending}
                 if abort_wait is not None:

@@ -60,13 +60,16 @@ class ClaudeConnection:
             resume_policy=context.resume_policy,
             cwd=cwd,
         )
-        if checkpoint is not None and resume_id is None:
-            saved_model = checkpoint.data.get("model")
-            if isinstance(saved_model, str) and saved_model:
-                self.model = saved_model
-            saved_effort = checkpoint.data.get("effort")
-            if isinstance(saved_effort, str) and saved_effort in EFFORT_LEVELS:
-                self.effort = saved_effort
+        if checkpoint is not None:
+            data = checkpoint.data
+            if self.model is None:
+                saved_model = data.get("model")
+                if isinstance(saved_model, str) and saved_model:
+                    self.model = saved_model
+            if self.effort is None:
+                saved_effort = data.get("effort")
+                if isinstance(saved_effort, str) and saved_effort in EFFORT_LEVELS:
+                    self.effort = saved_effort
         plan = plan_session(self._config, resume_id)
         self.cwd = cwd
         self._setup_option_builder(sdk)
@@ -180,10 +183,12 @@ class ClaudeConnection:
                 await client.interrupt()
 
     async def force_abort(self) -> None:
-        """Drop the client/CLI process; the next turn reconnects lazily."""
+        """Drop the client/CLI process; the next turn reconnects and resumes lazily."""
 
         client = self.client
         self.client = None
+        if self.session_id:
+            self._pending_resume = self.session_id
         if client is not None:
             with suppress(Exception):
                 await client.disconnect()

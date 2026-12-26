@@ -110,6 +110,22 @@ async def test_options_forwarded_and_settings_isolated(
         await harness.stop()
 
 
+async def test_context_env_is_merged_with_config_env(fake_claude: FakeClaudeState) -> None:
+    harness = ClaudeAdapter().create(
+        {"env": {"FROM_CONFIG": "1", "SHARED": "config"}, "claude_config_dir": None}
+    )
+    await harness.start(
+        make_context(env={"FROM_CONTEXT": "1", "SHARED": "context"})
+    )
+    try:
+        options = fake_claude.options[-1]
+        assert options.env["FROM_CONFIG"] == "1"
+        assert options.env["FROM_CONTEXT"] == "1"
+        assert options.env["SHARED"] == "context"
+    finally:
+        await harness.stop()
+
+
 async def test_system_prompt_replace_mode(fake_claude: FakeClaudeState) -> None:
     harness = ClaudeAdapter().create(
         {"system_prompt": "Fallback.", "system_prompt_mode": "replace"}

@@ -8,6 +8,7 @@ from typing import Any
 from ...core.enums.operations.abort_mode import AbortMode
 from ...core.enums.operations.capability import Capability
 from ...core.errors.harness.harness_turn_error import HarnessTurnError
+from ...core.errors.harness.turn_aborted import TurnAborted
 from ...core.models.harness.harness_context import HarnessContext
 from ...core.models.model.model_option import ModelOption
 from ...core.models.model.model_selection import ModelSelection
@@ -66,6 +67,8 @@ class ClaudeHarness(BaseHarness):
         sdk = self._connection.sdk
         if sdk is None:  # pragma: no cover - guarded by base
             raise HarnessTurnError("claude harness is not open", code="not_started")
+        if turn.abort_event.is_set():
+            raise TurnAborted("aborted")
         self._connection.set_emit(emit)
         try:
             client = await self._connection.ensure_client(self.current_context)

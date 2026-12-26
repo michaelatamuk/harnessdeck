@@ -94,7 +94,16 @@ def classify_claude_exception(exc: BaseException, sdk: dict[str, Any]) -> Harnes
     message = safe_error_message(exc)
     lowered = message.lower()
     if connection is not None and isinstance(exc, connection):
-        if "resume" in lowered or ("session" in lowered and "not found" in lowered):
+        session_missing = any(
+            token in lowered
+            for token in (
+                "no conversation found",
+                "session not found",
+                "no session found",
+                "session does not exist",
+            )
+        )
+        if "resume" in lowered or session_missing or ("session" in lowered and "not found" in lowered):
             return HarnessTurnError(message, code="claude_session_unavailable", category="checkpoint")
         return HarnessTurnError(message, code="claude_connection_error", category="harness")
     if process is not None and isinstance(exc, process):

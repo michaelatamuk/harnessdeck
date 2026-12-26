@@ -116,6 +116,7 @@ async def test_force_abort_disconnects_and_reconnects(fake_claude: FakeClaudeSta
     harness = ClaudeAdapter().create({})
     await harness.start(make_context())
     try:
+        old_session = harness.native_session_id
         receipt = await harness.send(HarnessInput("slow working request"))
         collecting = asyncio.create_task(collect_turn(harness, receipt.turn_id, timeout=10))
         await asyncio.sleep(0.05)
@@ -128,8 +129,69 @@ async def test_force_abort_disconnects_and_reconnects(fake_claude: FakeClaudeSta
         terminal = terminal_of(await collect_turn(harness, follow_up.turn_id, timeout=10))
         assert terminal.phase is TurnPhase.FINISHED
         assert terminal.result is not None and terminal.result.final_text == "Hello from fake!"
+        reconnect = fake_claude.options[-1]
+        assert old_session is not None
+        assert reconnect.resume == old_session
+        assert reconnect.session_id is None
+        assert harness.native_session_id == old_session
     finally:
         await harness.stop()
+
+
+async def test_immediate_graceful_abort_does_not_run_prompt(
+    fake_claude: FakeClaudeState,
+) -> None:
+    harness = ClaudeAdapter().create({})
+    await harness.start(make_context())
+    try:
+        before = len(fake_claude.prompts)
+        receipt = await harness.send(HarnessInput("slow working request"))
+        await harness.abort(mode=AbortMode.GRACEFUL)
+        events = await collect_turn(harness, receipt.turn_id, timeout=10)
+        assert terminal_of(events).phase is TurnPhase.ABORTED
+        assert harness.state is HarnessState.IDLE
+        assert len(fake_claude.prompts) == before
+        recovery = await harness.send(HarnessInput("hello after immediate abort"))
+        terminal = terminal_of(await collect_turn(harness, recovery.turn_id, timeout=10))
+        assert terminal.phase is TurnPhase.FINISHED
+    finally:
+        await harness.stop()
+
+
+async def test_immediate_force_abort_and_recovery(fake_claude: FakeClaudeState) -> None:
+    harness = ClaudeAdapter().create({})
+    await harness.start(make_context())
+    try:
+        old_session = harness.native_session_id
+        receipt = await harness.send(HarnessInput("slow working request"))
+        await harness.abort(mode=AbortMode.FORCE)
+        events = await collect_turn(harness, receipt.turn_id, timeout=10)
+        assert terminal_of(events).phase is TurnPhase.ABORTED
+        assert harness.state is HarnessState.IDLE
+        recovery = await harness.send(HarnessInput("hello after immediate force abort"))
+        terminal = terminal_of(await collect_turn(harness, recovery.turn_id, timeout=10))
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None and terminal.result.final_text == "Hello from fake!"
+        assert fake_claude.options[-1].resume == old_session
+        assert harness.native_session_id == old_session
+    finally:
+        await harness.stop()
+
+
+def test_missing_conversation_error_is_session_unavailable() -> None:
+    from harnessdeck.harnesses.claude.streaming.error_classifier import (
+        classify_claude_exception,
+    )
+
+    class FakeConnectionError(Exception):
+        pass
+
+    error = classify_claude_exception(
+        FakeConnectionError("No conversation found for session abc123"),
+        {"CLIConnectionError": FakeConnectionError},
+    )
+    assert error.code == "claude_session_unavailable"
+    assert error.category == "checkpoint"
 
 
 async def test_result_errors_are_classified(fake_claude: FakeClaudeState) -> None:

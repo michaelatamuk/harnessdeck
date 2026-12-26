@@ -54,7 +54,7 @@ class ClaudeOptionBuilder:
             "settings": config.settings,
             "setting_sources": list(config.setting_sources),
             "add_dirs": list(config.add_dirs),
-            "env": self._env(config),
+            "env": self._env(config, context),
             "system_prompt": self._system_prompt(context),
             "model": model_name,
             "fallback_model": config.fallback_model,
@@ -84,8 +84,9 @@ class ClaudeOptionBuilder:
         return self._sdk["ClaudeAgentOptions"](**options)
 
     @staticmethod
-    def _env(config: ClaudeConfig) -> dict[str, str]:
+    def _env(config: ClaudeConfig, context: Any) -> dict[str, str]:
         env = dict(config.env or {})
+        env.update(getattr(context, "env", None) or {})
         if config.claude_config_dir is not None:
             env["CLAUDE_CONFIG_DIR"] = config.claude_config_dir
         return env

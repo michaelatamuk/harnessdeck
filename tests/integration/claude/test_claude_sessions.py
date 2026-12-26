@@ -166,6 +166,79 @@ async def test_resume_fork_delete_and_model_selection(
     await fork_without_resume.stop()
 
 
+async def test_checkpoint_restores_model_and_effort_when_config_is_silent(
+    fake_claude: FakeClaudeState, tmp_path: Path
+) -> None:
+    config = {
+        "model": "claude-sonnet-5",
+        "models": [
+            {"id": "claude-sonnet-5", "efforts": ["low", "high", "max"]},
+            {"id": "claude-opus-5", "efforts": ["low", "high", "max"]},
+        ],
+        "claude_config_dir": str(tmp_path / "home"),
+    }
+    context_values = {"agent_id": "restore-agent", "host_session_id": "restore-host"}
+    first = ClaudeAdapter().create(config)
+    await first.start(make_context(**context_values))
+    try:
+        await first.set_model(ModelSelection(model="claude-opus-5", effort="high"))
+        receipt = await first.send(HarnessInput("remember cobalt"))
+        assert terminal_of(await collect_turn(first, receipt.turn_id, timeout=10)).phase is TurnPhase.FINISHED
+        checkpoint = await first.export_checkpoint()
+        assert checkpoint is not None
+        assert checkpoint.data["model"] == "claude-opus-5"
+        assert checkpoint.data["effort"] == "high"
+        old_session = first.native_session_id
+    finally:
+        await first.stop()
+
+    resumed = ClaudeAdapter().create({"claude_config_dir": str(tmp_path / "home")})
+    await resumed.start(
+        make_context(
+            **context_values,
+            checkpoint=checkpoint,
+            resume_policy=ResumePolicy.REQUIRE,
+        )
+    )
+    try:
+        options = fake_claude.options[-1]
+        assert options.resume == old_session
+        assert options.model == "claude-opus-5"
+        assert options.effort == "high"
+        receipt = await resumed.send(HarnessInput("recall"))
+        terminal = terminal_of(await collect_turn(resumed, receipt.turn_id, timeout=10))
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.metadata["model"] == "claude-opus-5"
+        assert terminal.result.metadata["effort"] == "high"
+    finally:
+        await resumed.stop()
+
+    forked = ClaudeAdapter().create(
+        {
+            "claude_config_dir": str(tmp_path / "home"),
+            "model": "claude-sonnet-5",
+            "models": config["models"],
+            "fork_session": True,
+        }
+    )
+    await forked.start(
+        make_context(
+            **context_values,
+            checkpoint=checkpoint,
+            resume_policy=ResumePolicy.REQUIRE,
+        )
+    )
+    try:
+        options = fake_claude.options[-1]
+        assert options.model == "claude-sonnet-5"
+        assert options.effort == "high"
+        assert options.fork_session is True
+        assert options.resume == old_session
+    finally:
+        await forked.stop()
+
+
 async def test_session_store_option_and_delete(
     fake_claude: FakeClaudeState, tmp_path: Path
 ) -> None:

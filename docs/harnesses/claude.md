@@ -37,7 +37,7 @@ API-key environment.
 |---|---|
 | `steer` | No - not advertised |
 | `graceful_abort` | Yes - `ClaudeSDKClient.interrupt()`, reconciled to one `ABORTED` terminal event |
-| `force_abort` | Yes - disconnects the Claude client/CLI immediately and reconnects lazily on the next turn |
+| `force_abort` | Yes - disconnects the Claude client/CLI immediately and reconnects lazily on the next turn, resuming the same native session |
 | `pause_resume` | No - not advertised |
 | `checkpoint` / `persistent_session` | Yes - Claude session UUID; resume via `options.resume`; optional fork via `fork_session` |
 | `delete_session` | Yes - removes the Claude transcript/subagent files and starts a fresh native session UUID |
@@ -124,7 +124,8 @@ Unknown keys and malformed values raise `ConfigurationError` before startup.
   the Claude session missing.
 - `fork_session=True` with a checkpoint resumes the source and starts a new
   Claude session UUID; checkpoint data records `model` and optional `effort`
-  only (no paths or secrets), and both are restored on resume.
+  only (no paths or secrets). Both are restored on resume/fork when config
+  leaves them unset; explicit config values win.
 - When `session_store` is configured, resume validation uses
   `get_session_info_from_store` and deletion calls `delete_session_via_store`
   in addition to removing local Claude transcript files.
