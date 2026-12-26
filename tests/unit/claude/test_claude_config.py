@@ -9,6 +9,15 @@ from harnessdeck.core import Capability, HostCapability
 from harnessdeck.harnesses.claude import ClaudeAdapter, ClaudeConfig
 
 
+class _Store:
+    async def append(self, key: Any, entries: Any) -> None:
+        _ = key, entries
+
+    async def load(self, key: Any) -> None:
+        _ = key
+        return None
+
+
 def _hook(input_data: Any, tool_use_id: Any, context: Any) -> dict[str, Any]:
     _ = input_data, tool_use_id, context
     return {"continue": True}
@@ -48,6 +57,7 @@ def test_defaults_isolate_settings_sources() -> None:
 
 def test_rich_config_is_parsed(tmp_path: Path) -> None:
     hook = _hook
+    store = _Store()
     values: dict[str, Any] = {
         "cwd": str(tmp_path / "workspace"),
         "cli_path": str(tmp_path / "claude.exe"),
@@ -60,7 +70,10 @@ def test_rich_config_is_parsed(tmp_path: Path) -> None:
         "system_prompt_mode": "replace",
         "model": "claude-sonnet-5",
         "fallback_model": "claude-opus-5",
-        "models": ["claude-sonnet-5", {"id": "claude-opus-5", "display_name": "Opus"}],
+        "models": [
+            "claude-sonnet-5",
+            {"id": "claude-opus-5", "display_name": "Opus", "efforts": ["low", "high"]},
+        ],
         "effort": "high",
         "thinking": {"type": "enabled", "budget_tokens": 1024, "display": "summarized"},
         "max_turns": 4,
@@ -88,6 +101,8 @@ def test_rich_config_is_parsed(tmp_path: Path) -> None:
         "sandbox": {"enabled": True},
         "output_format": {"type": "json_schema", "schema": {"type": "object"}},
         "session_id": "12345678-1234-5678-1234-567812345678",
+        "session_store": store,
+        "session_store_flush": "eager",
         "event_buffer_capacity": 64,
     }
     config = ClaudeConfig.from_mapping(values)
@@ -101,6 +116,9 @@ def test_rich_config_is_parsed(tmp_path: Path) -> None:
     assert config.model == "claude-sonnet-5"
     assert [option.id for option in config.models] == ["claude-sonnet-5", "claude-opus-5"]
     assert config.models[1].display_name == "Opus"
+    assert config.models[1].efforts == ("low", "high")
+    assert config.session_store is store
+    assert config.session_store_flush == "eager"
     assert config.effort == "high"
     assert dict(config.thinking or {}) == {
         "type": "enabled",

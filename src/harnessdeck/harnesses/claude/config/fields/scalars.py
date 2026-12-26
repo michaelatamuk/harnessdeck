@@ -8,6 +8,8 @@ from typing import Any
 
 from .....core.errors.system.configuration_error import ConfigurationError
 
+EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max"})
+
 
 def required_text(value: Any, name: str) -> str:
     if not isinstance(value, str) or not value.strip():
@@ -97,6 +99,7 @@ def parse_session_id(value: Any) -> str | None:
 
 
 __all__ = [
+    "EFFORT_LEVELS",
     "optional_text",
     "parse_bool",
     "parse_choice",

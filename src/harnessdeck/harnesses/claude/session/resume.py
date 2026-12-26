@@ -11,13 +11,23 @@ from ....core.models.checkpoint import Checkpoint
 from ..config import ClaudeConfig
 
 
-def session_available(sdk: dict[str, Any], session_id: str, cwd: str) -> bool:
-    """Return whether the SDK can find a saved session; be permissive if unsupported."""
+async def session_available(
+    sdk: dict[str, Any],
+    session_id: str,
+    cwd: str,
+    session_store: Any | None = None,
+) -> bool:
+    """Return whether the SDK/store can find a saved session."""
 
-    getter = sdk.get("get_session_info")
-    if not callable(getter):
-        return True
     try:
+        if session_store is not None:
+            getter = sdk.get("get_session_info_from_store")
+            if not callable(getter):
+                return True
+            return await getter(session_store, session_id, directory=cwd) is not None
+        getter = sdk.get("get_session_info")
+        if not callable(getter):
+            return True
         return getter(session_id, directory=cwd) is not None
     except ValueError:
         return False
@@ -25,7 +35,7 @@ def session_available(sdk: dict[str, Any], session_id: str, cwd: str) -> bool:
         return True
 
 
-def resolve_resume(
+async def resolve_resume(
     *,
     sdk: dict[str, Any],
     config: ClaudeConfig,
@@ -46,7 +56,8 @@ def resolve_resume(
         raise ConfigurationError(
             "continue_conversation cannot be combined with checkpoint resume"
         )
-    if not session_available(sdk, native, cwd):
+    available = await session_available(sdk, native, cwd, config.session_store)
+    if not available:
         if resume_policy is ResumePolicy.REQUIRE:
             raise CheckpointError("claude session is not available for resume")
         return None

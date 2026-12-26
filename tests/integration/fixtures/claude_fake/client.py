@@ -42,6 +42,9 @@ class FakeClaudeClient:
             self._state.sessions.setdefault(self.session_id, {})
         if getattr(options, "model", None):
             self._current_model = options.model
+        store = getattr(options, "session_store", None)
+        if store is not None and hasattr(store, "sessions") and self.session_id:
+            store.sessions.setdefault(self.session_id, {})
         self.connected = True
 
     async def disconnect(self) -> None:

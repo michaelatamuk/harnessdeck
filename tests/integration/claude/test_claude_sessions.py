@@ -23,7 +23,10 @@ async def test_resume_fork_delete_and_model_selection(
 ) -> None:
     config = {
         "model": "claude-sonnet-5",
-        "models": ["claude-sonnet-5", "claude-opus-5"],
+        "models": [
+            {"id": "claude-sonnet-5", "efforts": ["low", "high", "max"]},
+            {"id": "claude-opus-5", "efforts": ["low", "high", "max"]},
+        ],
         "claude_config_dir": str(tmp_path / "home"),
     }
     first = ClaudeAdapter().create(config)
@@ -141,8 +144,17 @@ async def test_resume_fork_delete_and_model_selection(
         assert terminal.result is not None
         assert terminal.result.metadata["model"] == "claude-opus-5"
         assert fake_claude.model_changes == ["claude-opus-5"]
-        with pytest.raises(ConfigurationError, match="effort"):
-            await models.set_model(ModelSelection(effort="high"))
+
+        await models.set_model(ModelSelection(effort="high"))
+        effort_turn = await models.send(HarnessInput("hello with high effort"))
+        effort_terminal = terminal_of(
+            await collect_turn(models, effort_turn.turn_id, timeout=10)
+        )
+        assert effort_terminal.result is not None
+        assert effort_terminal.result.metadata["effort"] == "high"
+        assert fake_claude.options[-1].effort == "high"
+        with pytest.raises(ConfigurationError, match="unknown effort"):
+            await models.set_model(ModelSelection(effort="extreme"))
         with pytest.raises(ConfigurationError, match="unknown claude model"):
             await models.set_model(ModelSelection(model="missing"))
     finally:
@@ -152,3 +164,54 @@ async def test_resume_fork_delete_and_model_selection(
     with pytest.raises(ConfigurationError, match="fork_session requires"):
         await fork_without_resume.start(make_context())
     await fork_without_resume.stop()
+
+
+async def test_session_store_option_and_delete(
+    fake_claude: FakeClaudeState, tmp_path: Path
+) -> None:
+    class _Store:
+        def __init__(self) -> None:
+            self.sessions: dict[str, dict[str, object]] = {}
+
+        async def append(self, key: object, entries: object) -> None:
+            _ = key, entries
+
+        async def load(self, key: object) -> None:
+            _ = key
+            return None
+
+    store = _Store()
+    config = {
+        "claude_config_dir": str(tmp_path / "home"),
+        "session_store": store,
+        "session_store_flush": "eager",
+    }
+    harness = ClaudeAdapter().create(config)
+    await harness.start(make_context(agent_id="store-agent", host_session_id="store-host"))
+    try:
+        options = fake_claude.options[-1]
+        assert options.session_store is store
+        assert options.session_store_flush == "eager"
+        receipt = await harness.send(HarnessInput("hello with session store"))
+        terminal = terminal_of(await collect_turn(harness, receipt.turn_id, timeout=10))
+        assert terminal.phase is TurnPhase.FINISHED
+        old_session = harness.native_session_id
+        assert old_session and old_session in store.sessions
+        checkpoint = await harness.export_checkpoint()
+        assert checkpoint is not None
+        await harness.delete_session()
+        assert old_session not in store.sessions
+    finally:
+        await harness.stop()
+
+    stale = ClaudeAdapter().create(config)
+    with pytest.raises(CheckpointError):
+        await stale.start(
+            make_context(
+                agent_id="store-agent",
+                host_session_id="store-host",
+                checkpoint=checkpoint,
+                resume_policy=ResumePolicy.REQUIRE,
+            )
+        )
+    await stale.stop()

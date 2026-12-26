@@ -43,7 +43,7 @@ API-key environment.
 | `delete_session` | Yes - removes the Claude transcript/subagent files and starts a fresh native session UUID |
 | `host_tools` | Yes - portable `HostTool`s become an in-process SDK MCP server named `harnessdeck` |
 | `mcp_tools` | Yes - portable stdio/Streamable HTTP `McpServerSpec`s map to Claude MCP configs |
-| `model_selection` / `model_discovery` | Yes for configured `models`; `set_model(model=...)` uses `client.set_model`; reasoning effort selection via `set_model(effort=...)` is not supported |
+| `model_selection` / `model_discovery` | Yes for configured `models`; `set_model(model=...)` uses `client.set_model`; `set_model(effort=...)` validates configured model `efforts` and reconnects the Claude client with the new session-level effort while resuming the same session |
 | `structured_output` | Yes - `config["output_format"]` is passed to Claude; `ResultMessage.structured_output` becomes `TurnResult.structured_output` |
 | `budgets` | Yes at session level - `config["max_budget_usd"]` and `config["task_budget"]` are passed to Claude |
 | `hooks` | Yes - `config["hooks"]` maps event names to host callbacks; callbacks run in Claude and emit redacted `RawEvent(harness="claude", name="hook")` observations |
@@ -67,8 +67,8 @@ Unsupported operations fail loudly through the common contract.
 | `system_prompt_mode` | `append` | `append` keeps Claude Code preset prompt and appends instructions; `replace` sends only instructions as a custom prompt |
 | `model` | none | Primary model id; if omitted Claude uses its default |
 | `fallback_model` | none | Fallback model id |
-| `models` | `[model]` when `model` set | Model ids/mappings (`id`, `display_name`) exposed by `list_models()`/`set_model()` |
-| `effort` | none | Static reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`) for the session |
+| `models` | `[model]` when `model` set | Model ids/mappings (`id`, `display_name`, optional `efforts`) exposed by `list_models()`/`set_model()` |
+| `effort` | none | Initial reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`); dynamic changes use `set_model(effort=...)` with configured model `efforts` |
 | `thinking` | none | `adaptive`, `enabled` with `budget_tokens`, or `disabled`; optional `display` |
 | `max_turns` | none | Claude turn limit |
 | `max_budget_usd` | none | Session USD budget passed to Claude |
@@ -87,6 +87,8 @@ Unsupported operations fail loudly through the common contract.
 | `fork_session` | `false` | When resuming a checkpoint, fork to a new Claude session id |
 | `continue_conversation` | `false` | Continue Claude's most recent conversation in `cwd`; cannot be combined with checkpoint resume, `session_id`, or `fork_session` |
 | `session_id` | generated UUID | Explicit new-session UUID |
+| `session_store` | none | Optional Claude SDK `SessionStore`-like object with async `append`/`load`; mirrors transcripts and backs resume/delete helpers; hidden from `repr` |
+| `session_store_flush` | `batched` | `batched` or `eager` flush mode for `session_store` |
 | `event_buffer_capacity` | `1024` | Bounded event channel capacity |
 
 Unknown keys and malformed values raise `ConfigurationError` before startup.
@@ -121,13 +123,16 @@ Unknown keys and malformed values raise `ConfigurationError` before startup.
   `IF_AVAILABLE` falls back to a fresh session when `get_session_info` reports
   the Claude session missing.
 - `fork_session=True` with a checkpoint resumes the source and starts a new
-  Claude session UUID; checkpoint data records `{"model": ...}` only (no paths
-  or secrets).
+  Claude session UUID; checkpoint data records `model` and optional `effort`
+  only (no paths or secrets), and both are restored on resume.
+- When `session_store` is configured, resume validation uses
+  `get_session_info_from_store` and deletion calls `delete_session_via_store`
+  in addition to removing local Claude transcript files.
 - `delete_session()` requires an `IDLE` started harness, deletes the saved
-  Claude session transcript/subagent files, clears `export_checkpoint()`, and
-  allocates a fresh native session UUID. Old checkpoints for the deleted
-  session fail `REQUIRE` validation. The harness reconnects lazily on the next
-  turn.
+  Claude session transcript/subagent files (and store copy), clears
+  `export_checkpoint()`, and allocates a fresh native session UUID. Old
+  checkpoints for the deleted session fail `REQUIRE` validation. The harness
+  reconnects lazily on the next turn.
 
 ## Event mapping
 
@@ -191,7 +196,7 @@ because Claude's adapter does not advertise `USER_INPUT`.
   resume/fork/delete, graceful/force abort, approval allow/deny).
 
 Full offline suite passes on openJiuwen `0.1.19` and `0.1.23.post1` plus the
-Claude fake-SDK suite: **387 passed, 3 skipped** (opt-in live modules).
+Claude fake-SDK suite: **392 passed, 3 skipped** (opt-in live modules).
 
 ## Known limitations
 
@@ -200,10 +205,13 @@ Claude fake-SDK suite: **387 passed, 3 skipped** (opt-in live modules).
   team/subagent contract.
 - **No steering, pause/resume, or user input** are advertised.
 - **Model controls are configured-list only:** `list_models()` does not query
-  a provider; `set_model(effort=...)` is rejected (use static `effort`).
+  a provider. Dynamic `set_model(effort=...)` requires the target model to list
+  that effort in `config["models"]`; changing effort reconnects the Claude
+  client while resuming the same session.
 - **MCP config limits:** per-server `cwd` and `timeout_s` are rejected.
-- **No custom `session_store` option** yet; Claude's local transcript store is
-  used. Use `claude_config_dir` for isolation.
+- **Custom `session_store`** is passed through to Claude and used for
+  store-backed resume/delete; Claude still writes its local mirror under
+  `CLAUDE_CONFIG_DIR`.
 - **Windows CLI `cli_path`:** `.cmd`/`.bat` shims are rejected by the SDK; use
   `claude.exe` or the bundled CLI.
 - **Live model access is opt-in** and was not run in the offline suite; a real

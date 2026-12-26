@@ -11,6 +11,7 @@ from .fields.agents_parser import parse_agents
 from .fields.hooks_parser import hooks
 from .fields.mcp_parser import mcp_servers
 from .fields.scalars import (
+    EFFORT_LEVELS,
     optional_text,
     parse_bool,
     parse_choice,
@@ -56,11 +57,12 @@ KNOWN_CONFIG_KEYS = frozenset(
         "fork_session",
         "continue_conversation",
         "session_id",
+        "session_store",
+        "session_store_flush",
         "event_buffer_capacity",
     }
 )
 _PERMISSION_MODES = frozenset({"default", "acceptEdits", "plan", "bypassPermissions", "dontAsk", "auto"})
-_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
 _AGENT_KEYS = frozenset(
     {
         "description",
@@ -119,7 +121,7 @@ class ClaudeConfigParser:
             "model": model,
             "fallback_model": optional_text(values.get("fallback_model"), "fallback_model"),
             "models": models,
-            "effort": parse_optional_choice(values.get("effort"), "effort", _EFFORTS),
+            "effort": parse_optional_choice(values.get("effort"), "effort", EFFORT_LEVELS),
             "thinking": request_options.thinking(values.get("thinking")),
             "max_turns": parse_optional_int(values.get("max_turns"), "max_turns", 1, 10_000),
             "max_budget_usd": parse_positive_float(
@@ -154,6 +156,12 @@ class ClaudeConfigParser:
             "fork_session": fork_session,
             "continue_conversation": continue_conversation,
             "session_id": session_id,
+            "session_store": collections.session_store(values.get("session_store")),
+            "session_store_flush": parse_choice(
+                values.get("session_store_flush", "batched"),
+                "session_store_flush",
+                {"batched", "eager"},
+            ),
             "event_buffer_capacity": parse_int(
                 values.get("event_buffer_capacity", 1024), "event_buffer_capacity", 1, 10_000_000
             ),

@@ -34,6 +34,7 @@ class ClaudeOptionBuilder:
         cwd: str,
         *,
         model_name: str | None,
+        effort: str | None,
         session_id: str | None,
         resume: str | None,
         fork: bool,
@@ -57,7 +58,7 @@ class ClaudeOptionBuilder:
             "system_prompt": self._system_prompt(context),
             "model": model_name,
             "fallback_model": config.fallback_model,
-            "effort": config.effort,
+            "effort": effort,
             "thinking": dict(config.thinking) if config.thinking is not None else None,
             "max_turns": config.max_turns,
             "max_budget_usd": config.max_budget_usd,
@@ -77,6 +78,8 @@ class ClaudeOptionBuilder:
             "continue_conversation": config.continue_conversation and resume is None,
             "session_id": session_id,
             "resume": resume,
+            "session_store": config.session_store,
+            "session_store_flush": config.session_store_flush,
         }
         return self._sdk["ClaudeAgentOptions"](**options)
 

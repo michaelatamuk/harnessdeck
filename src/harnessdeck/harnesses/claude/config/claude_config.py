@@ -45,6 +45,8 @@ class ClaudeConfig:
     fork_session: bool = False
     continue_conversation: bool = False
     session_id: str | None = None
+    session_store: Any | None = field(default=None, repr=False)
+    session_store_flush: str = "batched"
     event_buffer_capacity: int = 1024
 
     @classmethod

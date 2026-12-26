@@ -41,6 +41,20 @@ def build_fake_claude_sdk(state: FakeClaudeState) -> dict[str, Any]:
             return {"session_id": session_id}
         return None
 
+    async def get_session_info_from_store(
+        session_store: Any, session_id: str, directory: str | None = None
+    ) -> dict[str, Any] | None:
+        _ = directory
+        sessions = getattr(session_store, "sessions", {})
+        return {"session_id": session_id} if session_id in sessions else None
+
+    async def delete_session_via_store(
+        session_store: Any, session_id: str, directory: str | None = None
+    ) -> None:
+        _ = directory
+        sessions = getattr(session_store, "sessions", {})
+        sessions.pop(session_id, None)
+
     def tool(
         name: str, description: str, input_schema: Any, annotations: Any = None
     ) -> Callable[[Callable[[Any], Any]], Any]:
@@ -78,6 +92,8 @@ def build_fake_claude_sdk(state: FakeClaudeState) -> dict[str, Any]:
             "create_sdk_mcp_server": create_server,
             "delete_session": delete_session,
             "get_session_info": get_session_info,
+            "get_session_info_from_store": get_session_info_from_store,
+            "delete_session_via_store": delete_session_via_store,
             "CLIConnectionError": real.CLIConnectionError,
             "CLINotFoundError": real.CLINotFoundError,
             "CLIJSONDecodeError": real.CLIJSONDecodeError,

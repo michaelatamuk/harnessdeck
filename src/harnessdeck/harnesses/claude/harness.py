@@ -74,7 +74,7 @@ class ClaudeHarness(BaseHarness):
                 client=client,
                 session_id=self._connection.session_id,
                 model_name=self._connection.model,
-                effort=self._config.effort,
+                effort=self._connection.effort,
             )
             result = await runner.run(turn, emit)
             self._connection.update_session(runner.session_id, runner.model)

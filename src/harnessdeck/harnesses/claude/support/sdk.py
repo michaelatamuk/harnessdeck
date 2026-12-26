@@ -46,6 +46,8 @@ def load_claude_sdk() -> dict[str, Any]:
         "create_sdk_mcp_server": sdk.create_sdk_mcp_server,
         "delete_session": sdk.delete_session,
         "get_session_info": sdk.get_session_info,
+        "delete_session_via_store": sdk.delete_session_via_store,
+        "get_session_info_from_store": sdk.get_session_info_from_store,
         "CLIConnectionError": sdk.CLIConnectionError,
         "CLINotFoundError": sdk.CLINotFoundError,
         "CLIJSONDecodeError": sdk.CLIJSONDecodeError,

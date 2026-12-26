@@ -49,6 +49,14 @@ def mapping(value: Any, name: str) -> Mapping[str, Any] | None:
     return MappingProxyType(dict(value))
 
 
+def session_store(value: Any) -> Any:
+    if value is None:
+        return None
+    if not callable(getattr(value, "append", None)) or not callable(getattr(value, "load", None)):
+        raise ConfigurationError("session_store must provide callable append and load methods")
+    return value
+
+
 def setting_sources(value: Any) -> tuple[str, ...]:
     sources = string_sequence(value, "setting_sources")
     invalid = sorted(set(sources) - {"user", "project", "local"})
@@ -59,4 +67,11 @@ def setting_sources(value: Any) -> tuple[str, ...]:
     return sources
 
 
-__all__ = ["mapping", "paths", "setting_sources", "string_map", "string_sequence"]
+__all__ = [
+    "mapping",
+    "paths",
+    "session_store",
+    "setting_sources",
+    "string_map",
+    "string_sequence",
+]

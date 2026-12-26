@@ -23,7 +23,7 @@ def models(value: Any, current_model: str | None) -> tuple[ModelOption, ...]:
             model_id = entry.strip()
             display_name = model_id
         elif isinstance(entry, Mapping):
-            unknown = sorted(set(entry) - {"id", "display_name"})
+            unknown = sorted(set(entry) - {"id", "display_name", "efforts"})
             if unknown:
                 raise ConfigurationError(
                     f"unknown model option keys: {', '.join(str(key) for key in unknown)}"
@@ -40,17 +40,35 @@ def models(value: Any, current_model: str | None) -> tuple[ModelOption, ...]:
                 if isinstance(raw_display, str) and raw_display.strip()
                 else model_id
             )
+            efforts = _model_efforts(entry.get("efforts"))
         else:
             raise ConfigurationError(
-                "each model option must be a model id or mapping with id/display_name"
+                "each model option must be a model id or mapping with id/display_name/efforts"
             )
+        if isinstance(entry, str):
+            efforts = ()
         if model_id in seen:
             raise ConfigurationError(f"duplicate model option: {model_id!r}")
         seen.add(model_id)
-        options.append(ModelOption(id=model_id, display_name=display_name))
+        options.append(ModelOption(id=model_id, display_name=display_name, efforts=efforts))
     if current_model is not None and current_model not in seen:
         raise ConfigurationError(f"models must include the configured model {current_model!r}")
     return tuple(options)
+
+
+def _model_efforts(value: Any) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
+        raise ConfigurationError("model efforts must be a sequence of effort names")
+    efforts: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip():
+            raise ConfigurationError("model efforts entries must be non-empty strings")
+        effort = item.strip()
+        if effort not in efforts:
+            efforts.append(effort)
+    return tuple(efforts)
 
 
 def thinking(value: Any) -> Mapping[str, Any] | None:

@@ -281,7 +281,7 @@ Build under `src/harnessdeck/harnesses/claude/` with lazy `claude_agent_sdk` imp
 ### D1. Contract and config
 
 - [x] Created `adapter.py` (`ClaudeAdapter`, `HarnessInfo`), `config/` package + field parsers, `harness.py`, `connection.py`, `options/` builder/MCP/permission/hook bridges, `session/` resume/plan/delete helpers, `streaming/` mappers/result builder/turn runner, `support/` lazy SDK loader/serialization/constants, `example_profile.py` (2026-12-26).
-- [x] Config: `cwd`, default-isolated `setting_sources=[]` + optional settings, system prompt append/replace, model/fallback/models, static effort/thinking, permission mode, max turns, allowed/disallowed tools, portable MCP servers, hooks, agents, skills, sandbox, `cli_path`, `env`, `add_dirs`, `max_budget_usd`/`task_budget`, `output_format`, session/resume/fork/continue/`claude_config_dir` (2026-12-26).
+- [x] Config: `cwd`, default-isolated `setting_sources=[]` + optional settings, system prompt append/replace, model/fallback/models with efforts, initial/dynamic effort/thinking, permission mode, max turns, allowed/disallowed tools, portable MCP servers, hooks, agents, skills, sandbox, `cli_path`, `env`, `add_dirs`, `max_budget_usd`/`task_budget`, `output_format`, session/resume/fork/continue/`claude_config_dir`, `session_store` + `session_store_flush` (2026-12-26).
 - [x] Auth decision: rely on existing Claude Code CLI login or `ANTHROPIC_API_KEY`; adapter adds no browser/login flow and never stores/prints secrets; `env` and MCP headers are repr-hidden (2026-12-26).
 - [x] Unknown config keys/malformed values rejected with `ConfigurationError` before startup; secrets never enter events/checkpoints; 47 config unit tests pass without importing the SDK (2026-12-26).
 
@@ -289,12 +289,12 @@ Build under `src/harnessdeck/harnesses/claude/` with lazy `claude_agent_sdk` imp
 
 - [x] Mapped `ClaudeSDKClient` messages: system init (minimal RawEvent), assistant text/thinking/tool_use, user/assistant tool_result, result message (success/error, usage/cost, stop reason), `StreamEvent` partial text/reasoning deltas, unknown messages as RawEvent (2026-12-26).
 - [x] `TurnResult` maps usage tokens/cost micros/USD, metadata (model, subtype, session id, turns, stop/terminal reason, denials, effort), `structured_output` from `output_format` results (2026-12-26).
-- [x] Sessions: generated/provided UUID, `resume`, `continue_conversation`, `fork_session`, `get_session_info` validation for REQUIRE/IF_AVAILABLE, `delete_session` transcript deletion/fresh-id; checkpoint data stores model only (2026-12-26).
+- [x] Sessions: generated/provided UUID, `resume`, `continue_conversation`, `fork_session`, local or store-backed (`get_session_info_from_store`) validation for REQUIRE/IF_AVAILABLE, `delete_session` transcript + store deletion/fresh-id; checkpoint data stores model/effort only (2026-12-26).
 - [x] Permissions: `can_use_tool` → host `ApprovalRequest`/`ApprovalResponse`; normalized `mcp__harnessdeck__*` tool names; fail closed without handler; permission mode and allow/deny lists forwarded; HostTools pre-approved unless `require_tool_approval=True` (2026-12-26).
 - [x] Hooks: `config["hooks"]` callbacks wrapped to emit redacted `RawEvent(name="hook")` observations after callback execution; no raw hook input/output in events (2026-12-26).
 - [x] Steering: not advertised (streaming input mode not used for mid-turn steering) (2026-12-26).
 - [x] Abort: graceful `ClaudeSDKClient.interrupt()` and `FORCE_ABORT` via immediate client disconnect/reconnect; abort-event racing, bounded result grace, single terminal `ABORTED` event, and follow-up recovery tested (2026-12-26).
-- [x] Model controls: configured `models` discovery and `set_model(model=...)` via `client.set_model`; effort selection rejected; selected model restored from checkpoint; no provider catalog query (2026-12-26).
+- [x] Model controls: configured `models` discovery, `set_model(model=...)` via `client.set_model`, `set_model(effort=...)` validated against configured model `efforts` and applied by reconnecting with the same session resume id; model/effort restored from checkpoint; no provider catalog query (2026-12-26).
 - [x] Checkpoints: opaque Claude session UUID + resume/fork rules; delete makes old checkpoints stale; unsupported combinations (`continue_conversation` with resume, fork without resume) rejected (2026-12-26).
 
 ### D3. Tests and docs

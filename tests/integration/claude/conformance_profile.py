@@ -46,7 +46,7 @@ _PROMPTS: dict[str, dict[str, Any]] = {
         "model_ids": ("claude-sonnet-5", "claude-opus-5"),
         "default_model": "claude-sonnet-5",
         "target_model": "claude-opus-5",
-        "supports_effort": False,
+        "supports_effort": True,
     },
 }
 
@@ -84,7 +84,10 @@ class ClaudeConformanceProfile(ConformanceProfile):
             config["require_tool_approval"] = True
         elif kind == "models":
             config["model"] = "claude-sonnet-5"
-            config["models"] = ["claude-sonnet-5", "claude-opus-5"]
+            config["models"] = [
+                {"id": "claude-sonnet-5", "efforts": ["low", "high", "max"]},
+                {"id": "claude-opus-5", "efforts": ["low", "high", "max"]},
+            ]
         values: dict[str, Any] = {
             "agent_name": "claude-conformance",
             "workspace": ".",
