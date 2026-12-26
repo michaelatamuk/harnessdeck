@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,6 +32,7 @@ class CodexConfig:
     ephemeral: bool = False
     require_tool_approval: bool = False
     output_schema: Mapping[str, Any] | None = None
+    chatgpt_auth_provider: Callable[..., Any] | None = field(default=None, repr=False)
     request_timeout_s: float = 30.0
     close_timeout_s: float = 5.0
     event_buffer_capacity: int = 1024

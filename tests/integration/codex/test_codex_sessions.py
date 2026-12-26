@@ -10,7 +10,6 @@ import pytest
 from harnessdeck import (
     ConfigurationError,
     HarnessInput,
-    HarnessTurnError,
     LifecyclePhase,
     ModelSelection,
     ResumePolicy,
@@ -203,7 +202,7 @@ async def test_provider_mismatch_on_resume_raises_configuration_error(
         await mismatched.stop()
 
 
-async def test_ephemeral_thread_delete_fails_loudly(
+async def test_ephemeral_delete_restarts_process_and_starts_fresh_thread(
     codex_fake_launcher: None, codex_state_file: Path
 ) -> None:
     harness = Runtime().registry.create(
@@ -211,15 +210,38 @@ async def test_ephemeral_thread_delete_fails_loudly(
     )
     await harness.start(make_context())
     try:
+        old_id = harness.native_session_id
+        assert old_id is not None
         events = await _send(harness, "hello ephemeral")
         assert terminal_of(events).phase is TurnPhase.FINISHED
-        checkpoint = await harness.export_checkpoint()
-        assert checkpoint is not None
-        with pytest.raises(HarnessTurnError, match="ephemeral"):
-            await harness.delete_session()
-        assert await harness.export_checkpoint() == checkpoint
+        old_checkpoint = await harness.export_checkpoint()
+        assert old_checkpoint is not None
+        assert old_checkpoint.native_session_id == old_id
+
+        await harness.delete_session()
+        assert await harness.export_checkpoint() is None
+        assert harness.native_session_id is not None
+        assert harness.native_session_id != old_id
+
+        recovery = await _send(harness, "hello after ephemeral delete")
+        terminal = terminal_of(recovery)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.final_text == "Hello from fake!"
+        new_checkpoint = await harness.export_checkpoint()
+        assert new_checkpoint is not None
+        assert new_checkpoint.native_session_id == harness.native_session_id
     finally:
         await harness.stop()
+
+    state = read_fake_state(codex_state_file)
+    assert not [
+        item for item in state["requests"] if item.get("method") == "thread/delete"
+    ]
+    methods = [item["method"] for item in state["requests"]]
+    assert methods.count("thread/start") == 2
+    assert methods.count("initialize") == 2
+    assert state["threads"] == {}
 
 
 async def test_checkpoint_data_never_contains_config_secrets(

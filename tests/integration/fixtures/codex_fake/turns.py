@@ -89,6 +89,9 @@ class TurnScript:
         if "ask the user" in lower or "user-input" in lower:
             await self._user_input()
             return
+        if "token refresh" in lower:
+            await self._token_refresh()
+            return
         if "permissions approval" in lower:
             await self._permissions_approval()
             return
@@ -405,6 +408,26 @@ class TurnScript:
             "Edit approved." if accepted else "Edit declined.", item_id="msg_edit"
         )
         await self.complete_success(usage_units=2)
+
+    async def _token_refresh(self) -> None:
+        status, value = await self._send_request_or_interrupt(
+            "account/chatgptAuthTokens/refresh",
+            {"reason": "unauthorized", "previousAccountId": "acct-old"},
+        )
+        if status == "interrupted":
+            await self.complete_interrupted()
+            return
+        accepted = (
+            status == "response"
+            and isinstance(value, Mapping)
+            and isinstance(value.get("accessToken"), str)
+            and isinstance(value.get("chatgptAccountId"), str)
+        )
+        await self._emit_agent_answer(
+            "Token refreshed." if accepted else "Token refresh failed.",
+            item_id="msg_auth",
+        )
+        await self.complete_success(usage_units=1)
 
     async def _permissions_approval(self) -> None:
         cwd = str(self.thread.get("cwd") or "")

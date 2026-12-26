@@ -56,12 +56,17 @@ def test_codex_config_defaults() -> None:
     assert config.ephemeral is False
     assert config.require_tool_approval is False
     assert config.output_schema is None
+    assert config.chatgpt_auth_provider is None
     assert config.request_timeout_s == 30.0
     assert config.close_timeout_s == 5.0
     assert config.event_buffer_capacity == 1024
 
 
 def test_rich_codex_config_is_parsed(tmp_path: Path) -> None:
+    def auth_provider(**kwargs: Any) -> dict[str, str]:
+        _ = kwargs
+        return {}
+
     values: dict[str, Any] = {
         "codex_bin": "codex-custom",
         "codex_home": str(tmp_path / "codex-home"),
@@ -109,6 +114,7 @@ def test_rich_codex_config_is_parsed(tmp_path: Path) -> None:
             "properties": {"answer": {"type": "integer"}},
             "required": ["answer"],
         },
+        "chatgpt_auth_provider": auth_provider,
         "request_timeout_s": 12,
         "close_timeout_s": 2.5,
         "event_buffer_capacity": 64,
@@ -143,6 +149,8 @@ def test_rich_codex_config_is_parsed(tmp_path: Path) -> None:
     assert config.ephemeral is True
     assert config.require_tool_approval is True
     assert dict(config.output_schema or {})["type"] == "object"
+    assert config.chatgpt_auth_provider is auth_provider
+    assert "auth_provider" not in repr(config)
     assert config.request_timeout_s == 12.0
     assert config.close_timeout_s == 2.5
     assert config.event_buffer_capacity == 64

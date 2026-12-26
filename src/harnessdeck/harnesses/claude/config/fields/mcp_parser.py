@@ -34,8 +34,11 @@ def validate_mcp_server(server: McpServerSpec) -> None:
             f"Claude stdio MCP server {server.name!r} does not support cwd; "
             "use an absolute script path in command instead"
         )
-    if server.timeout_s is not None:
-        raise ConfigurationError(f"Claude MCP server {server.name!r} does not support timeout_s")
+    if server.timeout_s is not None and server.timeout_s < 1.0:
+        raise ConfigurationError(
+            f"Claude MCP server {server.name!r} timeout_s must be at least 1 second "
+            "(mapped to toolTimeoutMs)"
+        )
 
 
 __all__ = ["mcp_servers", "validate_mcp_server"]

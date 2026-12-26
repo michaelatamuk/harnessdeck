@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..app_server.rpc import CodexRpcError
 from .approvals import APPROVAL_METHODS, CodexApprovalBridge
+from .auth import CHATGPT_AUTH_REFRESH, CodexAuthBridge
 from .elicitation import MCP_ELICITATION, CodexElicitationBridge
 from .permissions import PERMISSIONS_APPROVAL, CodexPermissionsBridge
 from .tool_call import DYNAMIC_TOOL_CALL, CodexDynamicToolBridge
@@ -21,6 +22,7 @@ class CodexRequestRouter:
 
     def __init__(self, connection: CodexConnection) -> None:
         self._approvals = CodexApprovalBridge(connection)
+        self._auth = CodexAuthBridge(connection)
         self._permissions = CodexPermissionsBridge(connection)
         self._elicitation = CodexElicitationBridge(connection)
         self._user_input = CodexUserInputBridge(connection)
@@ -37,6 +39,8 @@ class CodexRequestRouter:
             return await self._permissions.handle(params)
         if method == MCP_ELICITATION:
             return await self._elicitation.handle(params)
+        if method == CHATGPT_AUTH_REFRESH:
+            return await self._auth.handle_refresh(params)
         raise CodexRpcError(-32601, f"unsupported codex server request: {method}")
 
 

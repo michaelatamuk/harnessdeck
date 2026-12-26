@@ -17,6 +17,7 @@ from harnessdeck.harnesses.codex.options import (
     build_tool_registry,
     build_turn_input,
 )
+from harnessdeck.harnesses.codex.requests.auth import normalize_tokens
 from harnessdeck.harnesses.codex.requests.user_input import build_protocol_answers
 from harnessdeck.harnesses.codex.streaming.error_classifier import (
     classify_codex_error,
@@ -227,6 +228,21 @@ def test_build_turn_input_text_attachments_and_errors(tmp_path: Path) -> None:
         build_turn_input({"images": [{"type": "image"}]})
     with pytest.raises(HarnessTurnError):
         build_turn_input([{"type": "text"}])
+
+
+def test_chatgpt_token_normalization_and_validation() -> None:
+    assert normalize_tokens(
+        {"access_token": "a", "account_id": "acct", "plan_type": "plus"}
+    ) == {"accessToken": "a", "chatgptAccountId": "acct", "chatgptPlanType": "plus"}
+    assert normalize_tokens(
+        {"accessToken": "a", "chatgptAccountId": "acct"}
+    ) == {"accessToken": "a", "chatgptAccountId": "acct", "chatgptPlanType": None}
+    with pytest.raises(ValueError, match="mapping"):
+        normalize_tokens(["not", "a", "mapping"])
+    with pytest.raises(ValueError, match="accessToken and chatgptAccountId"):
+        normalize_tokens({"accessToken": "a"})
+    with pytest.raises(ValueError, match="chatgptPlanType"):
+        normalize_tokens({"accessToken": "a", "chatgptAccountId": "acct", "chatgptPlanType": 1})
 
 
 def test_protocol_answers_map_ids_texts_and_fallback() -> None:

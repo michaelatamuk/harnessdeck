@@ -27,6 +27,14 @@ def optional_text(value: Any, name: str) -> str | None:
     return required_text(value, name)
 
 
+def optional_callable(value: Any, name: str) -> Any:
+    if value is None:
+        return None
+    if not callable(value):
+        raise ConfigurationError(f"{name} must be callable")
+    return value
+
+
 def parse_bool(value: Any, name: str) -> bool:
     if isinstance(value, bool):
         return value
@@ -105,6 +113,7 @@ def parse_approval_policy(value: Any) -> Any:
 __all__ = [
     "APPROVAL_POLICIES",
     "SANDBOX_MODES",
+    "optional_callable",
     "optional_text",
     "parse_approval_policy",
     "parse_bool",

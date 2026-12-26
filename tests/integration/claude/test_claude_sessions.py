@@ -166,6 +166,66 @@ async def test_resume_fork_delete_and_model_selection(
     await fork_without_resume.stop()
 
 
+async def test_list_models_uses_claude_server_info_when_available(
+    fake_claude: FakeClaudeState,
+) -> None:
+    fake_claude.server_info = {
+        "models": [
+            {
+                "value": "default",
+                "resolvedModel": "claude-opus-5-6",
+                "displayName": "Default (recommended)",
+                "supportedEffortLevels": ["low", "medium", "high"],
+            },
+            {
+                "value": "opus",
+                "resolvedModel": "claude-opus-5-6",
+                "displayName": "Opus",
+                "supportedEffortLevels": ["low", "medium", "high"],
+            },
+            {
+                "value": "sonnet",
+                "resolvedModel": "claude-sonnet-5-6",
+                "displayName": "Sonnet",
+                "supportedEffortLevels": ["low", "high"],
+            },
+        ]
+    }
+    harness = ClaudeAdapter().create({})
+    await harness.start(make_context())
+    try:
+        options = await harness.list_models()
+        assert [option.id for option in options] == [
+            "claude-opus-5-6",
+            "claude-sonnet-5-6",
+        ]
+        assert options[0].display_name == "Opus"
+        assert options[0].efforts == ("low", "medium", "high")
+        assert options[1].efforts == ("low", "high")
+        # Effort-only selection resolves the discovered default model.
+        await harness.set_model(ModelSelection(effort="medium"))
+        assert harness.current_model == "claude-opus-5-6"
+        first = await harness.send(HarnessInput("hello after effort switch"))
+        first_events = await collect_turn(harness, first.turn_id, timeout=10)
+        assert terminal_of(first_events).phase is TurnPhase.FINISHED
+        assert fake_claude.options[-1].model == "claude-opus-5-6"
+        assert fake_claude.options[-1].effort == "medium"
+        await harness.set_model(
+            ModelSelection(model="claude-sonnet-5-6", effort="high")
+        )
+        second = await harness.send(HarnessInput("hello after model switch"))
+        second_events = await collect_turn(harness, second.turn_id, timeout=10)
+        assert terminal_of(second_events).phase is TurnPhase.FINISHED
+        assert fake_claude.options[-1].model == "claude-sonnet-5-6"
+        assert fake_claude.options[-1].effort == "high"
+        with pytest.raises(ConfigurationError, match="unknown effort"):
+            await harness.set_model(ModelSelection(effort="max"))
+        with pytest.raises(ConfigurationError, match="unknown claude model"):
+            await harness.set_model(ModelSelection(model="missing"))
+    finally:
+        await harness.stop()
+
+
 async def test_checkpoint_restores_model_and_effort_when_config_is_silent(
     fake_claude: FakeClaudeState, tmp_path: Path
 ) -> None:

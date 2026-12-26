@@ -16,6 +16,7 @@ class FakeClaudeState:
         self.interrupts: int = 0
         self.release_slow: asyncio.Event = asyncio.Event()
         self.hook_calls: list[tuple[str, str | None]] = []
+        self.server_info: dict[str, Any] | None = None
 
     def reset_slow(self) -> None:
         self.release_slow = asyncio.Event()

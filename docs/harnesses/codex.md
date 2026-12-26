@@ -33,7 +33,16 @@ The adapter relies on native Codex authentication and implements no login flow:
 - existing ChatGPT login / Codex credentials in the effective `CODEX_HOME`
   (default `~/.codex`); or
 - provider API keys supplied through the parent environment, `config["env"]`,
-  or a Codex config override.
+  or a Codex config override; or
+- host-managed external ChatGPT tokens through `config["chatgpt_auth_provider"]`:
+  the adapter exchanges initial tokens with `account/login/start` (`type:
+  chatgptAuthTokens`) after initialize and answers
+  `account/chatgptAuthTokens/refresh` requests by calling the provider again.
+  The sync/async callable receives keyword args `reason` and
+  `previous_account_id` (`None` for initial login) and returns
+  `accessToken`/`chatgptAccountId`/optional `chatgptPlanType` (snake_case keys
+  accepted too). Without a provider, refresh requests fail with JSON-RPC error
+  `-32601`.
 
 Secrets are never written to checkpoints, events, or config `repr`. For an
 isolated Codex state directory set `config["codex_home"]` (created if missing
@@ -55,7 +64,7 @@ messages.
 | `force_abort` | Yes - kills the app-server process tree immediately; the next turn lazily restarts, re-handshakes, and resumes the same thread with `thread/resume` |
 | `pause_resume` | No - not advertised (no native app-server pause) |
 | `checkpoint` / `persistent_session` | Yes - Codex thread id via `thread/start`, `thread/resume`, `thread/fork`; checkpoint data stores selected model/effort, model provider, sandbox, approval policy, cwd, and fork parent |
-| `delete_session` | Yes - `thread/delete`, then immediately starts a fresh thread so the active cycle keeps working |
+| `delete_session` | Yes - `thread/delete` for persistent threads, then immediately starts a fresh thread so the active cycle keeps working; for `ephemeral` threads (which reject `thread/delete`) the adapter restarts the single-thread app-server process to drop in-memory state and starts a fresh thread |
 | `host_tools` | Yes - portable `HostTool`s become Codex `dynamicTools` on `thread/start`; `item/tool/call` invokes the handler and returns `contentItems` |
 | `mcp_tools` | Yes - portable stdio / Streamable HTTP `McpServerSpec`s plus config/context servers map into the thread `config.mcp_servers` table |
 | `model_selection` / `model_discovery` | Yes - `model/list` pagination drives `list_models()`; `set_model(model=..., effort=...)` validates against the live catalog and applies overrides on `turn/start` (model + effort) |
@@ -67,10 +76,9 @@ messages.
 
 Unsupported operations fail loudly through the common contract. MCP
 elicitation in URL mode asks the host `ApprovalHandler`; form modes ask
-`UserInputHandler`; unsupported elicitation modes decline, and unknown server
-requests receive a JSON-RPC `-32601` error. External ChatGPT token refresh
-(`account/chatgptAuthTokens/refresh`) is not supported because the adapter
-implements no login/token flow.
+`UserInputHandler`; unsupported elicitation modes decline. External ChatGPT token
+refresh uses `chatgpt_auth_provider` when configured; otherwise it returns a
+JSON-RPC `-32601` error, as do all unknown server requests.
 
 ## Configuration
 
@@ -92,9 +100,10 @@ implements no login/token flow.
 | `config_overrides` | none | JSON object merged into `thread.config` (Codex config overrides); portable MCP servers are merged into `config.mcp_servers` |
 | `mcp_servers` | `[]` | Portable `McpServerSpec` declarations merged with `context.mcp_servers`; duplicate names (case-insensitive) are rejected |
 | `fork_session` | `false` | Resume a checkpoint with `thread/fork` into a new thread instead of `thread/resume`; requires a checkpoint with a native thread id |
-| `ephemeral` | `false` | Pass `ephemeral: true` to `thread/start`/`thread/fork`; Codex does not persist ephemeral threads (resume/delete may fail — see limitations) |
+| `ephemeral` | `false` | Pass `ephemeral: true` to `thread/start`/`thread/fork`; Codex does not persist ephemeral threads. `delete_session()` restarts the app-server process to drop them; resume after process loss is impossible (see limitations) |
 | `require_tool_approval` | `false` | When true, dynamic `HostTool` calls go through the host `ApprovalHandler`; denied calls emit a `FAILED` tool event with `approval denied: <reason>` |
 | `output_schema` | none | JSON Schema passed as `turn/start.outputSchema`; JSON-object final answers become `TurnResult.structured_output` |
+| `chatgpt_auth_provider` | none | Optional sync/async callable supplying external ChatGPT tokens (`reason`, `previous_account_id`) for initial login and refresh; hidden from `repr` |
 | `request_timeout_s` | `30.0` | Timeout for JSON-RPC requests and startup/steer waits |
 | `close_timeout_s` | `5.0` | Graceful stdin-close wait before killing the process tree |
 | `event_buffer_capacity` | `1024` | Shared `BaseHarness` event buffer capacity |
@@ -239,9 +248,11 @@ and accepts `CODEX_MODEL` / `CODEX_BIN`.
 
 - No pause/resume, budgets, or adapter hook callbacks; these operations raise
   `UnsupportedCapabilityError` rather than being approximated.
-- Ephemeral threads cannot be resumed or deleted (Codex persists nothing);
-  `thread/delete` errors surface as `codex_error`, and a `require` resume fails
-  with `CheckpointError`.
+- Ephemeral threads cannot be resumed after process loss (Codex persists
+  nothing), so a `require` resume fails with `CheckpointError` and a reconnect
+  under another policy falls back to a fresh thread. `delete_session()` works by
+  restarting the app-server process (single-thread process) because
+  `thread/delete` rejects ephemeral roots.
 - A model/provider mismatch on resume is rejected with `ConfigurationError`
   instead of silently switching providers; use the saved provider or
   `fork_session=True`.
@@ -277,8 +288,9 @@ and accepts `CODEX_MODEL` / `CODEX_BIN`.
   allow/deny/fail-closed/abort, permissions approval, MCP form/URL elicitation,
   user input ids/metadata, immediate and delayed force abort, crash recovery and
   thread-loss fallback, checkpoint model/effort restore, dynamic tools across
-  resume/fork, provider mismatch, ephemeral delete failure, secret-free
-  checkpoints, and version/missing-binary errors.
+  resume/fork, provider mismatch, ephemeral process-restart delete, external
+  ChatGPT token login/refresh provider handling, secret-free checkpoints, and
+  version/missing-binary errors.
 - Live tests (opt-in): `test_codex_live.py` (plain turn, checkpoint
   resume/delete, model discovery/selection) and `test_codex_live_controls.py`
   (host tool approval allow/deny, graceful + force abort recovery) run only when

@@ -80,7 +80,12 @@ class FakeState:
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
-            "threads": self.threads,
+            # Ephemeral threads are process-local in Codex; never persist them.
+            "threads": {
+                key: value
+                for key, value in self.threads.items()
+                if not value.get("ephemeral", False)
+            },
             "requests": self.requests[-_MAX_LOG:],
             "client_responses": self.client_responses[-_MAX_LOG:],
         }

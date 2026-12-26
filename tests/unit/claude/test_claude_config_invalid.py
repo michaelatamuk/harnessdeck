@@ -46,8 +46,8 @@ from harnessdeck.harnesses.claude import ClaudeConfig
             "does not support cwd",
         ),
         (
-            {"mcp_servers": [{"name": "x", "command": "python", "timeout_s": 5}]},
-            "does not support timeout_s",
+            {"mcp_servers": [{"name": "x", "command": "python", "timeout_s": 0.5}]},
+            "at least 1 second",
         ),
         (
             {"mcp_servers": [{"name": "x", "command": "python"}, {"name": "X", "command": "python"}]},

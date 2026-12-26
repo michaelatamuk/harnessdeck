@@ -92,7 +92,7 @@ class ClaudeHarness(BaseHarness):
     # ------------------------------------------------------------------
 
     async def _list_models(self) -> tuple[ModelOption, ...]:
-        return self._connection.models.list_models()
+        return await self._connection.models.list_models()
 
     async def _apply_model(self, selection: ModelSelection) -> None:
         await self._connection.models.apply_model(selection)

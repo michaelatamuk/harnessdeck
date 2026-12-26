@@ -105,6 +105,24 @@ async def test_options_forwarded_and_settings_isolated(
             "url": "https://example.test/mcp",
             "headers": {"Authorization": "Bearer secret"},
         }
+        # Per-server tool timeout maps to the CLI toolTimeoutMs field.
+        timeout_harness = ClaudeAdapter().create(
+            {
+                "mcp_servers": [
+                    {
+                        "name": "slow",
+                        "transport": "stdio",
+                        "command": ["python", "server.py"],
+                        "timeout_s": 5,
+                    }
+                ]
+            }
+        )
+        await timeout_harness.start(make_context())
+        try:
+            assert fake_claude.options[-1].mcp_servers["slow"]["toolTimeoutMs"] == 5000
+        finally:
+            await timeout_harness.stop()
         assert hook_calls == []
     finally:
         await harness.stop()

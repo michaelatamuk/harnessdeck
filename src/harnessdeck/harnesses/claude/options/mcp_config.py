@@ -57,8 +57,11 @@ def validate_mcp_spec(spec: McpServerSpec) -> None:
             f"Claude stdio MCP server {spec.name!r} does not support cwd; "
             "use an absolute script path in command instead"
         )
-    if spec.timeout_s is not None:
-        raise ConfigurationError(f"Claude MCP server {spec.name!r} does not support timeout_s")
+    if spec.timeout_s is not None and spec.timeout_s < 1.0:
+        raise ConfigurationError(
+            f"Claude MCP server {spec.name!r} timeout_s must be at least 1 second "
+            "(mapped to toolTimeoutMs)"
+        )
 
 
 def mcp_config(spec: McpServerSpec) -> dict[str, Any]:
@@ -70,10 +73,12 @@ def mcp_config(spec: McpServerSpec) -> dict[str, Any]:
         }
         if spec.env:
             config["env"] = dict(spec.env)
-        return config
-    config = {"type": "http", "url": spec.url}
-    if spec.headers:
-        config["headers"] = dict(spec.headers)
+    else:
+        config = {"type": "http", "url": spec.url}
+        if spec.headers:
+            config["headers"] = dict(spec.headers)
+    if spec.timeout_s is not None:
+        config["toolTimeoutMs"] = int(spec.timeout_s * 1000)
     return config
 
 

@@ -26,6 +26,7 @@ from tests.integration.codex.helpers import (
     codex_config,
     make_context,
     read_fake_state,
+    requests_for,
     response_for,
 )
 
@@ -343,6 +344,88 @@ async def test_url_elicitation_routes_to_approvals(
             "action": "accept" if approved else "decline",
             "content": None,
         }
+    finally:
+        await harness.stop()
+
+
+async def test_external_chatgpt_auth_login_and_refresh(
+    codex_fake_launcher: None, codex_state_file: Path
+) -> None:
+    calls: list[tuple[str | None, str | None]] = []
+
+    async def provider(*, reason: str | None, previous_account_id: str | None) -> Any:
+        calls.append((reason, previous_account_id))
+        if reason is None:
+            return {
+                "access_token": "initial-access-token",
+                "account_id": "acct-1",
+                "plan_type": "plus",
+            }
+        return {
+            "accessToken": "refreshed-access-token",
+            "chatgptAccountId": "acct-1",
+            "chatgptPlanType": "plus",
+        }
+
+    config = codex_config(codex_state_file, chatgpt_auth_provider=provider)
+    assert "chatgpt_auth_provider" not in harness_config_repr(config)
+    harness = Runtime().registry.create("codex", config)
+    await harness.start(make_context())
+    try:
+        state = read_fake_state(codex_state_file)
+        login = requests_for(state, "account/login/start")[0]["params"]
+        assert login == {
+            "type": "chatgptAuthTokens",
+            "accessToken": "initial-access-token",
+            "chatgptAccountId": "acct-1",
+            "chatgptPlanType": "plus",
+        }
+        receipt = await harness.send(HarnessInput("token refresh please"))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.final_text == "Token refreshed."
+        assert calls == [(None, None), ("unauthorized", "acct-old")]
+        state = read_fake_state(codex_state_file)
+        refresh = response_for(state, "account/chatgptAuthTokens/refresh")[-1]["result"]
+        assert refresh == {
+            "accessToken": "refreshed-access-token",
+            "chatgptAccountId": "acct-1",
+            "chatgptPlanType": "plus",
+        }
+        checkpoint = await harness.export_checkpoint()
+        assert checkpoint is not None
+        rendered = f"{checkpoint.data!r} {checkpoint!r}"
+        assert "initial-access-token" not in rendered
+        assert "refreshed-access-token" not in rendered
+    finally:
+        await harness.stop()
+
+
+def harness_config_repr(config: dict[str, Any]) -> str:
+    from harnessdeck.harnesses.codex import CodexConfig
+
+    return repr(CodexConfig.from_mapping(config))
+
+
+async def test_external_chatgpt_refresh_without_provider_returns_error(
+    codex_fake_launcher: None, codex_state_file: Path
+) -> None:
+    harness = Runtime().registry.create("codex", codex_config(codex_state_file))
+    await harness.start(make_context())
+    try:
+        receipt = await harness.send(HarnessInput("token refresh please"))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.final_text == "Token refresh failed."
+        state = read_fake_state(codex_state_file)
+        response = response_for(state, "account/chatgptAuthTokens/refresh")[-1]
+        assert response["error"]["code"] == -32601
+        assert "chatgpt_auth_provider" in response["error"]["message"]
+        assert "accessToken" not in str(response["result"])
     finally:
         await harness.stop()
 

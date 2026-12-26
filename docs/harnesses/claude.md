@@ -1,4 +1,4 @@
-# Claude harness adapter
+﻿# Claude harness adapter
 
 The `claude` harness adapter wraps one Claude Agent SDK session per HarnessDeck
 harness cycle. It imports `claude-agent-sdk` lazily, so HarnessDeck core stays
@@ -42,8 +42,8 @@ API-key environment.
 | `checkpoint` / `persistent_session` | Yes - Claude session UUID; resume via `options.resume`; optional fork via `fork_session` |
 | `delete_session` | Yes - removes the Claude transcript/subagent files and starts a fresh native session UUID |
 | `host_tools` | Yes - portable `HostTool`s become an in-process SDK MCP server named `harnessdeck` |
-| `mcp_tools` | Yes - portable stdio/Streamable HTTP `McpServerSpec`s map to Claude MCP configs |
-| `model_selection` / `model_discovery` | Yes for configured `models`; `set_model(model=...)` uses `client.set_model`; `set_model(effort=...)` validates configured model `efforts` and reconnects the Claude client with the new session-level effort while resuming the same session |
+| `mcp_tools` | Yes - portable stdio/Streamable HTTP `McpServerSpec`s map to Claude MCP configs; `timeout_s` (minimum 1 second) maps to the CLI per-server tool-call timeout `toolTimeoutMs`; per-server `cwd` is rejected |
+| `model_selection` / `model_discovery` | Yes - `list_models()` reads Claude's initialize `models` catalog (`resolvedModel`, `displayName`, `supportedEffortLevels`) when `get_server_info()` returns it and falls back to configured `models`; `set_model(model=...)` uses `client.set_model`; `set_model(effort=...)` validates the model's efforts and reconnects the Claude client with the new session-level effort while resuming the same session |
 | `structured_output` | Yes - `config["output_format"]` is passed to Claude; `ResultMessage.structured_output` becomes `TurnResult.structured_output` |
 | `budgets` | Yes at session level - `config["max_budget_usd"]` and `config["task_budget"]` are passed to Claude |
 | `hooks` | Yes - `config["hooks"]` maps event names to host callbacks; callbacks run in Claude and emit redacted `RawEvent(harness="claude", name="hook")` observations |
@@ -67,8 +67,8 @@ Unsupported operations fail loudly through the common contract.
 | `system_prompt_mode` | `append` | `append` keeps Claude Code preset prompt and appends instructions; `replace` sends only instructions as a custom prompt |
 | `model` | none | Primary model id; if omitted Claude uses its default |
 | `fallback_model` | none | Fallback model id |
-| `models` | `[model]` when `model` set | Model ids/mappings (`id`, `display_name`, optional `efforts`) exposed by `list_models()`/`set_model()` |
-| `effort` | none | Initial reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`); dynamic changes use `set_model(effort=...)` with configured model `efforts` |
+| `models` | `[model]` when `model` set | Optional configured model allowlist/fallback (`id`, `display_name`, optional `efforts`); live Claude initialize models take precedence for `list_models()`/`set_model()` when available |
+| `effort` | none | Initial reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`); dynamic changes use `set_model(effort=...)` with advertised (or configured) model efforts |
 | `thinking` | none | `adaptive`, `enabled` with `budget_tokens`, or `disabled`; optional `display` |
 | `max_turns` | none | Claude turn limit |
 | `max_budget_usd` | none | Session USD budget passed to Claude |
@@ -77,7 +77,7 @@ Unsupported operations fail loudly through the common contract.
 | `permission_mode` | `default` | Claude permission mode (`default`, `acceptEdits`, `plan`, `bypassPermissions`, `dontAsk`, `auto`) |
 | `allowed_tools` | `[]` | Claude tool allowlist |
 | `disallowed_tools` | `[]` | Claude tool denylist |
-| `require_tool_approval` | `false` | When true, portable `HostTool` calls are not pre-approved and go through `can_use_tool` → host `ApprovalHandler` |
+| `require_tool_approval` | `false` | When true, portable `HostTool` calls are not pre-approved and go through `can_use_tool` â†’ host `ApprovalHandler` |
 | `mcp_servers` | `[]` | Portable MCP declarations; duplicate names rejected; see MCP limitations below |
 | `skills` | none | `"all"` or sequence of skill names passed to Claude |
 | `agents` | none | Native subagent definitions (description, prompt, tools, model, skills, memory, maxTurns, ...) converted to Claude `AgentDefinition`s |
@@ -106,13 +106,15 @@ Unknown keys and malformed values raise `ConfigurationError` before startup.
   `ApprovalHandler`. Missing handler, handler error, denial, and abort are
   mapped to `PermissionResultDeny` (`approval denied: ...`), fail-closed.
 - Tool events expose normalized names (`add`, not `mcp__harnessdeck__add`) and
-  matching `STARTED` → `COMPLETED`/`FAILED` phases. Handler errors become
+  matching `STARTED` â†’ `COMPLETED`/`FAILED` phases. Handler errors become
   failed tool events and do not kill the turn.
-- Portable MCP declarations map as follows: stdio → Claude `stdio` config
-  (`command` + `args` + `env`), Streamable HTTP → Claude `http` config (`url` +
-  `headers`). Claude stdio config has no per-server `cwd` and Claude MCP config
-  has no `timeout_s`; those fields are rejected rather than silently ignored.
-  The server name `harnessdeck` is reserved for portable HostTools.
+- Portable MCP declarations map as follows: stdio â†’ Claude `stdio` config
+  (`command` + `args` + `env`), Streamable HTTP â†’ Claude `http` config (`url` +
+  `headers`). `timeout_s` maps to Claude CLI's per-server tool-call timeout
+  (`toolTimeoutMs`, minimum 1 second) for either transport. Claude stdio config
+  does not honor a per-server `cwd` (the CLI ignores it and launches in the
+  session cwd), so `cwd` is rejected rather than silently ignored. The server
+  name `harnessdeck` is reserved for portable HostTools.
 
 ## Sessions, checkpoints, and deletion
 
@@ -197,7 +199,7 @@ because Claude's adapter does not advertise `USER_INPUT`.
   resume/fork/delete, graceful/force abort, approval allow/deny).
 
 Full offline suite passes on openJiuwen `0.1.19` and `0.1.23.post1` plus the
-Claude fake-SDK and Codex fake app-server suites: **511 passed, 5 skipped**
+Claude fake-SDK and Codex fake app-server suites: **516 passed, 5 skipped**
 (opt-in live modules).
 
 ## Known limitations
@@ -206,11 +208,15 @@ Claude fake-SDK and Codex fake app-server suites: **511 passed, 5 skipped**
   through as Claude definitions; their events are not mapped to a portable
   team/subagent contract.
 - **No steering, pause/resume, or user input** are advertised.
-- **Model controls are configured-list only:** `list_models()` does not query
-  a provider. Dynamic `set_model(effort=...)` requires the target model to list
-  that effort in `config["models"]`; changing effort reconnects the Claude
-  client while resuming the same session.
-- **MCP config limits:** per-server `cwd` and `timeout_s` are rejected.
+- **Model discovery depends on CLI initialize info:** `list_models()` uses
+  `get_server_info()["models"]` when the CLI returns a non-empty catalog
+  (normalized to `resolvedModel` ids) and otherwise falls back to configured
+  `models`. `set_model(effort=...)` requires the target model to advertise that
+  effort (live or configured); changing effort reconnects the Claude client
+  while resuming the same session.
+- **MCP config limits:** per-server `cwd` is rejected (CLI ignores it); per-server
+  `timeout_s` is supported as a tool-call timeout only (`toolTimeoutMs`, >= 1s),
+  not a startup timeout.
 - **Custom `session_store`** is passed through to Claude and used for
   store-backed resume/delete; Claude still writes its local mirror under
   `CLAUDE_CONFIG_DIR`.

@@ -8,6 +8,7 @@ from typing import Any
 from ....core.errors.system.configuration_error import ConfigurationError
 from .fields import structures
 from .fields.scalars import (
+    optional_callable,
     optional_text,
     parse_approval_policy,
     parse_bool,
@@ -39,6 +40,7 @@ KNOWN_CONFIG_KEYS = frozenset(
         "ephemeral",
         "require_tool_approval",
         "output_schema",
+        "chatgpt_auth_provider",
         "request_timeout_s",
         "close_timeout_s",
         "event_buffer_capacity",
@@ -85,6 +87,9 @@ class CodexConfigParser:
                 values.get("require_tool_approval", False), "require_tool_approval"
             ),
             "output_schema": structures.mapping(values.get("output_schema"), "output_schema"),
+            "chatgpt_auth_provider": optional_callable(
+                values.get("chatgpt_auth_provider"), "chatgpt_auth_provider"
+            ),
             "request_timeout_s": parse_positive_float(
                 values.get("request_timeout_s", 30.0), "request_timeout_s"
             ),

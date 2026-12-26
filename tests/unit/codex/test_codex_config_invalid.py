@@ -66,6 +66,7 @@ from harnessdeck.harnesses.codex import CodexConfig
         ({"ephemeral": "perhaps"}, "ephemeral"),
         ({"require_tool_approval": "maybe"}, "require_tool_approval"),
         ({"output_schema": []}, "output_schema"),
+        ({"chatgpt_auth_provider": "not-callable"}, "chatgpt_auth_provider"),
         ({"request_timeout_s": 0}, "request_timeout_s"),
         ({"request_timeout_s": True}, "request_timeout_s"),
         ({"close_timeout_s": -1}, "close_timeout_s"),

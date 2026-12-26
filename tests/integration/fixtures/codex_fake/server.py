@@ -135,6 +135,15 @@ class FakeCodexServer:
             thread_id = delete_thread(self.state, params)
             await self.wire.notify("thread/deleted", {"threadId": thread_id})
             return {}
+        if method == "account/login/start":
+            login_type = params.get("type")
+            if login_type != "chatgptAuthTokens":
+                raise FakeRpcError(-32602, f"unsupported login type: {login_type}")
+            if not isinstance(params.get("accessToken"), str) or not isinstance(
+                params.get("chatgptAccountId"), str
+            ):
+                raise FakeRpcError(-32602, "accessToken and chatgptAccountId are required")
+            return {"type": "chatgptAuthTokens"}
         if method == "turn/start":
             return self._start_turn(params)
         if method == "turn/steer":

@@ -70,7 +70,7 @@ class FakeClaudeClient:
             self.options.model = self._current_model
 
     async def get_server_info(self) -> dict[str, Any] | None:
-        return None
+        return self._state.server_info
 
     def receive_response(self) -> AsyncIterator[Any]:
         async def _iterate() -> AsyncIterator[Any]:

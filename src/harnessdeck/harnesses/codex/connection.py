@@ -23,7 +23,7 @@ from .app_server.rpc import CodexRpcError, CodexRpcProcess
 from .config import CodexConfig
 from .model_controls import CodexModelController
 from .options import build_dynamic_tool_specs, build_tool_registry
-from .requests import CodexRequestRouter
+from .requests import CodexRequestRouter, start_external_login
 from .session import plan_session, restore_checkpoint_settings
 from .session.thread_controller import CodexThreadController
 from .streaming.error_classifier import classify_codex_error
@@ -207,9 +207,14 @@ class CodexConnection:
 
     async def delete_session(self, context: HarnessContext) -> str:
         await self.ensure_ready(context)
-        rpc = self.require_rpc()
         old = self.thread_id
-        if old:
+        if old and self.config.ephemeral:
+            # Ephemeral threads live only in the app-server process and reject
+            # thread/delete; tear down the single-thread process to drop it.
+            await self._disconnect_rpc()
+            await self._start_process(context, self.cwd or self.resolve_cwd(context))
+        elif old:
+            rpc = self.require_rpc()
             try:
                 await rpc.request("thread/delete", {"threadId": old})
             except CodexRpcError as exc:
@@ -270,6 +275,7 @@ class CodexConnection:
             self.codex_version = check_minimum_version(
                 user_agent if isinstance(user_agent, str) else ""
             )
+            await start_external_login(rpc, self.config)
         except HarnessTurnError:
             await self.abort_rpc(rpc)
             self._rpc = None
