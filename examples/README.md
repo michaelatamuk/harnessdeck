@@ -188,6 +188,9 @@ examples/
   acp/                          # ACP agent template (not a --harness example script)
     minimal_agent.py            # runnable minimal ACP v1 agent for the acp adapter
     README.md                   # how to run/extend the template
+  host/                         # end-to-end host application demo
+    demo_host.py                # approvals + host-owned checkpoint file + resume in a new cycle
+    README.md                   # what it shows and how to run it with real harnesses
 ```
 
 `examples/acp/minimal_agent.py` is an agent-side template (configured through
@@ -212,7 +215,9 @@ create `Runtime`, load a scenario, call `Runtime.open`, and stream output.
 | `STEER`, `GRACEFUL_ABORT`, `FORCE_ABORT`, `PAUSE_RESUME` | `interactions/turn_control.py` (each section is skipped when the harness does not advertise that capability) |
 | MCP tools (`MCP_TOOLS`) | `mcp/mcp_tools.py` (only harnesses advertising the capability are offered) |
 | Agent Skills | Adapter extension: openJiuwen `config["skills"]` / `config["remote_skills"]`, Claude `config["skills"]`; documented in the harness docs. No portable core skill contract yet, so no generic example |
-| `HOOKS`, `STRUCTURED_OUTPUT`, `BUDGETS` | Claude supports them via adapter config (`hooks`, `output_format`, `max_budget_usd`/`task_budget`), documented in `docs/harnesses/claude.md`; Codex supports `structured_output` via config `output_schema` (no hooks/budgets), documented in `docs/harnesses/codex.md`; no generic example yet because there is no portable per-turn core contract and mock/openJiuwen do not implement them |
+| End-to-end host (approvals + checkpoint file + resume) | `host/demo_host.py` (offline with `mock`; real harnesses need `HOST_TOOLS` + `CHECKPOINT`, e.g. `openjiuwen`, `claude`, `codex`) |
+| `STRUCTURED_OUTPUT` | Adapter config: `openjiuwen` and `codex` use `output_schema`; `claude` uses `output_format`. Documented in the harness guides; no generic portable example yet |
+| `HOOKS`, `BUDGETS` | Claude supports them via adapter config (`hooks`, `max_budget_usd`/`task_budget`), documented in `docs/harnesses/claude.md`; other adapters do not advertise them |
 
 ## Where harness differences live
 
@@ -256,6 +261,7 @@ python examples/basics/checkpoint_resume.py
 python examples/interactions/approvals.py
 python examples/interactions/user_input.py
 python examples/interactions/turn_control.py
+python examples/host/demo_host.py --harness mock --reset
 
 # Real openJiuwen (PowerShell)
 $env:OPENJIUWEN_MODEL_NAME = "deepseek-v4-flash"
@@ -270,6 +276,7 @@ python examples/basics/checkpoint_resume.py --harness openjiuwen
 python examples/interactions/approvals.py --harness openjiuwen
 python examples/interactions/user_input.py --harness openjiuwen
 python examples/interactions/turn_control.py --harness openjiuwen  # steer + abort; pause/force skipped
+python examples/host/demo_host.py --harness openjiuwen --reset
 python examples/mcp/mcp_tools.py                # auto-selects an MCP-capable harness
 
 # Real Claude (PowerShell; authenticate Claude Code CLI or set ANTHROPIC_API_KEY)

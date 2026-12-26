@@ -25,10 +25,10 @@ Each adapter wraps a native SDK, CLI, or protocol — keeping the harness's own 
 
 ## Why HarnessDeck
 
-Every harness ships its own SDK, session model, event format, approval flow, and idea of "resume." Without a shared layer, your application grows a separate integration for each one. HarnessDeck gives you one contract to build against, while adapters translate it to the native harness.
+Most teams start with one harness. Then a second need appears: another model, an evaluation suite, a customer's preferred agent, a fallback, or a cheaper runtime. Without a shared layer, each new harness means another integration for sessions, events, tools, approvals, and checkpoints. HarnessDeck gives your application one Runtime API to build against, so adding a supported harness becomes an adapter setup step.
 
 <p align="center">
-  <img src="docs/assets/why-problem.svg" alt="Without HarnessDeck, your app needs five separate integrations for Claude Code, Codex, DeepSeek, openJiuwen, and ACP. With HarnessDeck, your app connects once to one Runtime API and the adapters connect to all five harnesses." width="100%">
+  <img src="docs/assets/why-problem.svg" alt="Without a shared layer, adding Codex after Claude Code means building a second integration for sessions, events, tools, approvals, and checkpoints, and every next harness repeats that work. With HarnessDeck, the app keeps one Runtime API and Claude Code, Codex, and the next harness are adapters, so the host code stays the same." width="100%">
 </p>
 
 Three parts make it work: your application, HarnessDeck's Runtime API and shared contract, and the adapters that wrap native SDKs, CLIs, or protocols.
@@ -92,7 +92,7 @@ Add `--json` to `hd run` for newline-delimited JSON events. `hdeck` and `python 
 | [`codex`](docs/harnesses/codex.md) | Codex CLI via `codex app-server` JSON-RPC | Codex CLI 0.180.0+ | Steering, dynamic host tools, MCP, structured output |
 | [`deepseek`](docs/harnesses/deepseek.md) | DeepSeek's DSH runtime via pinned SDK preview | `.[deepseek]` + `DSH_HOME` | Native DSH sessions, MCP, approvals, user questions |
 | [`openjiuwen`](docs/harnesses/openjiuwen.md) | openJiuwen `ReActAgent` via Python SDK | `.[openjiuwen]` | Steering, Agent Skills, host tools, MCP, structured output, SQLite checkpoints |
-| [`acp`](docs/harnesses/acp.md) | Any ACP v1 agent over stdio JSON-RPC | An ACP agent command | OpenCode and the ACP ecosystem; ACP v2 is rejected loudly |
+| [`acp`](docs/harnesses/acp.md) | Any ACP v1 agent over stdio JSON-RPC | An ACP agent command | OpenCode and Goose live-validated; ACP v2 is rejected loudly |
 
 Install an extra with `pip install -e ".[name]"`. Codex and ACP use their own CLI/agent installation and native authentication. The `deepseek` adapter wraps DeepSeek's DSH runtime using the pinned `deepseek-harness-sdk==0.3.0rc2` and requires an explicit DSH home.
 
@@ -137,16 +137,18 @@ Recorded with `python examples/basics/checkpoint_resume.py --harness deepseek`: 
 
 ## Examples
 
-Every example is harness-neutral: pass `--harness <name>`, and it skips features the selected adapter does not advertise.
+Every example is harness-neutral: pass `--harness <name>`. Most scripts skip features the selected adapter does not advertise; the host demo requires an adapter with host tools and checkpoints.
 
 | Area | What you will find |
 |:--|:--|
 | **Basics** | `quickstart.py` · `checkpoint_resume.py` · `host_tools.py` · `model_control.py` |
 | **Human in the loop** | `approvals.py` · `user_input.py` · `turn_control.py` |
 | **MCP** | `mcp_tools.py` · `mcp_add_server.py` |
+| **End-to-end host** | [`examples/host/demo_host.py`](examples/host/demo_host.py) — deploy approval, checkpoint file, and resume across harness cycles |
 | **Build an ACP agent** | [`examples/acp/minimal_agent.py`](examples/acp/minimal_agent.py) — a runnable ACP v1 server template |
 
 ```bash
+python examples/host/demo_host.py --harness mock --reset
 python examples/basics/checkpoint_resume.py --harness deepseek
 python examples/interactions/turn_control.py --harness codex
 python examples/mcp/mcp_tools.py --harness openjiuwen
@@ -177,7 +179,7 @@ See [examples/README.md](examples/README.md) for every script, prerequisites, an
   <a href="#project-status"><img src="https://img.shields.io/badge/status-alpha-F59E0B?style=flat-square" alt="Status: alpha"></a>
 </p>
 
-HarnessDeck is **v0.1 alpha** and not yet published to PyPI. Every adapter is covered by the deterministic offline suite and contract checks; opt-in live tests have passed for **openJiuwen**, **DeepSeek**, and **ACP with OpenCode 2.1.4**. Claude and Codex need their native credentials for live model turns. APIs may change before 1.0.
+HarnessDeck is **v0.1 alpha** and not yet published to PyPI. Every adapter is covered by the deterministic offline suite and contract checks; opt-in live tests have passed for **openJiuwen**, **DeepSeek**, and **ACP with OpenCode 2.1.4 and Goose ACP 1.64.0**. Claude and Codex need their native credentials for live model turns. APIs may change before 1.0.
 
 ## License
 

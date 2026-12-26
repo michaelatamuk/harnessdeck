@@ -12,7 +12,7 @@ openJiuwen) remain the primary path when their richer native features matter.
 
 Deterministic tests run against a fake ACP agent subprocess that implements the
 pinned ACP v1 protocol. The opt-in live suite was validated against OpenCode
-`2.1.4` (`opencode acp`) on Windows.
+`2.1.4` (`opencode acp`) and Goose ACP `1.64.0` (`goose-acp`) on Windows.
 
 ## Requirements and protocol pin
 
@@ -330,6 +330,11 @@ scripted turns.
   **Live validation passed (2026-12-26):** both tests passed against OpenCode
   `2.1.4` (`opencode acp`, Windows) using OpenCode's stored DeepSeek
   credentials and a temporary `OPENCODE_CONFIG` selecting
-  `deepseek/deepseek-flash`; credentials were not printed, stored, or
-  committed. Other real ACP agents (Gemini CLI, OpenHands, Goose, Copilot CLI,
-  etc.) remain environment-dependent follow-ups.
+  `deepseek/deepseek-flash`. Both tests also passed against Goose ACP `1.64.0`
+  (`goose-acp-x86_64-pc-windows-msvc.zip`) with an isolated `GOOSE_PATH_ROOT`
+  and Goose's OpenAI-compatible provider pointed at DeepSeek
+  (`GOOSE_PROVIDER=openai`, `GOOSE_MODEL=deepseek-v4-flash`,
+  `OPENAI_HOST=https://api.deepseek.com`,
+  `OPENAI_BASE_PATH=v1/chat/completions`, `OPENAI_API_KEY`). Credentials were
+  not printed, stored, or committed. Other real ACP agents (Gemini CLI,
+  OpenHands, Copilot CLI, etc.) remain environment-dependent follow-ups.
