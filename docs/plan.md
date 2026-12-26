@@ -55,7 +55,8 @@ These are not code tasks, but they affect everything below.
 - [x] `EventChannel` separated from `BaseHarness`.
 - [x] `HarnessRegistry`: built-in registration, class/factory/instance handling, entry-point discovery (`harnessdeck.harnesses`), `.info`/`.create` validation, created-harness surface validation in `Runtime.open`.
 - [x] `Runtime` / `RuntimeSession` facade with `open`, `run`, `send`, streaming, approval handler, checkpoint resume, model controls.
-- [x] “One primary class per module” refactor: 92 Python source files, zero files with more than one top-level class.
+- [x] “One primary class per module” refactor: zero files with more than one top-level class.
+- [x] Domain subpackages: large folders split into subfolders (`core/events/*`, `core/models/*`, `core/errors/*`, `core/enums/*`, `runtime/facade/`, `runtime/supervision/`, `harnesses/openjiuwen/{mcp,streaming,support}/`); no folder has more than 7 Python files (including `__init__.py`).
 - [x] `HarnessProvider`/`ProviderInfo`/`ProviderRegistry`/`Driver*` naming replaced by harness/adapter vocabulary.
 
 ### 1.2 Mock adapter
@@ -88,7 +89,7 @@ These are not code tasks, but they affect everything below.
 
 ### 1.5 Known limitations and debts at baseline
 
-- [ ] `runtime/base_harness.py` is still ~420 lines (one class). Acceptable for a central state machine, but split further if a strict <300-line policy is desired.
+- [ ] `runtime/supervision/base_harness.py` is still ~420 lines (one class). Acceptable for a central state machine, but split further if a strict <300-line policy is desired.
 - [ ] `core/events/codec.py` is 225 lines of functions; `cli/main.py` is 176 lines of functions. No multi-class issue, but could be split by command/rendering later.
 - [ ] No fork/list/delete session operations, budgets, structured-output request, or durable event replay.
 - [ ] `CHECKPOINT` semantics do not include adapter-side retention/cleanup; openJiuwen creates a SQLite engine per harness and does not explicitly dispose it.

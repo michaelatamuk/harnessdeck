@@ -8,24 +8,24 @@ import uuid
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from ...core.enums.abort_mode import AbortMode
-from ...core.enums.resume_policy import ResumePolicy
-from ...core.enums.turn_status import TurnStatus
-from ...core.errors.checkpoint_error import CheckpointError
-from ...core.errors.configuration_error import ConfigurationError
-from ...core.errors.harness_turn_error import HarnessTurnError
-from ...core.errors.turn_aborted import TurnAborted
-from ...core.events.lifecycle_phase import LifecyclePhase
-from ...core.events.usage_event import UsageEvent
-from ...core.models.harness_context import HarnessContext
-from ...core.models.harness_input import HarnessInput
-from ...core.models.model_option import ModelOption
-from ...core.models.model_selection import ModelSelection
-from ...core.models.turn_result import TurnResult
-from ...core.models.usage import Usage
-from ...runtime.active_turn import ActiveTurn
-from ...runtime.base_harness import BaseHarness
-from ...runtime.emitter import Emit
+from ...core.enums.lifecycle.resume_policy import ResumePolicy
+from ...core.enums.lifecycle.turn_status import TurnStatus
+from ...core.enums.operations.abort_mode import AbortMode
+from ...core.errors.harness.harness_turn_error import HarnessTurnError
+from ...core.errors.harness.turn_aborted import TurnAborted
+from ...core.errors.system.checkpoint_error import CheckpointError
+from ...core.errors.system.configuration_error import ConfigurationError
+from ...core.events.lifecycle.lifecycle_phase import LifecyclePhase
+from ...core.events.telemetry.usage_event import UsageEvent
+from ...core.models.harness.harness_context import HarnessContext
+from ...core.models.harness.harness_input import HarnessInput
+from ...core.models.model.model_option import ModelOption
+from ...core.models.model.model_selection import ModelSelection
+from ...core.models.turn.turn_result import TurnResult
+from ...core.models.turn.usage import Usage
+from ...runtime.supervision.active_turn import ActiveTurn
+from ...runtime.supervision.base_harness import BaseHarness
+from ...runtime.supervision.emitter import Emit
 from .metadata import MOCK_HARNESS_INFO
 from .session_state import MockSessionState
 

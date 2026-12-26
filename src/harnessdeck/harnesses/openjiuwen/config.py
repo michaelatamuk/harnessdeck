@@ -8,8 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ...core.errors.configuration_error import ConfigurationError
-from .mcp_server import parse_mcp_server
+from ...core.errors.system.configuration_error import ConfigurationError
+from .mcp.mcp_server import parse_mcp_server
 
 KNOWN_CONFIG_KEYS = frozenset(
     {

@@ -222,18 +222,47 @@ exercise the contract, CLI, and examples.
 
 ## Project layout
 
+Folders stay small: one primary class per module, and a package is split into
+meaningful subpackages once it grows beyond roughly six modules.
+
 ```text
 src/harnessdeck/
-  core/        # adapter-independent contracts, events, errors, interactions
-  runtime/     # BaseHarness supervisor, harness registry, Runtime facade
-  harnesses/   # one package per harness, one primary class per module
+  core/                      # adapter-independent contracts
+    enums/
+      lifecycle/             # HarnessState, ResumePolicy, TurnStatus
+      operations/            # Capability, HostCapability, AbortMode, DeliveryMode
+    errors/
+      harness/               # adapter and registry lookup errors
+      system/                # config, protocol, state, checkpoint errors
+      harness_deck_error.py
+    events/
+      envelope/              # EventEnvelope, EventPayload, RawEvent
+      lifecycle/             # TurnLifecycle, LifecyclePhase, TurnPhase, StateChanged
+      output/                # OutputEvent + channel/kind/operation enums
+      activity/              # ToolEvent, ItemEvent
+      telemetry/             # DiagnosticEvent, UsageEvent
+      codec.py
+    interactions/            # approvals and policies
+    models/
+      harness/               # HarnessContext, HarnessInfo, HarnessInput, new_context
+      model/                 # ModelOption, ModelSelection
+      turn/                  # SendReceipt, TurnError, TurnResult, Usage
+      checkpoint.py, constants.py
+    protocols/               # Harness, HarnessAdapter
+  runtime/
+    facade/                  # Runtime, RuntimeSession
+    supervision/             # BaseHarness, ActiveTurn, EventChannel, Emit,
+                             # checkpoint policy, turn results
+    registry.py              # HarnessRegistry, entry-point discovery
+  harnesses/                 # one package per harness
     mock/
       adapter.py, harness.py, session_state.py, metadata.py
     openjiuwen/
-      adapter.py, config.py, harness.py, turn_mapper.py, turn_state.py,
-      tool_rail.py, mcp_server.py, mcp_registrar.py, sdk.py, runner_lease.py,
-      serialization.py, metadata.py, constants.py
-  cli/         # hd / hdeck
+      adapter.py, config.py, harness.py, metadata.py
+      mcp/                   # OpenJiuwenMcpServer, McpServerRegistrar
+      streaming/             # frame mapping, turn state, tool-rail factory
+      support/               # SDK loader, Runner lease, serialization, constants
+  cli/                       # hd / hdeck
 docs/
   plan.md              # detailed checklist backlog and self-critique
   architecture.md

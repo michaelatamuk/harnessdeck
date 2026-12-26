@@ -5,17 +5,17 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Protocol, runtime_checkable
 
-from ..enums.abort_mode import AbortMode
-from ..enums.delivery_mode import DeliveryMode
-from ..enums.harness_state import HarnessState
-from ..events.event_envelope import EventEnvelope
+from ..enums.lifecycle.harness_state import HarnessState
+from ..enums.operations.abort_mode import AbortMode
+from ..enums.operations.delivery_mode import DeliveryMode
+from ..events.envelope.event_envelope import EventEnvelope
 from ..models.checkpoint import Checkpoint
-from ..models.harness_context import HarnessContext
-from ..models.harness_info import HarnessInfo
-from ..models.harness_input import HarnessInput
-from ..models.model_option import ModelOption
-from ..models.model_selection import ModelSelection
-from ..models.send_receipt import SendReceipt
+from ..models.harness.harness_context import HarnessContext
+from ..models.harness.harness_info import HarnessInfo
+from ..models.harness.harness_input import HarnessInput
+from ..models.model.model_option import ModelOption
+from ..models.model.model_selection import ModelSelection
+from ..models.turn.send_receipt import SendReceipt
 
 
 @runtime_checkable

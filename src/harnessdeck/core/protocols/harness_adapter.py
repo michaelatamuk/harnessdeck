@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Protocol, runtime_checkable
 
-from ..models.harness_info import HarnessInfo
+from ..models.harness.harness_info import HarnessInfo
 from .harness import Harness
 
 

@@ -54,6 +54,9 @@ VS Code agent harnesses):
    adapter.
 7. **Fail closed on approvals.** Missing handler, denied request, or malformed
    response must block the tool, never silently allow it.
+8. **Small, domain-grouped modules.** One primary class per module. Packages
+   with many modules are split into meaningfully named subpackages; each
+   package's `__init__.py` re-exports its public surface.
 
 ## Core contract
 

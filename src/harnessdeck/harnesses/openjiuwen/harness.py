@@ -9,27 +9,27 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from ...core.enums.abort_mode import AbortMode
-from ...core.enums.resume_policy import ResumePolicy
-from ...core.errors.checkpoint_error import CheckpointError
-from ...core.errors.harness_turn_error import HarnessTurnError
-from ...core.errors.turn_aborted import TurnAborted
-from ...core.models.harness_context import HarnessContext
-from ...core.models.harness_input import HarnessInput
-from ...core.models.turn_result import TurnResult
-from ...runtime.active_turn import ActiveTurn
-from ...runtime.base_harness import BaseHarness
-from ...runtime.emitter import Emit
+from ...core.enums.lifecycle.resume_policy import ResumePolicy
+from ...core.enums.operations.abort_mode import AbortMode
+from ...core.errors.harness.harness_turn_error import HarnessTurnError
+from ...core.errors.harness.turn_aborted import TurnAborted
+from ...core.errors.system.checkpoint_error import CheckpointError
+from ...core.models.harness.harness_context import HarnessContext
+from ...core.models.harness.harness_input import HarnessInput
+from ...core.models.turn.turn_result import TurnResult
+from ...runtime.supervision.active_turn import ActiveTurn
+from ...runtime.supervision.base_harness import BaseHarness
+from ...runtime.supervision.emitter import Emit
 from .config import OpenJiuwenConfig, normalize_checkpoint_db_path
-from .constants import DEFAULT_CHECKPOINT_DB, DEFAULT_SYSTEM_PROMPT
-from .mcp_registrar import McpServerRegistrar
+from .mcp.mcp_registrar import McpServerRegistrar
 from .metadata import OPENJIUWEN_HARNESS_INFO
-from .runner_lease import OpenJiuwenRunnerLease
-from .sdk import load_openjiuwen_sdk
-from .serialization import safe_error_message
-from .tool_rail import make_tool_rail
-from .turn_mapper import OpenJiuwenTurnMapper
-from .turn_state import OpenJiuwenTurnState
+from .streaming.tool_rail import make_tool_rail
+from .streaming.turn_mapper import OpenJiuwenTurnMapper
+from .streaming.turn_state import OpenJiuwenTurnState
+from .support.constants import DEFAULT_CHECKPOINT_DB, DEFAULT_SYSTEM_PROMPT
+from .support.runner_lease import OpenJiuwenRunnerLease
+from .support.sdk import load_openjiuwen_sdk
+from .support.serialization import safe_error_message
 
 
 class OpenJiuwenHarness(BaseHarness):

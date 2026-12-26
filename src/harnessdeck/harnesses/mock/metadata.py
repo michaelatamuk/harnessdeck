@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from ...core.enums.capability import Capability
-from ...core.enums.host_capability import HostCapability
-from ...core.models.harness_info import HarnessInfo
+from ...core.enums.operations.capability import Capability
+from ...core.enums.operations.host_capability import HostCapability
+from ...core.models.harness.harness_info import HarnessInfo
 
 MOCK_HARNESS_INFO = HarnessInfo(
     name="mock",

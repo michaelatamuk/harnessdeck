@@ -50,5 +50,5 @@ Use harness-centric vocabulary throughout HarnessDeck:
 - Existing "driver" names from the scaffold are removed; because the project is
   pre-release there is no compatibility alias.
 - The openJiuwen adapter was split into focused modules under
-  `harnesses/openjiuwen/` (`adapter.py`, `harness.py`, `config.py`,
-  `turn_mapper.py`, `mcp_registrar.py`, ...), with one primary class per file.
+  `harnesses/openjiuwen/` and its `mcp/`, `streaming/`, and `support/`
+  subpackages, with one primary class per file.

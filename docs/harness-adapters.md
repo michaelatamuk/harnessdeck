@@ -188,25 +188,33 @@ environment before it is considered supported.
 ## Project conventions
 
 - One primary class per module. Split helpers into meaningfully named files.
+- Keep folders small: if a package grows past roughly six modules, split it
+  into meaningful subpackages instead of adding more files to the same folder.
 - Keep modules focused; prefer folders and sub-folders over growing a single
   file. The openJiuwen adapter is the reference layout:
 
   ```text
   harnesses/openjiuwen/
-    adapter.py          # OpenJiuwenAdapter only
-    harness.py          # OpenJiuwenHarness
-    config.py           # OpenJiuwenConfig
-    mcp_server.py       # OpenJiuwenMcpServer
-    mcp_registrar.py    # McpServerRegistrar
-    turn_mapper.py      # OpenJiuwenTurnMapper
-    turn_state.py       # OpenJiuwenTurnState
-    tool_rail.py        # tool lifecycle rail factory
-    runner_lease.py     # OpenJiuwenRunnerLease
-    sdk.py              # lazy SDK loader
-    serialization.py    # JSON-safe helpers
-    metadata.py         # static capability card
-    constants.py
+    adapter.py            # OpenJiuwenAdapter only
+    harness.py            # OpenJiuwenHarness
+    config.py             # OpenJiuwenConfig
+    metadata.py           # static capability card
+    mcp/
+      mcp_server.py       # OpenJiuwenMcpServer + parse_mcp_server
+      mcp_registrar.py    # McpServerRegistrar
+    streaming/
+      turn_mapper.py      # OpenJiuwenTurnMapper
+      turn_state.py       # OpenJiuwenTurnState
+      tool_rail.py        # tool lifecycle rail factory
+    support/
+      runner_lease.py     # OpenJiuwenRunnerLease
+      sdk.py              # lazy SDK loader
+      serialization.py    # JSON-safe helpers
+      constants.py
   ```
 
 - Core is similarly grouped into `enums/`, `errors/`, `models/`, `events/`,
-  `interactions/`, and `protocols/` packages, with one class per file.
+  `interactions/`, and `protocols/` packages, each further divided into
+  domain subpackages (`core/events/output/`, `core/models/harness/`, ...) with
+  one class per file. `__init__.py` files re-export the stable package API so
+  callers import from the domain package rather than internal modules.

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ...core.errors.configuration_error import ConfigurationError
+from ...core.errors.system.configuration_error import ConfigurationError
 from .harness import MockHarness
 from .metadata import MOCK_HARNESS_INFO
 from .session_state import MockSessionState

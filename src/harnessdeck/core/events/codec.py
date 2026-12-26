@@ -5,27 +5,27 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ..enums.harness_state import HarnessState
-from ..enums.turn_status import TurnStatus
-from ..errors.protocol_error import ProtocolError
-from ..models.turn_error import TurnError
-from ..models.turn_result import TurnResult
-from ..models.usage import Usage
-from .diagnostic_event import DiagnosticEvent
-from .event_envelope import EventEnvelope
-from .event_payload import EventPayload
-from .item_event import ItemEvent
-from .lifecycle_phase import LifecyclePhase
-from .output_channel import OutputChannel
-from .output_event import OutputEvent
-from .output_kind import OutputKind
-from .output_operation import OutputOperation
-from .raw_event import RawEvent
-from .state_changed import StateChanged
-from .tool_event import ToolEvent
-from .turn_lifecycle import TurnLifecycle
-from .turn_phase import TurnPhase
-from .usage_event import UsageEvent
+from ..enums.lifecycle.harness_state import HarnessState
+from ..enums.lifecycle.turn_status import TurnStatus
+from ..errors.system.protocol_error import ProtocolError
+from ..models.turn.turn_error import TurnError
+from ..models.turn.turn_result import TurnResult
+from ..models.turn.usage import Usage
+from .activity.item_event import ItemEvent
+from .activity.tool_event import ToolEvent
+from .envelope.event_envelope import EventEnvelope
+from .envelope.event_payload import EventPayload
+from .envelope.raw_event import RawEvent
+from .lifecycle.lifecycle_phase import LifecyclePhase
+from .lifecycle.state_changed import StateChanged
+from .lifecycle.turn_lifecycle import TurnLifecycle
+from .lifecycle.turn_phase import TurnPhase
+from .output.output_channel import OutputChannel
+from .output.output_event import OutputEvent
+from .output.output_kind import OutputKind
+from .output.output_operation import OutputOperation
+from .telemetry.diagnostic_event import DiagnosticEvent
+from .telemetry.usage_event import UsageEvent
 
 
 def _usage_to_dict(usage: Usage) -> dict[str, Any]:

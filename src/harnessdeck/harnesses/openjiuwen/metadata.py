@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from ...core.enums.capability import Capability
-from ...core.models.harness_info import HarnessInfo
-from .constants import ADAPTER_VERSION
+from ...core.enums.operations.capability import Capability
+from ...core.models.harness.harness_info import HarnessInfo
+from .support.constants import ADAPTER_VERSION
 
 OPENJIUWEN_HARNESS_INFO = HarnessInfo(
     name="openjiuwen",
