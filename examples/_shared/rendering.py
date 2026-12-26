@@ -1,4 +1,4 @@
-"""Uniform streaming/output rendering shared by every HarnessDeck example."""
+"""Uniform streaming/output rendering shared by every example."""
 
 from __future__ import annotations
 

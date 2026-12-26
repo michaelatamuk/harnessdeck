@@ -1,40 +1,24 @@
-"""Per-harness setup profiles for the generic examples.
-
-The example scripts stay harness-neutral. This is the only place where the
-small differences between harnesses live: credentials/model config, default
-prompts, and the native openJiuwen rail needed to exercise the host user-input
-handler in ``user_input.py``.
-"""
+"""Scenario setup owned by the openJiuwen adapter for the generic examples."""
 
 from __future__ import annotations
 
 import os
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from harnessdeck import McpServerSpec
-from harnessdeck.harnesses.openjiuwen import OpenJiuwenLogging
 
-from .tools import make_add_tool, make_deploy_tool, make_record_color_tool
+from .support.logging import OpenJiuwenLogging
 
 _OPENJIUWEN_ENV = ("OPENJIUWEN_MODEL_NAME", "OPENJIUWEN_API_KEY", "OPENJIUWEN_API_BASE")
-
-
-@dataclass(frozen=True, slots=True)
-class ExampleScenario:
-    """Keyword arguments for ``Runtime.open`` plus the prompts to run."""
-
-    open_kwargs: dict[str, Any]
-    prompts: tuple[str, ...] = ()
 
 
 def _openjiuwen_logging() -> None:
     OpenJiuwenLogging.apply(console_logs=False)
 
 
-def _openjiuwen_config(**overrides: Any) -> dict[str, Any]:
+def _config(**overrides: Any) -> dict[str, Any]:
     missing = [name for name in _OPENJIUWEN_ENV if not os.getenv(name)]
     if missing:
         print("Missing openJiuwen environment variables: " + ", ".join(missing), file=sys.stderr)
@@ -54,7 +38,7 @@ def _openjiuwen_config(**overrides: Any) -> dict[str, Any]:
     return config
 
 
-def _openjiuwen_model_ids() -> list[str]:
+def _model_ids() -> list[str]:
     primary = os.environ.get("OPENJIUWEN_MODEL_NAME", "").strip()
     if not primary:
         return []
@@ -72,7 +56,7 @@ def _ask_user_rail() -> Any:
     question = "What is your favorite color?"
     owner = "harnessdeck.examples.ask_user"
 
-    class _AskUserRail(AgentRail):
+    class _AskUserRail(AgentRail):  # type: ignore[misc]
         priority = 90
 
         async def before_tool_call(self, ctx: Any) -> None:
@@ -103,23 +87,21 @@ def _ask_user_rail() -> Any:
     return _AskUserRail()
 
 
-def quickstart_scenario(harness: str) -> ExampleScenario:
-    if harness == "openjiuwen":
-        return ExampleScenario(
-            open_kwargs={
-                "config": _openjiuwen_config(system_prompt="Answer briefly and exactly."),
+def scenario(name: str, **options: Any) -> dict[str, Any]:
+    """Return ``Runtime.open`` kwargs and prompts for one example scenario."""
+
+    if name == "quickstart":
+        return {
+            "open_kwargs": {
+                "config": _config(system_prompt="Answer briefly and exactly."),
                 "instructions": "Reply with exactly the words: Hello from HarnessDeck.",
             },
-            prompts=("Say hello.",),
-        )
-    return ExampleScenario(open_kwargs={}, prompts=("hello HarnessDeck",))
-
-
-def tools_scenario(harness: str) -> ExampleScenario:
-    if harness == "openjiuwen":
-        return ExampleScenario(
-            open_kwargs={
-                "config": _openjiuwen_config(
+            "prompts": ("Say hello.",),
+        }
+    if name == "tools":
+        return {
+            "open_kwargs": {
+                "config": _config(
                     max_iterations=4,
                     system_prompt=(
                         "Use the add tool for arithmetic and reply briefly. "
@@ -127,21 +109,14 @@ def tools_scenario(harness: str) -> ExampleScenario:
                     ),
                 ),
                 "instructions": "Use the add tool for arithmetic and reply briefly.",
-                "tools": [make_add_tool()],
+                "tools": [options["tool"]],
             },
-            prompts=("Use the add tool to compute 12 + 30. Reply with just the number.",),
-        )
-    return ExampleScenario(
-        open_kwargs={"tools": [make_add_tool()]},
-        prompts=('tool:add {"a": 12, "b": 30}',),
-    )
-
-
-def approvals_scenario(harness: str, *, approvals: Any) -> ExampleScenario:
-    if harness == "openjiuwen":
-        return ExampleScenario(
-            open_kwargs={
-                "config": _openjiuwen_config(
+            "prompts": ("Use the add tool to compute 12 + 30. Reply with just the number.",),
+        }
+    if name == "approvals":
+        return {
+            "open_kwargs": {
+                "config": _config(
                     allowed_tools=["deploy"],
                     require_tool_approval=True,
                     max_iterations=4,
@@ -151,92 +126,69 @@ def approvals_scenario(harness: str, *, approvals: Any) -> ExampleScenario:
                     ),
                 ),
                 "instructions": "Use the deploy tool for every deployment request.",
-                "tools": [make_deploy_tool()],
-                "approvals": approvals,
+                "tools": [options["tool"]],
+                "approvals": options["approvals"],
             },
-            prompts=(
+            "prompts": (
                 "Use the deploy tool to deploy to the staging environment.",
                 "Use the deploy tool to deploy to the production environment.",
             ),
-        )
-    return ExampleScenario(
-        open_kwargs={"tools": [make_deploy_tool()], "approvals": approvals},
-        prompts=(
-            'tool:deploy {"approval": true, "target": "staging"}',
-            'tool:deploy {"approval": true, "target": "production"}',
-        ),
-    )
-
-
-def user_input_scenario(harness: str, *, user_inputs: Any) -> ExampleScenario:
-    if harness == "openjiuwen":
-        config = _openjiuwen_config(
+        }
+    if name == "user_input":
+        config = _config(
             max_iterations=4,
             system_prompt=(
-                "You are a color assistant. You MUST call the record_color tool when "
-                "asked to record a favorite color."
+                "You are a color assistant. You MUST call the record_color tool immediately. "
+                "Never ask the user for their color in text; the record_color tool asks the user."
             ),
         )
         _openjiuwen_logging()
         config["rails"] = [_ask_user_rail()]
-        return ExampleScenario(
-            open_kwargs={
+        return {
+            "open_kwargs": {
                 "config": config,
-                "instructions": "Use the record_color tool to record the user's favorite color.",
-                "tools": [make_record_color_tool()],
-                "user_inputs": user_inputs,
+                "instructions": "Call the record_color tool immediately for every color request.",
+                "tools": [options["tool"]],
+                "user_inputs": options["user_inputs"],
             },
-            prompts=("Record my favorite color using the record_color tool.",),
-        )
-    return ExampleScenario(
-        open_kwargs={"tools": [make_record_color_tool()], "user_inputs": user_inputs},
-        prompts=("ask:What is your favorite color?",),
-    )
-
-
-def checkpoint_scenario(harness: str, *, temp_dir: Path) -> ExampleScenario:
-    if harness == "openjiuwen":
-        return ExampleScenario(
-            open_kwargs={
-                "config": _openjiuwen_config(
+            "prompts": ("Record my favorite color by calling the record_color tool now.",),
+        }
+    if name == "checkpoint":
+        temp_dir = Path(options["temp_dir"])
+        return {
+            "open_kwargs": {
+                "config": _config(
                     checkpoint_db_path=str(temp_dir / "checkpoints.db"),
                     max_iterations=4,
                 ),
                 "instructions": "Remember details the user asks you to remember.",
             },
-            prompts=(
+            "prompts": (
                 "Remember this codeword exactly: COBALT-42. Reply with OK only.",
                 "What was the codeword? Reply with the codeword only.",
             ),
-        )
-    return ExampleScenario(open_kwargs={}, prompts=("remember cobalt", "recall"))
-
-
-def models_scenario(harness: str) -> ExampleScenario:
-    if harness == "openjiuwen":
-        config = _openjiuwen_config()
-        config["models"] = _openjiuwen_model_ids()
-        return ExampleScenario(
-            open_kwargs={"config": config, "instructions": "Answer briefly."},
-            prompts=("Which model are you?",),
-        )
-    return ExampleScenario(open_kwargs={}, prompts=("hello models",))
-
-
-def mcp_scenario(harness: str, *, server_script: Path) -> ExampleScenario:
-    spec = McpServerSpec.from_mapping(
-        {
-            "name": "example-add",
-            "transport": "stdio",
-            "command": [sys.executable, str(server_script)],
-            "cwd": str(server_script.parent),
-            "timeout_s": 30,
         }
-    )
-    if harness == "openjiuwen":
-        return ExampleScenario(
-            open_kwargs={
-                "config": _openjiuwen_config(
+    if name == "models":
+        config = _config()
+        config["models"] = _model_ids()
+        return {
+            "open_kwargs": {"config": config, "instructions": "Answer briefly."},
+            "prompts": ("Which model are you?",),
+        }
+    if name == "mcp":
+        server_script = Path(options["server_script"])
+        spec = McpServerSpec.from_mapping(
+            {
+                "name": "example-add",
+                "transport": "stdio",
+                "command": [sys.executable, str(server_script)],
+                "cwd": str(server_script.parent),
+                "timeout_s": 30,
+            }
+        )
+        return {
+            "open_kwargs": {
+                "config": _config(
                     max_iterations=5,
                     system_prompt=(
                         "Use the MCP add tool for arithmetic and answer briefly. "
@@ -246,20 +198,11 @@ def mcp_scenario(harness: str, *, server_script: Path) -> ExampleScenario:
                 "instructions": "Use the MCP add tool for arithmetic and reply with just the number.",
                 "mcp_servers": [spec],
             },
-            prompts=(
+            "prompts": (
                 "Use the example-add MCP tool to compute 16 + 26. Reply with just the number.",
             ),
-        )
-    raise SystemExit(f"example profile missing for MCP harness {harness!r}")
+        }
+    raise KeyError(f"unknown example scenario: {name!r}")
 
 
-__all__ = [
-    "ExampleScenario",
-    "approvals_scenario",
-    "checkpoint_scenario",
-    "mcp_scenario",
-    "models_scenario",
-    "quickstart_scenario",
-    "tools_scenario",
-    "user_input_scenario",
-]
+__all__ = ["scenario"]

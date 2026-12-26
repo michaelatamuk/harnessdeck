@@ -314,7 +314,7 @@ tests/
   integration/
     fixtures/  # fake OpenAI server (HTTP/TLS), stdio/HTTP MCP fixtures, worker scripts
     openjiuwen/ # real openJiuwen integration tests + opt-in live DeepSeek tests
-examples/      # generic --harness examples + shared common/ helpers and servers/
+examples/      # feature-grouped generic --harness examples; adapter-owned example_profile.py modules
 ```
 
 ## Independence

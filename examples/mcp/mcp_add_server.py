@@ -1,4 +1,4 @@
-"""Tiny generic stdio MCP server used by the ``examples/mcp_tools.py`` example."""
+"""Tiny generic stdio MCP server used by the ``examples/mcp/mcp_tools.py`` example."""
 
 from __future__ import annotations
 

@@ -2,35 +2,37 @@
 
 Works with either harness:
 
-    python examples/checkpoint_resume.py
-    python examples/checkpoint_resume.py --harness openjiuwen
+    python examples/basics/checkpoint_resume.py
+    python examples/basics/checkpoint_resume.py --harness openjiuwen
 
 The mock harness keeps sessions in memory; openJiuwen uses a temporary SQLite
-checkpoint store created by its setup profile (requires OPENJIUWEN_* variables).
+checkpoint store created by its adapter-owned setup profile.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
 import tempfile
 from pathlib import Path
 
-from common import add_harness_argument, stream_and_print
-from common.profiles import checkpoint_scenario
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from _shared import add_harness_argument, load_scenario, stream_and_print
 
 from harnessdeck import ResumePolicy, Runtime
 
 
 async def main() -> None:
+    runtime = Runtime()
     parser = argparse.ArgumentParser(description=__doc__)
-    add_harness_argument(parser)
+    add_harness_argument(parser, runtime.harnesses())
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="harnessdeck-example-") as temp_dir:
-        scenario = checkpoint_scenario(args.harness, temp_dir=Path(temp_dir))
+        scenario = load_scenario(runtime, args.harness, "checkpoint", temp_dir=Path(temp_dir))
         first_prompt, recall_prompt = scenario.prompts
-        runtime = Runtime()
 
         async with await runtime.open(
             args.harness,

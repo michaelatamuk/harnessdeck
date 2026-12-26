@@ -1,4 +1,4 @@
-"""Portable host tools shared by general examples across harnesses."""
+"""Portable ``HostTool`` demo tools shared by all examples."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from harnessdeck import HostTool
 
 
 def make_add_tool() -> HostTool:
-    """Portable add tool usable by any ``HOST_TOOLS``-capable adapter."""
+    """Add two numbers."""
 
     def _add(a: float, b: float) -> float:
         return a + b
@@ -29,7 +29,7 @@ def make_add_tool() -> HostTool:
 
 
 def make_deploy_tool() -> HostTool:
-    """Portable deploy tool used by the approvals and native-interrupt examples."""
+    """Deploy to a target environment."""
 
     def _deploy(target: str) -> str:
         return f"deployed to {target}"
@@ -39,9 +39,7 @@ def make_deploy_tool() -> HostTool:
         description="Deploy the current build to a target environment.",
         input_schema={
             "type": "object",
-            "properties": {
-                "target": {"type": "string", "description": "Environment name"},
-            },
+            "properties": {"target": {"type": "string", "description": "Environment name"}},
             "required": ["target"],
         },
         handler=_deploy,
@@ -49,7 +47,7 @@ def make_deploy_tool() -> HostTool:
 
 
 def make_record_color_tool() -> HostTool:
-    """Portable tool intercepted by the openJiuwen ask-user example rail."""
+    """Record the user's favorite color."""
 
     def _record(**_kwargs: Any) -> str:
         return "favorite color recorded"

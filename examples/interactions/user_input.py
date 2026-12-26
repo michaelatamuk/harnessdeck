@@ -2,21 +2,28 @@
 
 Works with either harness:
 
-    python examples/user_input.py
-    python examples/user_input.py --harness openjiuwen
+    python examples/interactions/user_input.py
+    python examples/interactions/user_input.py --harness openjiuwen
 
-The example script only supplies a host ``UserInputHandler``. The harness setup
-profile supplies the mock ``ask:`` prompt or the native openJiuwen tool/rail
-that raises an ``ask_user`` interrupt.
+The example script only supplies a host ``UserInputHandler``; the adapter-owned
+setup profile supplies the harness-specific way to trigger a user question.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
+from pathlib import Path
 
-from common import add_harness_argument, stream_and_print
-from common.profiles import user_input_scenario
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from _shared import (
+    add_harness_argument,
+    load_scenario,
+    make_record_color_tool,
+    stream_and_print,
+)
 
 from harnessdeck import Runtime, UserInputRequest, UserInputResponse
 
@@ -31,12 +38,18 @@ async def answer(request: UserInputRequest) -> UserInputResponse:
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    add_harness_argument(parser)
-    args = parser.parse_args()
-    scenario = user_input_scenario(args.harness, user_inputs=answer)
-
     runtime = Runtime()
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_harness_argument(parser, runtime.harnesses())
+    args = parser.parse_args()
+    scenario = load_scenario(
+        runtime,
+        args.harness,
+        "user_input",
+        user_inputs=answer,
+        tool=make_record_color_tool(),
+    )
+
     async with await runtime.open(
         args.harness,
         agent_name="user-input-demo",

@@ -194,6 +194,12 @@ If an adapter advertises `HOST_TOOLS` or `MCP_TOOLS`, consume the portable
 This keeps `Runtime.open(..., tools=..., mcp_servers=...)` usable across
 harnesses while native objects remain an explicit escape hatch.
 
+Optional example profile: add `<adapter>/example_profile.py` exposing
+`scenario(name, **options) -> {"open_kwargs": {...}, "prompts": (...)}` if the
+adapter should be selectable by the repository examples. The example scripts
+load it through the adapter package, so adding a harness does not require
+editing example scripts or shared helpers. See `examples/README.md`.
+
 ## Project conventions
 
 - One primary class per module. Split helpers into meaningfully named files.

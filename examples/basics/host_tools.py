@@ -2,32 +2,39 @@
 
 Works with either harness:
 
-    python examples/tools.py
-    python examples/tools.py --harness openjiuwen
+    python examples/basics/host_tools.py
+    python examples/basics/host_tools.py --harness openjiuwen
 
-The same ``HostTool`` (``add``) is declared once and passed through
-``Runtime.open(tools=[...])``. The mock harness uses its ``tool:`` prompt DSL;
-openJiuwen bridges the same tool to a native openJiuwen tool automatically.
+The same ``HostTool`` (``add``) is passed through ``Runtime.open(tools=[...])``
+to every harness; only the adapter-owned setup profile differs.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
+from pathlib import Path
 
-from common import add_harness_argument, stream_and_print
-from common.profiles import tools_scenario
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from _shared import (
+    add_harness_argument,
+    load_scenario,
+    make_add_tool,
+    stream_and_print,
+)
 
 from harnessdeck import Runtime
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    add_harness_argument(parser)
-    args = parser.parse_args()
-    scenario = tools_scenario(args.harness)
-
     runtime = Runtime()
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_harness_argument(parser, runtime.harnesses())
+    args = parser.parse_args()
+    scenario = load_scenario(runtime, args.harness, "tools", tool=make_add_tool())
+
     async with await runtime.open(
         args.harness,
         agent_name="tools-demo",

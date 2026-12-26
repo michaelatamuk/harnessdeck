@@ -4,28 +4,31 @@ Defaults to the built-in mock harness (no credentials required). Pass
 ``--harness openjiuwen`` to use a real openJiuwen model instead; that requires
 the optional extra and the OPENJIUWEN_* environment variables.
 
-    python examples/quickstart.py
-    python examples/quickstart.py --harness openjiuwen
+    python examples/basics/quickstart.py
+    python examples/basics/quickstart.py --harness openjiuwen
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
+from pathlib import Path
 
-from common import add_harness_argument, stream_and_print
-from common.profiles import quickstart_scenario
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from _shared import add_harness_argument, load_scenario, stream_and_print
 
 from harnessdeck import Runtime
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    add_harness_argument(parser)
-    args = parser.parse_args()
-    scenario = quickstart_scenario(args.harness)
-
     runtime = Runtime()
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_harness_argument(parser, runtime.harnesses())
+    args = parser.parse_args()
+    scenario = load_scenario(runtime, args.harness, "quickstart")
+
     async with await runtime.open(
         args.harness,
         agent_name="quickstart",

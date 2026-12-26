@@ -2,33 +2,35 @@
 
 Works with either harness:
 
-    python examples/models.py
-    python examples/models.py --harness openjiuwen
+    python examples/basics/model_control.py
+    python examples/basics/model_control.py --harness openjiuwen
 
 The mock harness exposes ``mock-fast`` and ``mock-smart``. openJiuwen lists
 OPENJIUWEN_MODEL_NAME plus optional OPENJIUWEN_ALT_MODEL (set it to demonstrate
-switching); it rejects reasoning-effort selection, so this example only selects
-a model id.
+switching). The example only selects a model id when more than one is available.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
+from pathlib import Path
 
-from common import add_harness_argument, stream_and_print
-from common.profiles import models_scenario
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from _shared import add_harness_argument, load_scenario, stream_and_print
 
 from harnessdeck import ModelSelection, Runtime
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    add_harness_argument(parser)
-    args = parser.parse_args()
-    scenario = models_scenario(args.harness)
-
     runtime = Runtime()
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_harness_argument(parser, runtime.harnesses())
+    args = parser.parse_args()
+    scenario = load_scenario(runtime, args.harness, "models")
+
     async with await runtime.open(
         args.harness,
         agent_name="model-demo",
@@ -38,8 +40,7 @@ async def main() -> None:
         options = await session.list_models()
         print("available models:")
         for option in options:
-            label = option.display_name or option.id
-            print(f"  - {option.id} ({label})")
+            print(f"  - {option.id} ({option.display_name or option.id})")
 
         if len(options) > 1:
             target = options[-1]

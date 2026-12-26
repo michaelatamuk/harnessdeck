@@ -2,21 +2,28 @@
 
 Works with either harness:
 
-    python examples/approvals.py
-    python examples/approvals.py --harness openjiuwen
+    python examples/interactions/approvals.py
+    python examples/interactions/approvals.py --harness openjiuwen
 
 The same portable ``HostTool`` (``deploy``) and the same host
-``ApprovalHandler`` are used for both harnesses; only the harness setup profile
-differs.
+``ApprovalHandler`` are passed to every harness.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
+from pathlib import Path
 
-from common import add_harness_argument, stream_and_print
-from common.profiles import approvals_scenario
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from _shared import (
+    add_harness_argument,
+    load_scenario,
+    make_deploy_tool,
+    stream_and_print,
+)
 
 from harnessdeck import ApprovalRequest, ApprovalResponse, Runtime
 
@@ -33,12 +40,14 @@ async def decide(request: ApprovalRequest) -> ApprovalResponse:
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    add_harness_argument(parser)
-    args = parser.parse_args()
-    scenario = approvals_scenario(args.harness, approvals=decide)
-
     runtime = Runtime()
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_harness_argument(parser, runtime.harnesses())
+    args = parser.parse_args()
+    scenario = load_scenario(
+        runtime, args.harness, "approvals", approvals=decide, tool=make_deploy_tool()
+    )
+
     async with await runtime.open(
         args.harness,
         agent_name="approval-demo",
