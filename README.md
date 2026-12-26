@@ -28,7 +28,7 @@ Each adapter wraps a native SDK, CLI, or protocol — keeping the harness's own 
 Most teams start with one harness. Then a second need appears: another model, an evaluation suite, a customer's preferred agent, a fallback, or a cheaper runtime. Without a shared layer, each new harness means another integration for sessions, events, tools, approvals, and checkpoints. HarnessDeck gives your application one Runtime API to build against, so adding a supported harness becomes an adapter setup step.
 
 <p align="center">
-  <img src="docs/assets/why-problem.svg" alt="Without a shared layer, adding Codex after Claude Code means building a second integration for sessions, events, tools, approvals, and checkpoints, and every next harness repeats that work. With HarnessDeck, the app keeps one Runtime API and Claude Code, Codex, and the next harness are adapters, so the host code stays the same." width="100%">
+  <img src="docs/assets/why-problem.svg" alt="Without HarnessDeck, your app needs one integration per harness: Claude Code, Codex, and every next harness. With HarnessDeck, your app connects once to one Runtime API, and Claude Code, Codex, and the next harness are adapters." width="100%">
 </p>
 
 Three parts make it work: your application, HarnessDeck's Runtime API and shared contract, and the adapters that wrap native SDKs, CLIs, or protocols.

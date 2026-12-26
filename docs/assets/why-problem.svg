@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="560" viewBox="0 0 960 560" role="img" aria-labelledby="title desc">
-  <title id="title">Adding a second harness with and without HarnessDeck</title>
-  <desc id="desc">Without a shared layer, adding Codex after Claude Code means building a second integration for sessions, events, tools, approvals, and checkpoints, and every next harness repeats that work. With HarnessDeck, the app keeps one Runtime API; Claude Code, Codex, and the next harness are adapters, so the host code stays the same.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="500" viewBox="0 0 960 500" role="img" aria-labelledby="title desc">
+  <title id="title">Without HarnessDeck vs with HarnessDeck</title>
+  <desc id="desc">Without HarnessDeck, your app needs one integration per harness: Claude Code, Codex, and every next harness. With HarnessDeck, your app connects once to one Runtime API, and Claude Code, Codex, and the next harness are adapters.</desc>
   <defs>
     <linearGradient id="flow" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#6366F1"/>
@@ -17,81 +17,67 @@
     </marker>
   </defs>
 
-  <rect x="0.5" y="0.5" width="959" height="559" rx="26" fill="#0B1220" stroke="#1E293B"/>
+  <rect x="0.5" y="0.5" width="959" height="499" rx="26" fill="#0B1220" stroke="#1E293B"/>
 
-  <!-- Without a shared layer -->
-  <text x="44" y="42" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="20" font-weight="800" letter-spacing="1.5" fill="#FB923C">WITHOUT A SHARED LAYER</text>
-  <text x="916" y="42" text-anchor="end" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="15.5" fill="#94A3B8">a second harness means a second integration</text>
+  <!-- Without HarnessDeck -->
+  <text x="44" y="42" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="20" font-weight="800" letter-spacing="1.5" fill="#FB923C">WITHOUT HARNESSDECK</text>
 
-  <rect x="44" y="64" width="360" height="206" rx="20" fill="#111827" stroke="#FB923C" stroke-width="2"/>
-  <text x="68" y="98" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="22" font-weight="700" fill="#F8FAFC">Your app</text>
+  <line x1="300" y1="152" x2="726" y2="96" stroke="#FB923C" stroke-width="2" opacity="0.65" marker-end="url(#warm)"/>
+  <line x1="300" y1="152" x2="726" y2="152" stroke="#FB923C" stroke-width="2" opacity="0.65" marker-end="url(#warm)"/>
+  <line x1="300" y1="152" x2="726" y2="208" stroke="#FB923C" stroke-width="2" opacity="0.65" stroke-dasharray="6 5" marker-end="url(#warm)"/>
 
-  <line x1="404" y1="131" x2="740" y2="131" stroke="#FB923C" stroke-width="2" opacity="0.65" marker-end="url(#warm)"/>
-  <line x1="404" y1="177" x2="740" y2="177" stroke="#FB923C" stroke-width="2" opacity="0.65" marker-end="url(#warm)"/>
-  <line x1="404" y1="223" x2="740" y2="223" stroke="#FB923C" stroke-width="2" opacity="0.65" stroke-dasharray="6 5" marker-end="url(#warm)"/>
-
-  <g font-family="Inter, 'Segoe UI', -apple-system, sans-serif">
-    <rect x="64" y="112" width="320" height="38" rx="11" fill="#0B1220" stroke="#334155"/>
-    <text x="82" y="137" font-size="17" font-weight="600" fill="#E2E8F0">Claude Code integration</text>
-
-    <rect x="64" y="158" width="320" height="38" rx="11" fill="#0B1220" stroke="#334155"/>
-    <text x="82" y="183" font-size="17" font-weight="600" fill="#E2E8F0">Codex integration</text>
-
-    <rect x="64" y="204" width="320" height="38" rx="11" fill="#0B1220" stroke="#FB923C" stroke-opacity="0.55" stroke-dasharray="6 5"/>
-    <text x="82" y="229" font-size="16" font-weight="600" fill="#FB923C">next harness = another build</text>
-  </g>
+  <rect x="44" y="94" width="250" height="116" rx="20" fill="#111827" stroke="#FB923C" stroke-width="2"/>
+  <text x="169" y="144" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="26" font-weight="700" fill="#F8FAFC">Your app</text>
+  <text x="169" y="172" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="15.5" font-weight="600" fill="#FB923C">one integration per harness</text>
 
   <g font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="18" font-weight="600" fill="#E2E8F0">
-    <rect x="748" y="112" width="168" height="38" rx="11" fill="#111827" stroke="#4A3426"/>
-    <circle cx="766" cy="131" r="5" fill="#FB923C"/>
-    <text x="780" y="137">Claude Code</text>
+    <rect x="736" y="74" width="180" height="44" rx="12" fill="#111827" stroke="#4A3426"/>
+    <circle cx="756" cy="96" r="5.5" fill="#FB923C"/>
+    <text x="772" y="102.5">Claude Code</text>
 
-    <rect x="748" y="158" width="168" height="38" rx="11" fill="#111827" stroke="#4A3426"/>
-    <circle cx="766" cy="177" r="5" fill="#2DD4BF"/>
-    <text x="780" y="183">Codex</text>
+    <rect x="736" y="130" width="180" height="44" rx="12" fill="#111827" stroke="#4A3426"/>
+    <circle cx="756" cy="152" r="5.5" fill="#2DD4BF"/>
+    <text x="772" y="158.5">Codex</text>
 
-    <rect x="748" y="204" width="168" height="38" rx="11" fill="#0B1220" stroke="#475569" stroke-dasharray="6 5"/>
-    <circle cx="766" cy="223" r="5" fill="#64748B"/>
-    <text x="780" y="229" fill="#94A3B8">next harness</text>
+    <rect x="736" y="186" width="180" height="44" rx="12" fill="#0B1220" stroke="#475569" stroke-dasharray="6 5"/>
+    <circle cx="756" cy="208" r="5.5" fill="#64748B"/>
+    <text x="772" y="214.5" fill="#94A3B8">+ next harness</text>
   </g>
 
-  <line x1="44" y1="292" x2="916" y2="292" stroke="#334155" stroke-width="1.5" stroke-dasharray="3 8"/>
+  <line x1="44" y1="248" x2="916" y2="248" stroke="#334155" stroke-width="1.5" stroke-dasharray="3 8"/>
 
   <!-- With HarnessDeck -->
-  <text x="44" y="330" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="20" font-weight="800" letter-spacing="1.5" fill="#34D399">WITH HARNESSDECK</text>
-  <text x="916" y="330" text-anchor="end" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="15.5" fill="#94A3B8">the host code stays the same</text>
+  <text x="44" y="288" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="20" font-weight="800" letter-spacing="1.5" fill="#34D399">WITH HARNESSDECK</text>
 
-  <rect x="44" y="372" width="200" height="110" rx="18" fill="#111827" stroke="#34D399" stroke-width="2"/>
-  <text x="144" y="418" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="24" font-weight="700" fill="#F8FAFC">Your app</text>
-  <text x="144" y="444" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="15.5" font-weight="600" fill="#34D399">one integration</text>
+  <rect x="44" y="332" width="210" height="116" rx="20" fill="#111827" stroke="#34D399" stroke-width="2"/>
+  <text x="149" y="382" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="25" font-weight="700" fill="#F8FAFC">Your app</text>
+  <text x="149" y="410" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="15.5" font-weight="600" fill="#34D399">one integration</text>
 
-  <line x1="246" y1="427" x2="290" y2="427" stroke="url(#flow)" stroke-width="3" marker-end="url(#flowArrow)"/>
+  <line x1="258" y1="390" x2="300" y2="390" stroke="url(#flow)" stroke-width="3" marker-end="url(#flowArrow)"/>
 
-  <rect x="300" y="356" width="260" height="142" rx="22" fill="#111827" stroke="#6366F1" stroke-width="2"/>
-  <rect x="322" y="356" width="216" height="5" rx="2.5" fill="url(#flow)"/>
-  <text x="430" y="414" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="28" font-weight="800" letter-spacing="-0.6" fill="#F8FAFC">HarnessDeck</text>
-  <text x="430" y="442" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="16.5" font-weight="600" fill="#22D3EE">one Runtime API</text>
-  <text x="430" y="468" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="14" fill="#94A3B8">sessions · tools · checkpoints</text>
+  <rect x="308" y="320" width="300" height="140" rx="22" fill="#111827" stroke="#6366F1" stroke-width="2"/>
+  <rect x="332" y="320" width="252" height="5" rx="2.5" fill="url(#flow)"/>
+  <text x="458" y="382" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="32" font-weight="800" letter-spacing="-0.7" fill="#F8FAFC">HarnessDeck</text>
+  <text x="458" y="412" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="18" font-weight="600" fill="#22D3EE">one Runtime API</text>
+  <text x="458" y="438" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="14.5" fill="#94A3B8">sessions · tools · checkpoints</text>
 
-  <line x1="562" y1="427" x2="620" y2="427" stroke="url(#flow)" stroke-width="3" marker-end="url(#flowArrow)"/>
-  <path d="M 628 373 L 628 481" stroke="#475569" stroke-width="2" fill="none"/>
-  <path d="M 628 373 L 716 373" stroke="#64748B" stroke-width="2" fill="none" marker-end="url(#cool)"/>
-  <path d="M 628 427 L 716 427" stroke="#64748B" stroke-width="2" fill="none" marker-end="url(#cool)"/>
-  <path d="M 628 481 L 716 481" stroke="#64748B" stroke-width="2" fill="none" marker-end="url(#cool)"/>
+  <line x1="612" y1="390" x2="650" y2="390" stroke="url(#flow)" stroke-width="3" marker-end="url(#flowArrow)"/>
+  <path d="M 660 332 L 660 444" stroke="#475569" stroke-width="2" fill="none"/>
+  <path d="M 660 332 L 726 332" stroke="#64748B" stroke-width="2" fill="none" marker-end="url(#cool)"/>
+  <path d="M 660 388 L 726 388" stroke="#64748B" stroke-width="2" fill="none" marker-end="url(#cool)"/>
+  <path d="M 660 444 L 726 444" stroke="#64748B" stroke-width="2" fill="none" marker-end="url(#cool)"/>
 
   <g font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="18" font-weight="600" fill="#E2E8F0">
-    <rect x="724" y="354" width="192" height="38" rx="11" fill="#111827" stroke="#334155"/>
-    <circle cx="742" cy="373" r="5" fill="#FB923C"/>
-    <text x="756" y="379">Claude Code</text>
+    <rect x="736" y="310" width="180" height="44" rx="12" fill="#111827" stroke="#334155"/>
+    <circle cx="756" cy="332" r="5.5" fill="#FB923C"/>
+    <text x="772" y="338.5">Claude Code</text>
 
-    <rect x="724" y="408" width="192" height="38" rx="11" fill="#111827" stroke="#334155"/>
-    <circle cx="742" cy="427" r="5" fill="#2DD4BF"/>
-    <text x="756" y="433">Codex</text>
+    <rect x="736" y="366" width="180" height="44" rx="12" fill="#111827" stroke="#334155"/>
+    <circle cx="756" cy="388" r="5.5" fill="#2DD4BF"/>
+    <text x="772" y="394.5">Codex</text>
 
-    <rect x="724" y="462" width="192" height="38" rx="11" fill="#0B1220" stroke="#475569" stroke-dasharray="6 5"/>
-    <circle cx="742" cy="481" r="5" fill="#64748B"/>
-    <text x="756" y="487" fill="#94A3B8">+ next adapter</text>
+    <rect x="736" y="422" width="180" height="44" rx="12" fill="#0B1220" stroke="#475569" stroke-dasharray="6 5"/>
+    <circle cx="756" cy="444" r="5.5" fill="#64748B"/>
+    <text x="772" y="450.5" fill="#94A3B8">+ next harness</text>
   </g>
-
-  <text x="480" y="532" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="16" fill="#94A3B8">Add an adapter, not another integration.</text>
 </svg>
