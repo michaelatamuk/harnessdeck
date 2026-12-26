@@ -57,6 +57,14 @@ def _context(**overrides: Any) -> HarnessContext:
     return HarnessContext(**values)
 
 
+async def _wait_for_running(harness: Harness) -> None:
+    for _ in range(400):
+        if harness.state is HarnessState.RUNNING:
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError("harness did not enter RUNNING")
+
+
 async def test_adapter_and_harness_satisfy_protocols(adapter) -> None:
     assert isinstance(adapter, HarnessAdapter)
     harness = adapter.create()
@@ -568,7 +576,7 @@ async def test_abort_while_paused_ends_turn_and_recovers(adapter) -> None:
     await harness.start(_context())
     receipt = await harness.send(HarnessInput("slow 0.005 500"))
     collecting = asyncio.create_task(collect_turn(harness, receipt.turn_id))
-    await asyncio.sleep(0.02)
+    await _wait_for_running(harness)
     await harness.pause()
     assert harness.state is HarnessState.PAUSED
     await harness.abort(mode=AbortMode.GRACEFUL)
@@ -588,7 +596,7 @@ async def test_stop_while_paused_finishes_cycle(adapter) -> None:
     await harness.start(_context())
     receipt = await harness.send(HarnessInput("slow 0.005 500"))
     collecting = asyncio.create_task(collect_turn(harness, receipt.turn_id))
-    await asyncio.sleep(0.02)
+    await _wait_for_running(harness)
     await harness.pause()
     await harness.stop()
     assert harness.state is HarnessState.STOPPED
