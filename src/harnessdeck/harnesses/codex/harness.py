@@ -63,7 +63,12 @@ class CodexHarness(BaseHarness):
     # ------------------------------------------------------------------
 
     async def _run_turn(self, turn: ActiveTurn, emit: Emit) -> TurnResult:
-        return await self._connection.run_turn(turn, emit)
+        try:
+            return await self._connection.run_turn(turn, emit)
+        finally:
+            thread_id = self._connection.thread_id
+            if thread_id and thread_id != self._native_session_id:
+                self._native_session_id = thread_id
 
     async def _steer(self, turn: ActiveTurn, content: HarnessInput) -> None:
         await self._connection.steer(turn, content)

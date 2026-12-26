@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from ...core.enums.lifecycle.resume_policy import ResumePolicy
 from ...core.errors.harness.harness_turn_error import HarnessTurnError
+from ...core.errors.harness.turn_aborted import TurnAborted
 from ...core.errors.system.checkpoint_error import CheckpointError
 from ...core.errors.system.configuration_error import ConfigurationError
 from ...core.errors.system.state_error import StateError
@@ -383,17 +384,29 @@ class CodexConnection:
     # ------------------------------------------------------------------
 
     async def run_turn(self, turn: ActiveTurn, emit: Emit) -> TurnResult:
+        if turn.abort_event.is_set():
+            raise TurnAborted("aborted")
         context = self.current_context
         try:
             await self.ensure_ready(context)
         except CheckpointError as exc:
+            if turn.abort_event.is_set():
+                raise TurnAborted("aborted") from None
             raise HarnessTurnError(
                 str(exc), code="codex_thread_unavailable", category="checkpoint"
             ) from None
         except ConfigurationError as exc:
+            if turn.abort_event.is_set():
+                raise TurnAborted("aborted") from None
             raise HarnessTurnError(
                 str(exc), code="codex_model_provider_unavailable", category="configuration"
             ) from None
+        except Exception:
+            if turn.abort_event.is_set():
+                raise TurnAborted("aborted") from None
+            raise
+        if turn.abort_event.is_set():
+            raise TurnAborted("aborted")
         if self.thread_id is None:
             raise HarnessTurnError(
                 "codex thread is not open", code="not_started", category="harness"
@@ -476,7 +489,7 @@ class CodexConnection:
                 timeout=min(5.0, self.config.request_timeout_s),
             )
         except CodexRpcError:
-            if self._active_binding is binding:
+            if self._active_binding is binding and binding.state.turn_completed is None:
                 await self.force_abort()
 
     async def steer(self, turn: ActiveTurn, content: HarnessInput) -> None:
