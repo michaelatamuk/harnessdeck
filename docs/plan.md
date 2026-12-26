@@ -266,6 +266,12 @@ These are not code tasks, but they affect everything below.
 - [x] Fallback restricted to `OPENJIUWEN_*` only; generic `API_KEY`/`MODEL_NAME`/`OPENAI_*` values are ignored and tested; precedence documented (2026-12-26).
 - [x] Tested large tool outputs (20k), Unicode/non-ASCII and long Windows (>260 char) checkpoint paths, read-only/missing workspace behavior (`context.workspace` is not forwarded, created, or written), and read-only checkpoint store failures (structured failed turn; `REQUIRE` raises `CheckpointError`) (2026-12-26).
 
+### C8. Adapter scope decision — ReActAgent first, DeepAgent as possible sibling (post-adapters)
+
+- [x] Decision (2026-12-26): the current `openjiuwen` adapter wraps `ReActAgent` (single-agent core loop) rather than `DeepAgent` (higher-level platform with workspace handling, templates, skill discovery tools, and team runtime). Rationale: smaller/more stable surface across openJiuwen `0.1.19`/`0.1.23.post1`, clean 1:1 mapping to one HarnessDeck harness cycle, avoids overlapping HarnessDeck's control-plane ownership (sessions, checkpoints, approvals, tools, models, deletion), and keeps the adapter testable while Claude/Codex platforms are evaluated separately.
+- [x] Do not rewrite the existing `openjiuwen` adapter; keep it as the lightweight direct `ReActAgent` integration, and make capability differences explicit in the capability matrix/docs.
+- [ ] After Claude, Codex, DeepSeek Harness, and the generic ACP adapters exist (and after the post-adapter team-agent audit), evaluate adding a **separate sibling adapter** such as `openjiuwen-deepagent` for DeepAgent-only capabilities (agent templates, workspace tools, native subagents/teams). Add it only if real demand and contract fit are confirmed; it would need its own config, example profile, conformance profile, docs, and capability card rather than replacing or overloading `openjiuwen`.
+
 ---
 
 ## 5. Workstream D — Claude Agent SDK harness adapter (P0)
@@ -479,6 +485,7 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 ### Deferred until all planned adapters are added
 
 - [ ] **Team-agent capability audit (post-adapters):** only after `mock`, `openjiuwen`, Claude, Codex, DeepSeek Harness, and the generic ACP adapter are implemented, inspect each adapter and its native SDK for multi-agent/team/subagent support (hierarchy, delegation, shared workspace, cancellation, nested approvals, checkpoint durability, team-level observability). Produce a per-harness support matrix, then decide whether a unified team-agent contract/API can be added across adapters without emulating missing capabilities; if yes, add the core contract, conformance checks, and generic examples, otherwise document team support as adapter-native/out of scope.
+- [ ] **DeepAgent sibling-adapter evaluation (post-adapters):** alongside the team-agent audit, evaluate adding `openjiuwen-deepagent` as a separate sibling adapter for DeepAgent-only features (templates, workspace tools, native teams) instead of rewriting the current lightweight `openjiuwen` ReActAgent adapter; see Workstream C8 for the rationale and entry criteria.
 
 ### Memory, context, and instructions
 
