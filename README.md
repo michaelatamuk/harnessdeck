@@ -4,13 +4,13 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/banner-light.svg">
-    <img src="docs/assets/banner-light.svg" alt="HarnessDeck — Switch agent harnesses without rewriting your app. One Python API for Claude Code, Codex, DeepSeek Harness, openJiuwen, and ACP agents." width="100%">
+    <img src="docs/assets/banner-light.svg" alt="HarnessDeck — A Python control plane for agent harnesses. Wraps Claude Code, Codex, DeepSeek Harness, openJiuwen, and ACP agents behind one Runtime API." width="100%">
   </picture>
 </p>
 
 <p align="center">
-  <strong>One Python API for Claude Code, Codex, DeepSeek Harness, openJiuwen, and ACP agents.</strong><br>
-  <sub>Sessions, streaming, host tools, MCP, approvals, user questions, and checkpoints — normalized behind one contract.</sub>
+  <strong>HarnessDeck wraps Claude Code, Codex, DeepSeek Harness, openJiuwen, and ACP agents behind one Runtime API.</strong><br>
+  <sub>Build your application against that contract, then use supported harness capabilities through shared sessions, streaming events, host tools, MCP servers, approvals, and checkpoints.</sub>
 </p>
 
 <p align="center">
@@ -30,13 +30,13 @@
   <a href="#documentation">Docs</a>
 </p>
 
-HarnessDeck is an independent Python library and CLI that sits between your application and the agent runtime. Each harness keeps its own models, tools, and native authentication; your app sees one stable contract for the whole agent loop. It is not an agent framework or a model gateway.
+HarnessDeck is an independent Python library and CLI that sits between your application and the agent runtime. Each adapter wraps a native SDK, CLI, or protocol — keeping the harness's own models, tools, and authentication — and fails loudly when an operation isn't supported. It is not an agent framework or a model gateway.
 
 **A good fit for:** multi-harness chat UIs · agent evaluation and benchmarking · coding-agent routers · IDE and desktop integrations · automated remediation and CI.
 
 ## Why HarnessDeck?
 
-- **One API, any harness.** Change `"codex"` to `"claude"`, `"deepseek"`, `"openjiuwen"`, or `"acp"` without changing your session, event, interaction, or checkpoint code.
+- **One host integration, five adapters.** Change `"codex"` to `"claude"`, `"deepseek"`, `"openjiuwen"`, or `"acp"` without changing the rest of your HarnessDeck code — for capabilities the target adapter supports.
 - **Capabilities are explicit.** Every adapter publishes what it supports. Calling anything else raises `UnsupportedCapabilityError` — no hidden fallbacks, no silent degradation.
 - **Native harnesses stay native.** HarnessDeck wraps the real SDK, CLI, or protocol. Claude Code, Codex, DeepSeek Harness, openJiuwen, and ACP agents keep their own credentials, models, and tool ecosystems.
 - **Human control is part of the contract.** Stream output, queue follow-ups, steer active turns, abort, approve tool calls, answer user questions, and resume later — wherever the adapter supports it.
@@ -76,7 +76,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Swap `"codex"` for `"claude"`, `"deepseek"`, `"openjiuwen"`, or `"acp"` after that adapter's setup. Your session, event, interaction, and checkpoint code stays the same.
+Swap `"codex"` for `"claude"`, `"deepseek"`, `"openjiuwen"`, or `"acp"` after that adapter's setup. HarnessDeck code that uses shared capabilities stays the same; unsupported operations fail with a typed error.
 
 ```bash
 hd harnesses                   # list registered adapters
