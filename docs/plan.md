@@ -21,6 +21,7 @@ its unchecked boxes as the current backlog.
 | Packaging | **Done:** MIT `LICENSE`, PEP 621 metadata, project URLs, sdist/wheel build and `twine check`. **Not on PyPI by decision.** |
 | CI | **Green** on GitHub Actions run `51982597966` for commit `8878a96`: lint, 6-cell test matrix (Ubuntu/Windows × Python 3.11–3.13), and openJiuwen job (Ubuntu/Windows, Python 3.13). Local full offline suite: **822 passed, 7 skipped** on both openJiuwen `0.1.23.post1` and `0.1.19` (2026-12-26). |
 | Public README | **Done.** Compact hero, three single-idea Why visuals (realistic second-harness scenario, three-part architecture, four principles), capability matrix, quick start, examples, and honest status. |
+| Live-validation handoff | **Ready for another machine.** [live-validation.md](live-validation.md) + `scripts/live_validate.py` run the opt-in Claude/Codex suites and produce a redacted `validation-results/<timestamp>/` bundle (`report.txt`, `summary.json`, logs). |
 
 ## v0.1 exit criteria
 
@@ -38,7 +39,10 @@ its unchecked boxes as the current backlog.
 ## Pre-alpha blockers (must finish before announcing v0.1)
 
 CI stabilization is complete (run `51982597966`). The remaining blockers are the
-two native-auth live validations and the release cut.
+two native-auth live validations and the release cut. The validation machine
+should follow [live-validation.md](live-validation.md) and run
+`python scripts/live_validate.py --harness all`; send back the resulting
+`validation-results/<timestamp>/` bundle.
 
 1. **Claude live validation.** Authenticate Claude Code (native login or `ANTHROPIC_API_KEY`) and run the opt-in live suite: plain streamed turn, checkpoint/resume, and at least one host-tool or approval path. Fix anything the real SDK exposes; keep failures classified safely.
 2. **Codex live validation.** Run `codex login` or configure an API key, then run the opt-in live suite: plain turn, steer/abort smoke, checkpoint/resume, and structured output. Fix anything the real `codex app-server` exposes.

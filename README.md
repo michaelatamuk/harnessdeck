@@ -163,6 +163,7 @@ See [examples/README.md](examples/README.md) for every script, prerequisites, an
 | [Architecture](docs/architecture.md) | Core contract, lifecycle, event ordering, checkpoint rules, and design principles |
 | [Writing a harness adapter](docs/harness-adapters.md) | Adapter protocols, discovery, enforcement, and the packaged conformance kit |
 | [Examples](examples/README.md) | Runnable scripts, prerequisites, and harness-specific notes |
+| [Live validation](docs/live-validation.md) | Step-by-step Claude and Codex live tests and result-bundle collection |
 | [Minimal ACP agent](examples/acp/README.md) | A runnable ACP v1 server template and its extension points |
 
 **Harness guides:** [`claude`](docs/harnesses/claude.md) · [`codex`](docs/harnesses/codex.md) · [`deepseek`](docs/harnesses/deepseek.md) · [`openjiuwen`](docs/harnesses/openjiuwen.md) · [`acp`](docs/harnesses/acp.md)

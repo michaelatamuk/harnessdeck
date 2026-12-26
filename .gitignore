@@ -28,3 +28,6 @@ Thumbs.db
 .harnessdeck/
 logs/
 *.checkpoint.json
+
+# Live-validation artifacts (logs and result bundles may contain local machine details)
+validation-results/
