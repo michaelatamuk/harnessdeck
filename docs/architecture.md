@@ -1,0 +1,201 @@
+# HarnessDeck architecture
+
+## Purpose
+
+HarnessDeck is a **driver control plane**, not an agent framework and not a
+model gateway. It standardizes how a host creates, drives, observes, approves,
+cancels, and resumes a single-agent harness while leaving model reasoning and
+native tools to the driver.
+
+The layer boundary is intentional:
+
+```text
+Application / UI / API
+        |
+Runtime facade (Runtime, RuntimeSession)
+        |
+Core contract (Harness, HarnessProvider, events, interactions, checkpoints)
+        |
+BaseHarness supervisor (state machine, queueing, event ordering)
+        |
+Drivers (mock, openjiuwen, claude, codex, deepseek, acp, ...)
+        |
+Vendor SDK / CLI / JSON-RPC process
+```
+
+## Design principles
+
+1. **Independent core.** The core is pure Python 3.11+ standard library and does
+   not import any vendor SDK. Drivers are optional and loaded lazily.
+2. **Capability negotiation over silent emulation.** Optional operations are
+   advertised in `ProviderInfo.capabilities`. An unsupported operation raises
+   `UnsupportedCapabilityError`; it is never approximated.
+3. **One logical event channel.** `events()` is cycle-long and
+   `turn_events()` is a finite view over the same single-consumer queue. A
+   second active consumer raises `StateError`.
+4. **Events are not interactions.** Approvals, user questions, elicitations,
+   and dynamic tool calls need a response before the driver can continue and
+   therefore use a separate request/response channel.
+5. **Checkpoints are opaque.** A checkpoint records provider identity, schema
+   version, ownership, sequence, and provider-owned data. Only its driver may
+   interpret `data`.
+6. **Provider config is the explicit escape hatch.** Common fields live on the
+   contract; native features stay under `config` and are validated by the
+   provider.
+7. **Fail closed on approvals.** Missing handler, denied request, or malformed
+   response must block the tool, never silently allow it.
+
+## Core contract
+
+`Harness` exposes:
+
+| Member | Meaning |
+|---|---|
+| `info` | `ProviderInfo`: name, version, protocol version, capabilities, host requirements |
+| `state` | `NEW`, `IDLE`, `RUNNING`, `PAUSED`, `STOPPED`, `FAILED` |
+| `native_session_id` | provider-native session/thread ID after startup |
+| `start(context)` | validate host capabilities, open session, settle in `IDLE` |
+| `stop()` | idempotent shutdown; aborts active work when necessary |
+| `send(input, mode)` | accept `AUTO`, `FOLLOW_UP`, or `STEER`; returns `SendReceipt` |
+| `events()` / `turn_events(turn_id)` | ordered observation stream(s) |
+| `abort(mode)` | request `GRACEFUL` or `FORCE` cancellation |
+| `pause()` / `resume()` | optional, requires `PAUSE_RESUME` |
+| `export_checkpoint()` | latest opaque checkpoint or `None` |
+| `list_models()` / `set_model(selection)` | optional model control |
+
+`HarnessProvider` exposes `info` and `create(config)`. Registration is handled
+by `ProviderRegistry`; third-party packages may publish under the
+`harnessdeck.drivers` entry-point group.
+
+## Turn lifecycle
+
+```text
+IDLE --send(AUTO)--> RUNNING
+  emit StateChanged(IDLE, RUNNING)
+  emit TurnLifecycle(STARTED, turn_id)
+  driver emits output/tool/item/usage/raw events
+  driver returns TurnResult
+  emit TurnLifecycle(FINISHED|ABORTED|FAILED, result)
+  if more queued turns: repeat without returning to IDLE
+  otherwise emit StateChanged(RUNNING, IDLE) and return to IDLE
+```
+
+`send` while `RUNNING` accepts a follow-up turn and returns
+`accepted_mode = FOLLOW_UP`. Its events begin only after the active turn's
+terminal event, so follow-up turns never interleave with the active turn.
+
+`send(mode=STEER)` requires an active turn and `Capability.STEER`; it returns
+the active turn's ID with `accepted_mode = STEER`. Drivers decide how steering
+is presented to their native SDK.
+
+### Event invariants
+
+- Sequence numbers are strictly increasing across every payload type.
+- A started turn has exactly one `STARTED` and exactly one terminal lifecycle
+  event. Terminal phase matches `TurnResult.status`.
+- The terminal event is last for that turn and always carries a `TurnResult`
+  with `duration_ms >= 0`.
+- `FAILED` results always carry a safe `TurnError`; raw exceptions and secrets
+  never enter public events.
+- `turn_events(turn_id)` validates that the next unconsumed turn matches the
+  requested ID and raises `ProtocolError` rather than silently skipping turns.
+- Event buffers are bounded (`event_buffer_capacity`, default 1024). Producers
+  block when the buffer is full; callers should keep consuming while stopping a
+  long-running harness.
+
+## Payload types
+
+| Payload | Use |
+|---|---|
+| `StateChanged` | Lifecycle transitions |
+| `TurnLifecycle` | Turn start and terminal outcome |
+| `OutputEvent` | Answer/reasoning/system text with `DELTA`, `SNAPSHOT`, or `FINAL` operation |
+| `ToolEvent` | Tool call lifecycle: `STARTED`, `COMPLETED`, `FAILED`, `ABORTED` |
+| `ItemEvent` | Provider items such as steps, plans, or subagents |
+| `UsageEvent` | Token/cost usage updates |
+| `DiagnosticEvent` | Safe, already-redacted diagnostic messages |
+| `RawEvent` | Provider-native data carried without interpretation |
+
+`event_to_dict` / `event_from_dict` provide a JSON-safe envelope codec with a
+tagged payload union. Unknown payload types are rejected at decode time.
+`RawEvent` is the forward-compatibility escape hatch.
+
+## Interactions
+
+`HarnessContext.approvals` is an async callback receiving `ApprovalRequest` and
+returning `ApprovalResponse` with the same `request_id`. `BaseHarness` derives
+`HostCapability.TOOL_APPROVAL` from its presence and exposes
+`request_approval(...)` to driver hooks. A missing handler returns a denial.
+
+Future interactions (`UserInputRequest`, `McpElicitationRequest`,
+`DynamicToolCallRequest`) belong on the same channel, not in the event queue.
+
+## Checkpoints and resume
+
+A checkpoint carries:
+
+```text
+provider, provider_version, schema_version, agent_id, host_session_id,
+provider_session_id, sequence, data, created_at
+```
+
+`BaseHarness` validates policies before a driver opens a session:
+
+- `NEW`: ignore any supplied checkpoint and create a fresh native session.
+- `REQUIRE`: a checkpoint is mandatory; missing, wrong-provider, wrong-agent,
+  or wrong-host-session checkpoints raise `CheckpointError`.
+- `IF_AVAILABLE`: use the checkpoint when valid; a driver may fall back to a
+  fresh session only when its native state is unavailable.
+
+A checkpoint never lets a host resume a session in a *different* provider.
+Switching drivers requires a new session plus an explicit handoff artifact.
+
+## Shared supervisor (`BaseHarness`)
+
+Drivers implement:
+
+- `_open(context) -> native_session_id`
+- `_run_turn(turn, emit) -> TurnResult`
+- `_close()` (optional)
+- `_steer(turn, content)` when `STEER` is declared
+- `_abort(turn, mode)` when abort is declared (default sets the turn abort event)
+- `_checkpoint_data()` when `CHECKPOINT` is declared
+- `_list_models()` / `_apply_model()` when model capabilities are declared
+
+`BaseHarness` owns lifecycle validation, the single active turn, follow-up
+queueing, event sequencing, terminal normalization, checkpoint metadata, and
+cleanup. Driver hooks must not emit events after `_run_turn` returns.
+
+## Planned driver mapping
+
+| Driver | Primary integration surface | Notes |
+|---|---|---|
+| `openjiuwen` | Python SDK; optionally its harness protocol at the adapter edge | Keep openjiuwen-specific types inside the driver |
+| `claude` | `claude-agent-sdk` Python | Map stream messages, `can_use_tool` → approvals, `interrupt()`, session resume/fork |
+| `codex` | Codex app-server JSON-RPC or `openai-codex` | Map thread/turn notifications, approval server requests, dynamic tools |
+| `deepseek` | `deepseek-harness-sdk` Python | Start with MCP tools + streaming + resume; add control features only as the SDK exposes them |
+| `acp` | Agent Client Protocol over stdio | One driver for Gemini CLI, OpenCode, OpenHands, Goose, and other ACP agents |
+
+Every real driver must have an integration profile that exercises the same
+contract assertions currently run against `mock`.
+
+## Planned contract extensions
+
+- `fork(mode="full" | "before")` as a first-class operation backed by native
+  provider forks only.
+- Durable command IDs and `send` idempotency.
+- Replayable event cursors with acknowledgement for reconnecting clients.
+- Per-turn budgets (tokens, cost, wall clock, steps) and structured output
+  schemas.
+- Session `list` and `delete` at the runtime layer.
+- JSON-RPC/HTTP transport and a daemon exposing the control plane to
+  TypeScript clients and UIs.
+
+## Security notes
+
+- Do not place credentials, raw environment maps, or full exception text in
+  events. `ProviderTurnError` and `TurnError` are for safe messages only.
+- Default approval behavior is deny. `allow_all` exists for local demos and
+  tests, not production defaults.
+- Each driver must isolate provider-owned state (for example Codex homes, DSH
+  homes, and Claude settings sources) using explicit configuration.
