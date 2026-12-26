@@ -259,11 +259,12 @@ and accepts `CODEX_MODEL` / `CODEX_BIN`.
 - `model/list` results are cached for the lifetime of the harness cycle;
   changing provider or account mid-cycle requires a new cycle.
 - Cost is unavailable from app-server, so usage events carry tokens only.
-- Real-CLI coverage in this repository environment: initialize/handshake,
-  `thread/start`, `model/list`, `thread/resume`/`delete`, and `turn/start`
-  error classification were exercised against Codex CLI 0.180.0 on Windows.
-  A successful live model turn requires Codex auth and is covered by the
-  opt-in live tests only (not run in this environment).
+- **Live model access is opt-in** and is not part of the offline suite; it
+  requires native Codex auth (see [live-validation.md](../live-validation.md)).
+  Real-CLI initialize/handshake, `thread/start`, `model/list`,
+  `thread/resume`/`delete`, and `turn/start` error classification were
+  exercised against Codex CLI 0.180.0 on Windows without auth; live model turns
+  passed on macOS arm64 (see Testing).
 
 ## Testing
 
@@ -297,3 +298,7 @@ and accepts `CODEX_MODEL` / `CODEX_BIN`.
   `HARNESSDECK_CODEX_LIVE=1`. Optional live env vars:
   `HARNESSDECK_CODEX_BIN`, `HARNESSDECK_CODEX_LIVE_HOME`,
   `HARNESSDECK_CODEX_LIVE_MODEL`.
+
+**Live validation passed (2026-12-26):** all 6 Codex live tests passed on macOS
+arm64 (Python 3.12.2, Codex CLI 0.180.0) using a native Codex ChatGPT login
+through `scripts/live_validate.py --harness all`.

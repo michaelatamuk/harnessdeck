@@ -180,7 +180,7 @@ See [examples/README.md](examples/README.md) for every script, prerequisites, an
   <a href="#project-status"><img src="https://img.shields.io/badge/status-alpha-F59E0B?style=flat-square" alt="Status: alpha"></a>
 </p>
 
-HarnessDeck is **v0.1 alpha** and not yet published to PyPI. Every adapter is covered by the deterministic offline suite and contract checks; opt-in live tests have passed for **openJiuwen**, **DeepSeek**, and **ACP with OpenCode 2.1.4 and Goose ACP 1.64.0**. Claude and Codex need their native credentials for live model turns. APIs may change before 1.0.
+HarnessDeck is **v0.1.0 pre-release** (alpha) and not yet published to PyPI. Every adapter is covered by the deterministic offline suite and contract checks, and all five adapters have passed opt-in live tests: **Claude**, **Codex**, **DeepSeek**, **openJiuwen**, and **ACP with OpenCode 2.1.4 and Goose ACP 1.64.0**. Live runs use each harness's native authentication. APIs may change before 1.0.
 
 ## License
 

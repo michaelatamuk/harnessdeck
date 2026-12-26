@@ -198,8 +198,16 @@ because Claude's adapter does not advertise `USER_INPUT`.
   tests gated by `HARNESSDECK_CLAUDE_LIVE=1` (plain turn, HostTool, follow-up,
   resume/fork/delete, graceful/force abort, approval allow/deny).
 
+**Live validation passed (2026-12-26):** all 5 Claude live tests passed on
+macOS arm64 (Python 3.12.2, `claude-agent-sdk` 0.2.205) using a native Claude
+Code login through `scripts/live_validate.py --harness all`. An initial run
+failed only the fork step because the test reused the checkpoint with a
+different `host_session_id`; the test was fixed to reuse the checkpoint owner
+id (`4d3baf2`), and the rerun passed 5/5. The non-approval test emits a harmless
+`CanUseToolShadowedWarning`; approval allow/deny passed.
+
 Full offline suite passes on openJiuwen `0.1.19` and `0.1.23.post1` plus the
-Claude fake-SDK and Codex fake app-server suites: **516 passed, 5 skipped**
+Claude fake-SDK and Codex fake app-server suites: **822 passed, 7 skipped**
 (opt-in live modules).
 
 ## Known limitations
@@ -222,6 +230,8 @@ Claude fake-SDK and Codex fake app-server suites: **516 passed, 5 skipped**
   `CLAUDE_CONFIG_DIR`.
 - **Windows CLI `cli_path`:** `.cmd`/`.bat` shims are rejected by the SDK; use
   `claude.exe` or the bundled CLI.
-- **Live model access is opt-in** and was not run in the offline suite; a real
-  smoke call with an invalid/unauthorized key still exercised the bundled CLI
-  startup and safely classified the provider 403.
+- **Live model access is opt-in** and is not part of the offline suite; it
+  requires native Claude Code auth or `ANTHROPIC_API_KEY` (see
+  [live-validation.md](../live-validation.md)). A smoke call with an
+  invalid/unauthorized key still exercised bundled CLI startup and safely
+  classified the provider 403.

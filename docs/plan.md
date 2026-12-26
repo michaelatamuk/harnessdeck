@@ -1,6 +1,6 @@
 # HarnessDeck - v0.1 Plan
 
-- **Status:** active roadmap, re-baselined 2026-12-26
+- **Status:** v0.1.0 pre-release shipped 2026-12-26; active plan continues with post-alpha items below
 - **Repository:** <https://github.com/michaelatamuk/harnessdeck> (public)
 - **Previous detailed discovery plan:** [plan-2026-12-26.md](plan-2026-12-26.md) — archived, superseded by this page
 
@@ -15,13 +15,13 @@ its unchecked boxes as the current backlog.
 |---|---|
 | Core contract and runtime | **Done.** `Runtime`, `RuntimeSession`, normalized events, tools, MCP specs, approvals, user input, checkpoints, capability negotiation, 28-check conformance kit. |
 | Harness adapters | **Done and deterministic-tested:** `claude`, `codex`, `deepseek`, `openjiuwen`, `acp` (plus the built-in `mock` test harness). |
-| Live validation | **Passed:** openJiuwen, DeepSeek Harness (DSH), and ACP via OpenCode `2.1.4` and Goose ACP `1.64.0`. **Pending:** Claude and Codex native-auth live turns. |
+| Live validation | **Passed for all five adapters:** Claude (5/5), Codex (6/6), DeepSeek Harness (DSH), openJiuwen, and ACP via OpenCode `2.1.4` and Goose ACP `1.64.0`. See the validation record below. |
 | openJiuwen structured output | **Done.** `config["output_schema"]` mounts the reserved `structured_output` tool + finish rail; validated and captured as `TurnResult.structured_output`; tested on openJiuwen `0.1.19` and `0.1.23.post1`. |
 | End-to-end host demo | **Done.** `examples/host/demo_host.py`: host-owned deploy approval, checkpoint file, and resume in a new cycle. Covered by a mock integration test and a live openJiuwen/DeepSeek run. |
 | Packaging | **Done:** MIT `LICENSE`, PEP 621 metadata, project URLs, sdist/wheel build and `twine check`. **Not on PyPI by decision.** |
-| CI | **Green** on GitHub Actions run `51982597966` for commit `8878a96`: lint, 6-cell test matrix (Ubuntu/Windows × Python 3.11–3.13), and openJiuwen job (Ubuntu/Windows, Python 3.13). Local full offline suite: **822 passed, 7 skipped** on both openJiuwen `0.1.23.post1` and `0.1.19` (2026-12-26). |
+| CI | **Green** on GitHub Actions: lint (`ruff`, `mypy`), 6-cell test matrix (Ubuntu/Windows × Python 3.11–3.13), and openJiuwen job (Ubuntu/Windows, Python 3.13). Verified through validation commit `4d3baf2` (run `52000259825`). Local full offline suite: **822 passed, 7 skipped** on both openJiuwen `0.1.23.post1` and `0.1.19` (2026-12-26). |
 | Public README | **Done.** Compact hero, three single-idea Why visuals (realistic second-harness scenario, three-part architecture, four principles), capability matrix, quick start, examples, and honest status. |
-| Live-validation handoff | **Ready for another machine.** [live-validation.md](live-validation.md) + `scripts/live_validate.py` run the opt-in Claude/Codex suites and produce a redacted `validation-results/<timestamp>/` bundle (`report.txt`, `summary.json`, logs). |
+| Live-validation handoff | **Used successfully.** [live-validation.md](live-validation.md) + `scripts/live_validate.py --harness all` produced a passing bundle on macOS arm64 (Claude 5/5, Codex 6/6; validation commit `ddda299`, Claude fork test fixed in `4d3baf2`). |
 
 ## v0.1 exit criteria
 
@@ -31,22 +31,33 @@ its unchecked boxes as the current backlog.
 - [x] Deterministic CLI demos and a runnable ACP minimal-agent example.
 - [x] End-to-end host demo (`examples/host/demo_host.py`), tested with mock and live with openJiuwen/DeepSeek.
 - [x] A second ACP v1 agent live-validated beyond OpenCode: Goose ACP `1.64.0` (plain turn + checkpoint resume).
-- [ ] **Claude live turn + checkpoint/resume** pass with valid native credentials.
-- [ ] **Codex live turn + checkpoint/resume** pass with valid native credentials.
-- [x] **CI green** on run `51982597966` (commit `8878a96`; docs-only commits after that do not change code).
-- [ ] Version tag `v0.1.0` and GitHub release notes (after Claude and Codex live validation).
+- [x] **Claude live validation** passed: 5/5 tests with native Claude Code login.
+- [x] **Codex live validation** passed: 6/6 tests with native Codex ChatGPT login.
+- [x] **CI green** on GitHub Actions (see CI row above and the repository badge).
+- [x] Version tag `v0.1.0` and GitHub pre-release with release notes.
 
-## Pre-alpha blockers (must finish before announcing v0.1)
+## Validation record (v0.1.0)
 
-CI stabilization is complete (run `51982597966`). The remaining blockers are the
-two native-auth live validations and the release cut. The validation machine
-should follow [live-validation.md](live-validation.md) and run
-`python scripts/live_validate.py --harness all`; send back the resulting
-`validation-results/<timestamp>/` bundle.
+Claude and Codex were validated by running
+`python scripts/live_validate.py --harness all` on macOS arm64 (Python 3.12.2)
+on top of commit `ddda299` with native logins. The Claude fork-step test fix
+landed in `4d3baf2`; the result bundle (`validation-results/20261226-195225/`)
+is gitignored and was not committed.
 
-1. **Claude live validation.** Authenticate Claude Code (native login or `ANTHROPIC_API_KEY`) and run the opt-in live suite: plain streamed turn, checkpoint/resume, and at least one host-tool or approval path. Fix anything the real SDK exposes; keep failures classified safely.
-2. **Codex live validation.** Run `codex login` or configure an API key, then run the opt-in live suite: plain turn, steer/abort smoke, checkpoint/resume, and structured output. Fix anything the real `codex app-server` exposes.
-3. **Release cut.** Update README project status if needed, tag `v0.1.0`, publish GitHub release notes, and verify the repository README renders correctly (badges, diagrams).
+| Adapter | Live result | Environment / auth |
+|---|---|---|
+| Claude | **5 passed, 0 failed, 0 skipped** | macOS arm64, Python 3.12.2, `claude-agent-sdk` 0.2.205, native Claude Code login; harmless `CanUseToolShadowedWarning` in the non-approval test |
+| Codex | **6 passed, 0 failed, 0 skipped** | macOS arm64, Python 3.12.2, Codex CLI 0.180.0, native Codex ChatGPT login |
+| DeepSeek | Live checkpoint demo passed (2 live tests previously passed) | DSH runtime preview via pinned `deepseek-harness-sdk==0.3.0rc2`, DeepSeek Messages API |
+| openJiuwen | Live tests and host demo passed | DeepSeek V4 Flash endpoint; adapter tested on openJiuwen `0.1.19` and `0.1.23.post1` |
+| ACP | 2/2 live tests passed per agent | OpenCode `2.1.4` and Goose ACP `1.64.0` on Windows |
+
+## Pre-alpha blockers
+
+**None.** All v0.1 exit criteria are met. The package remains a GitHub
+pre-release and is intentionally **not published to PyPI** yet. Re-run
+[live-validation.md](live-validation.md) after any change to the Claude or Codex
+transport or adapter live path.
 
 ## Post-alpha (P1)
 

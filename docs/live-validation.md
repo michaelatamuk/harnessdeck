@@ -7,6 +7,10 @@ machine with valid credentials, then sending the result bundle back.
 **The validation machine needs network access and its own native credentials.**
 Do not copy API keys into the repository, this guide, or any result file.
 
+> **First validation round complete (2026-12-26):** on macOS arm64, Claude passed
+> **5/5** and Codex passed **6/6** using native logins. See the validation record
+> in [plan.md](plan.md). Keep this guide for re-validation after live-path changes.
+
 ## Fast path
 
 With Python 3.11–3.13:
