@@ -476,6 +476,10 @@ Build under `src/harnessdeck/harnesses/deepseek/`; treat DSH as a fast-moving de
 - [ ] Decide whether cross-harness delegation (e.g., Codex or Claude as a tool/subagent inside another harness) is a supported feature or left to adapters; set recursion/depth limits.
 - [ ] Ensure team/subagent checkpoints are durable and do not silently lose child sessions on resume.
 
+### Deferred until all planned adapters are added
+
+- [ ] **Team-agent capability audit (post-adapters):** only after `mock`, `openjiuwen`, Claude, Codex, DeepSeek Harness, and the generic ACP adapter are implemented, inspect each adapter and its native SDK for multi-agent/team/subagent support (hierarchy, delegation, shared workspace, cancellation, nested approvals, checkpoint durability, team-level observability). Produce a per-harness support matrix, then decide whether a unified team-agent contract/API can be added across adapters without emulating missing capabilities; if yes, add the core contract, conformance checks, and generic examples, otherwise document team support as adapter-native/out of scope.
+
 ### Memory, context, and instructions
 
 - [ ] Define session context/history ownership: what is native harness state vs HarnessDeck state; avoid duplicating transcripts as source of truth.
