@@ -215,7 +215,7 @@ Control uses Core's public API only; Core never imports Control. [Architecture](
 HarnessDeck Control turns the runtime into a local control room. It runs on the same Core package and uses one SQLite database.
 
 <p align="center">
-  <img src="packages/harnessdeck-control/docs/assets/control-dashboard.png" alt="HarnessDeck Control dashboard with Board and Automations tabs, a task queue with priorities and retries, a live run showing Queued, Running, Tool started and Approval needed events, and a Needs you approval card allowing or denying deploy(staging)." width="100%">
+  <img src="packages/harnessdeck-control/docs/assets/control-use-cases.svg" alt="What you can do with HarnessDeck Control: run a nightly review on a schedule, turn a webhook into an agent task, checkpoint long-running work and resume it later, and build your own console on the HTTP and Python API." width="100%">
 </p>
 
 - **Board tab:** shared task queue (priority, max attempts, optional skills and MCP), live run events pushed over SSE, approval inbox, cancel/allow/deny, checkpoint resume.
