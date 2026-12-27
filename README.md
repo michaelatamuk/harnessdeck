@@ -144,6 +144,26 @@ Agents can call your own Python tools through HarnessDeck (on Claude, Codex, and
   <img src="docs/assets/approval-flow.svg" alt="The agent asks to run deploy(env=&quot;prod&quot;); HarnessDeck sends your app an approval request with the exact arguments; your app allows or denies (staging can auto-allow, production can ask). On allow, the tool runs and returns the result to the agent. On deny, nothing runs and the agent is told no. One approval handler for every harness, and no answer means no action." width="100%">
 </p>
 
+## Add skills once
+
+A skill is a named set of instructions — usually a folder with `SKILL.md`. Pass it to `Runtime.open` and every harness gets it the same way:
+
+```python
+from harnessdeck import Runtime
+
+runtime = Runtime()
+async with await runtime.open(
+    "codex",  # or "claude", "deepseek", "openjiuwen", "acp", "mock"
+    workspace=".",
+    skills=["skills/release-guide"],  # a folder with SKILL.md, or a direct SKILL.md
+) as session:
+    ...
+```
+
+You can also pass inline `Skill(name=..., description=..., instructions=...)` objects. HarnessDeck adds the skill text to the session instructions, so every harness sees it. Adapter-native skill features — Claude `config["skills"]`, Codex skill input items, and openJiuwen `config["skills"]` / `config["remote_skills"]` — remain available separately.
+
+> Portable skills carry only the `SKILL.md` text. If a skill needs scripts or extra files, use a native skill or expose the action as a host tool or MCP server.
+
 ## Checkpoint. Close. Resume.
 
 Export a checkpoint with `await session.export_checkpoint()`, close the session, then reopen the same native session in a new harness cycle with `Runtime.open(..., checkpoint=checkpoint, resume_policy="require")`. A failed resume fails loudly instead of silently starting fresh.

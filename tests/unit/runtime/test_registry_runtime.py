@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from harnessdeck import (
@@ -16,6 +18,7 @@ from harnessdeck import (
     ProtocolError,
     ResumePolicy,
     Runtime,
+    Skill,
     StateError,
     TurnStatus,
     UserInputRequest,
@@ -253,6 +256,57 @@ async def test_runtime_rejects_bad_portable_tools_and_mcp_specs() -> None:
             "mock",
             mcp_servers=[{"name": "same", "command": "python"}, {"name": "SAME", "command": "python"}],
         )
+
+
+async def test_runtime_composes_portable_skills_into_context_instructions() -> None:
+    runtime = Runtime(default_registry(load_entry_points=False))
+    skill = Skill(
+        name="release-guide",
+        description="How to cut a release.",
+        instructions="Run the tests before tagging.",
+    )
+
+    async with await runtime.open(
+        "mock",
+        instructions="You are a release assistant.",
+        skills=[skill],
+    ) as session:
+        instructions = session.context.instructions
+        assert instructions.startswith("You are a release assistant.\n\n## Skills")
+        assert "### Skill: release-guide" in instructions
+        assert "How to cut a release." in instructions
+        assert "Run the tests before tagging." in instructions
+
+    async with await runtime.open("mock", instructions="  keep spacing  ") as session:
+        assert session.context.instructions == "  keep spacing  "
+
+
+async def test_runtime_loads_skill_paths_and_rejects_bad_skills(tmp_path: Path) -> None:
+    runtime = Runtime(default_registry(load_entry_points=False))
+    skill_dir = tmp_path / "triage"
+    skill_dir.mkdir()
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: triage\ndescription: Triage failing tests.\n---\n\n"
+        "Read the failing log, then name the root cause.\n",
+        encoding="utf-8",
+    )
+
+    async with await runtime.open("mock", skills=[str(skill_dir)]) as session:
+        assert "### Skill: triage" in session.context.instructions
+        assert "Read the failing log, then name the root cause." in session.context.instructions
+
+    with pytest.raises(ConfigurationError, match="duplicate skill name"):
+        await runtime.open(
+            "mock",
+            skills=[
+                Skill(name="same", instructions="First."),
+                Skill(name="SAME", instructions="Second."),
+            ],
+        )
+    with pytest.raises(ConfigurationError, match="Skill instances or paths"):
+        await runtime.open("mock", skills=[object()])  # type: ignore[list-item]
+    with pytest.raises(ConfigurationError, match="skill path does not exist"):
+        await runtime.open("mock", skills=[tmp_path / "missing"])
 
 
 async def test_capabilities_and_model_listing_via_session() -> None:

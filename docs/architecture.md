@@ -84,8 +84,9 @@ and enforcement layers.
 
 ## Portable host resources
 
-`Runtime.open(..., tools=[...], mcp_servers=[...])` accepts adapter-independent
-declarations and passes them to adapters through `HarnessContext`:
+`Runtime.open(..., tools=[...], mcp_servers=[...], skills=[...])` accepts
+adapter-independent declarations and passes them to adapters through
+`HarnessContext`:
 
 - `HostTool`: `name`, `description`, JSON-schema `input_schema`, and a sync or
   async `handler(**arguments)`. Adapters advertising `Capability.HOST_TOOLS`
@@ -99,9 +100,17 @@ declarations and passes them to adapters through `HarnessContext`:
   it into their native MCP configuration. Native MCP config objects stay
   available through adapter-specific config (for example openJiuwen's
   `McpServerConfig`).
+- `Skill`: `name`, optional `description`, and `instructions`, either inline or
+  loaded from a skill directory containing `SKILL.md` / a direct `SKILL.md`
+  file (frontmatter may set `name` and `description`). The runtime validates
+  skill names and composes skills into `HarnessContext.instructions`, so every
+  adapter receives the same prompt text. Portable skills are not native skill
+  discovery or file bundling; adapter-native skill config/input remains
+  available separately.
 
-Duplicate tool or MCP server names, in a single declaration list or across
-portable + native config, are rejected before execution.
+Duplicate tool, MCP server, or skill names, in a single declaration list or
+across portable + native config, are rejected before execution. Portable skills
+carry prompt text only (`SKILL.md`), not neighboring files.
 
 ## Turn lifecycle
 

@@ -193,6 +193,11 @@ If an adapter advertises `HOST_TOOLS` or `MCP_TOOLS`, consume the portable
 This keeps `Runtime.open(..., tools=..., mcp_servers=...)` usable across
 harnesses while native objects remain an explicit escape hatch.
 
+Portable `skills` are composed into `HarnessContext.instructions` by the
+runtime, so adapters need no skill-specific code — just honor
+`context.instructions` as the system/developer prompt. Adapter-native skill
+mechanisms stay opt-in through adapter config or turn input.
+
 Optional example profile: add `<adapter>/example_profile.py` exposing
 `scenario(name, **options) -> {"open_kwargs": {...}, "prompts": (...)}` if the
 adapter should be selectable by the repository examples. The example scripts

@@ -15,10 +15,12 @@ from ...core.models.checkpoint import Checkpoint
 from ...core.models.harness.harness_context import HarnessContext
 from ...core.models.harness.harness_info import HarnessInfo
 from ...core.models.mcp.mcp_server_spec import McpServerSpec
+from ...core.models.skills import Skill
 from ...core.models.tools.host_tool import HostTool
 from ...core.protocols.harness import Harness
 from ..registry import HarnessRegistry, default_registry
 from .runtime_session import RuntimeSession
+from .skill_instructions import compose_instructions, normalize_skills
 
 
 class Runtime:
@@ -53,6 +55,7 @@ class Runtime:
         user_inputs: UserInputHandler | None = None,
         tools: Sequence[HostTool] | None = None,
         mcp_servers: Sequence[McpServerSpec | Mapping[str, Any]] | None = None,
+        skills: Sequence[Skill | str | Path] | None = None,
         checkpoint: Checkpoint | None = None,
         resume_policy: ResumePolicy | str = ResumePolicy.NEW,
         config: Mapping[str, Any] | None = None,
@@ -61,7 +64,8 @@ class Runtime:
 
         ``config`` is the only harness-specific escape hatch and is passed to
         the adapter after validation. Everything else is part of the common
-        contract.
+        contract. Portable ``skills`` are composed into the session
+        ``instructions`` so every adapter receives the same skill text.
         """
 
         adapter = self.registry.get(harness)
@@ -91,13 +95,15 @@ class Runtime:
             if normalized in seen_mcp_names:
                 raise ConfigurationError(f"duplicate MCP server name: {server.name!r}")
             seen_mcp_names.add(normalized)
+        skill_tuple = normalize_skills(skills)
+        composed_instructions = compose_instructions(instructions, skill_tuple)
 
         context = HarnessContext(
             agent_name=agent_name,
             agent_id=agent_id,
             host_session_id=host_session_id,
             workspace=workspace_str,
-            instructions=instructions,
+            instructions=composed_instructions,
             env=dict(env or {}),
             metadata=dict(metadata or {}),
             checkpoint=checkpoint,

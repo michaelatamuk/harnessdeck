@@ -13,7 +13,7 @@ its unchecked boxes as the current backlog.
 
 | Area | State |
 |---|---|
-| Core contract and runtime | **Done.** `Runtime`, `RuntimeSession`, normalized events, tools, MCP specs, approvals, user input, checkpoints, capability negotiation, 28-check conformance kit. |
+| Core contract and runtime | **Done.** `Runtime`, `RuntimeSession`, normalized events, tools, MCP specs, portable skills, approvals, user input, checkpoints, capability negotiation, 28-check conformance kit. |
 | Harness adapters | **Done and deterministic-tested:** `claude`, `codex`, `deepseek`, `openjiuwen`, `acp` (plus the built-in `mock` test harness). |
 | Live validation | **Passed for all five adapters:** Claude (5/5), Codex (6/6), DeepSeek Harness (DSH), openJiuwen, and ACP via OpenCode `2.1.4` and Goose ACP `1.64.0`. See the validation record below. |
 | openJiuwen structured output | **Done.** `config["output_schema"]` mounts the reserved `structured_output` tool + finish rail; validated and captured as `TurnResult.structured_output`; tested on openJiuwen `0.1.19` and `0.1.23.post1`. |
@@ -88,6 +88,7 @@ transport or adapter live path.
 | 2026-12-26 | Hero uses brand names (Claude Code, Codex, DeepSeek, openJiuwen) plus “and more”; no side illustration. |
 | 2026-12-26 | README visuals use one idea per image, plain wording (no jargon), large labels, and sparse text. Visuals show the five-integration contrast, what HarnessDeck handles vs what the harness keeps, native streams converging into one shared event stream, the host approval flow, and the checkpoint/resume lifecycle. Fit/not-fit is plain text, not a picture; text-only lists don't earn an image. |
 | 2026-12-26 | openJiuwen structured output uses openJiuwen's native pattern: reserved `structured_output` tool + finish rail. |
+| 2026-12-27 | Portable skills: `Skill` + `Runtime.open(skills=[...])` accepts inline skills or `SKILL.md` paths and composes their text into session instructions for every adapter. Native skill mechanisms remain adapter-specific; portable skills carry no neighboring files. |
 
 ## Definition of done for an adapter
 

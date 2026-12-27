@@ -25,6 +25,7 @@ PACKAGES = (
     "harnessdeck.core.models.harness",
     "harnessdeck.core.models.mcp",
     "harnessdeck.core.models.model",
+    "harnessdeck.core.models.skills",
     "harnessdeck.core.models.tools",
     "harnessdeck.core.models.turn",
     "harnessdeck.core.protocols",
