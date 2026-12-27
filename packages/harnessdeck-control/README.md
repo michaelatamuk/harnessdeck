@@ -17,7 +17,6 @@
 <p align="center">
   <a href="#what-you-can-do">What you can do</a> ·
   <a href="#features">Features</a> ·
-  <a href="#the-extra-approvals">Approvals</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#build-with-control">Build with Control</a> ·
   <a href="#how-it-works">How it works</a> ·
@@ -51,14 +50,6 @@ HarnessDeck Control is the optional task layer above [HarnessDeck Core](../harne
 - **Skills + MCP per task** — attach portable skills and stdio/HTTP MCP servers to individual tasks.
 - **Live events + usage** — SSE stream and persisted audit history; tokens, harness-reported cost, and duration per task.
 - **Auth + credentials** — optional shared bearer token; harness accounts stay native; optional OpenCode DeepSeek import stays in the process environment only.
-
-## The extra: approvals
-
-<p align="center">
-  <img src="docs/assets/control-approvals.svg" alt="Approvals in Control: an agent calls a tool, the task pauses with the approval saved, you decide in code or in the dashboard, allow continues the turn, deny means nothing runs." width="100%">
-</p>
-
-Approvals are what make Control more than a task queue: when an agent wants to run a risky tool, the task pauses, the request is saved, and you decide from code or the dashboard. Allow and the turn continues; deny and nothing runs. It works across every harness, including native approval requests.
 
 ## Quick start
 
@@ -130,7 +121,7 @@ Runnable scripts in [`examples/`](examples/README.md): [`quickstart`](examples/q
 
 ## Reference
 
-[Reference](docs/reference.md) — CLI flags, HTTP endpoints, credentials, automations, dashboard, package layout, recovery, and limits · [Examples](examples/README.md) · [Two-layer architecture](../../docs/architecture.md) · [HarnessDeck Core](../harnessdeck/README.md)
+[Reference](docs/reference.md) — CLI flags, HTTP endpoints, approvals, credentials, automations, dashboard, package layout, recovery, and limits · [Examples](examples/README.md) · [Two-layer architecture](../../docs/architecture.md) · [HarnessDeck Core](../harnessdeck/README.md)
 
 ## Status and limits
 

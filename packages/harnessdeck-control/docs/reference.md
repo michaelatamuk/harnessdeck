@@ -125,6 +125,14 @@ curl -s -X POST http://127.0.0.1:8765/api/hooks/<hook-id> \
 
 When bearer auth is enabled, `/api/hooks/{id}` also requires the token.
 
+## Approvals
+
+When an agent wants to run a tool that needs approval, the task pauses, the request is saved in SQLite, and you decide from code (`POST /api/approvals/{id}/resolve`) or from the dashboard. Allow and the turn continues; deny and nothing runs. It works across every harness, including native approval requests.
+
+<p align="center">
+  <img src="assets/control-approvals.svg" alt="Approvals in Control: an agent calls a tool, the task pauses with the approval saved, you decide in code or in the dashboard, allow continues the turn, deny means nothing runs." width="100%">
+</p>
+
 ## Built-in demo tool
 
 For harnesses that advertise portable host tools (Claude, Codex, openJiuwen, mock), Control provides a `deploy(target)` host tool and requests approval for it. For real harnesses it enables `require_tool_approval`. This tool only returns a string; it does not deploy anything. Later versions can replace it with pluggable host tools.
