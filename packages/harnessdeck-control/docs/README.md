@@ -12,8 +12,8 @@ Implemented in the local alpha MVP:
 - fixed-interval schedules and webhook triggers (`/api/hooks/{id}`)
 - token, harness-reported cost, and duration totals per task
 - optional shared bearer-token auth and OpenCode DeepSeek provider import
-- local HTTP API and static browser dashboard (`hd-control serve`) with an
-  Automations panel for schedules and webhooks
+- local HTTP API and static browser dashboard (`hd-control serve`) with
+  **Board** and **Automations** tabs for schedules and webhooks
 - runnable examples in [`../examples/`](../examples/README.md)
 
 The [Control README](../README.md) has installation, dashboard, API, mock-task

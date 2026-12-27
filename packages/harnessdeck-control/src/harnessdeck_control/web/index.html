@@ -21,7 +21,12 @@
     </div>
   </header>
 
-  <main class="layout">
+  <nav class="view-tabs" aria-label="Views">
+    <button id="tab-board" class="tab active" type="button">Board</button>
+    <button id="tab-automations" class="tab" type="button">Automations <span id="automation-count" class="tab-count"></span></button>
+  </nav>
+
+  <main class="layout" id="view-board">
     <section class="panel">
       <div class="panel-head">
         <h2>Task queue</h2>
@@ -35,7 +40,7 @@
         </div>
         <button type="submit">Queue task</button>
       </form>
-      <div id="tasks" class="stack"></div>
+      <div id="tasks" class="stack scroll-list"></div>
     </section>
 
     <section class="panel">
@@ -67,41 +72,42 @@
         <h2>Needs you</h2>
         <span id="approval-count" class="muted"></span>
       </div>
-      <div id="approvals" class="stack"></div>
+      <div id="approvals" class="stack scroll-list"></div>
+    </section>
+  </main>
+
+  <main class="layout automations-layout hidden" id="view-automations">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Scheduled tasks</h2>
+        <span class="muted">fixed interval · seconds</span>
+      </div>
+      <form id="schedule-form" class="automation-form">
+        <input id="schedule-name" placeholder="Name (optional)">
+        <textarea id="schedule-prompt" rows="2" placeholder="Prompt to run on a schedule" required></textarea>
+        <div class="form-row">
+          <input id="schedule-interval" type="number" min="0.1" step="1" value="60" required title="Interval in seconds" placeholder="Seconds">
+          <select id="schedule-harness" aria-label="Schedule harness"></select>
+          <button type="submit">Add schedule</button>
+        </div>
+      </form>
+      <div id="schedules" class="stack scroll-list"></div>
     </section>
 
-    <section class="panel wide">
+    <section class="panel">
       <div class="panel-head">
-        <h2>Automations</h2>
-        <span class="muted">schedules · webhooks</span>
+        <h2>Webhooks</h2>
+        <span class="muted">call the hook to queue a task</span>
       </div>
-      <div class="automations-grid">
-        <div>
-          <h3>Scheduled tasks</h3>
-          <form id="schedule-form" class="automation-form">
-            <input id="schedule-name" placeholder="Name (optional)">
-            <textarea id="schedule-prompt" rows="2" placeholder="Prompt to run on a schedule" required></textarea>
-            <div class="form-row">
-              <input id="schedule-interval" type="number" min="0.1" step="1" value="60" required title="Interval in seconds" placeholder="Seconds">
-              <select id="schedule-harness" aria-label="Schedule harness"></select>
-              <button type="submit">Add schedule</button>
-            </div>
-          </form>
-          <div id="schedules" class="stack"></div>
+      <form id="webhook-form" class="automation-form">
+        <input id="webhook-name" placeholder="Name (optional)">
+        <textarea id="webhook-prompt" rows="2" placeholder="Prompt to run when the hook is called" required></textarea>
+        <div class="form-row">
+          <select id="webhook-harness" aria-label="Webhook harness"></select>
+          <button type="submit">Create webhook</button>
         </div>
-        <div>
-          <h3>Webhooks</h3>
-          <form id="webhook-form" class="automation-form">
-            <input id="webhook-name" placeholder="Name (optional)">
-            <textarea id="webhook-prompt" rows="2" placeholder="Prompt to run when the hook is called" required></textarea>
-            <div class="form-row">
-              <select id="webhook-harness" aria-label="Webhook harness"></select>
-              <button type="submit">Create webhook</button>
-            </div>
-          </form>
-          <div id="webhooks" class="stack"></div>
-        </div>
-      </div>
+      </form>
+      <div id="webhooks" class="stack scroll-list"></div>
     </section>
   </main>
 

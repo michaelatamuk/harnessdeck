@@ -111,7 +111,7 @@ again from its saved checkpoint if one exists.
 - **Webhooks:** create a webhook template with an unguessable hook id; `POST
   /api/hooks/{id}` enqueues a task and appends the optional JSON payload under
   `Trigger payload:`. Webhooks can be paused, resumed, deleted, and triggered
-  from the Automations panel.
+  from the dashboard's **Automations** tab.
 - **Usage totals:** token totals, harness-reported cost (`cost_micros` /
   `currency`), and duration accumulate on each task from the harness
   `TurnResult`. Cost is zero when a harness does not report it.

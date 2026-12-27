@@ -9,6 +9,7 @@ const state = {
   schedules: [],
   webhooks: [],
   refreshing: false,
+  view: "board",
 };
 
 const els = {
@@ -47,6 +48,11 @@ const els = {
   webhookPrompt: document.getElementById("webhook-prompt"),
   webhookHarness: document.getElementById("webhook-harness"),
   webhooks: document.getElementById("webhooks"),
+  tabBoard: document.getElementById("tab-board"),
+  tabAutomations: document.getElementById("tab-automations"),
+  viewBoard: document.getElementById("view-board"),
+  viewAutomations: document.getElementById("view-automations"),
+  automationCount: document.getElementById("automation-count"),
 };
 
 const STATUS_LABELS = {
@@ -62,6 +68,36 @@ function showAuth() {
   els.authBox.classList.remove("hidden");
   els.tokenInput.focus();
 }
+
+function applyView(view) {
+  const target = view === "automations" ? "automations" : "board";
+  state.view = target;
+  els.viewBoard.classList.toggle("hidden", target !== "board");
+  els.viewAutomations.classList.toggle("hidden", target !== "automations");
+  els.tabBoard.classList.toggle("active", target === "board");
+  els.tabAutomations.classList.toggle("active", target === "automations");
+}
+
+function viewFromHash() {
+  return window.location.hash === "#automations" ? "automations" : "board";
+}
+
+function updateAutomationCount() {
+  const count = state.schedules.length + state.webhooks.length;
+  els.automationCount.textContent = count ? String(count) : "";
+}
+
+els.tabBoard.addEventListener("click", () => {
+  if (window.location.hash !== "#board") window.location.hash = "board";
+  applyView("board");
+});
+
+els.tabAutomations.addEventListener("click", () => {
+  if (window.location.hash !== "#automations") window.location.hash = "automations";
+  applyView("automations");
+});
+
+window.addEventListener("hashchange", () => applyView(viewFromHash()));
 
 async function api(path, options = {}) {
   const headers = {
@@ -282,6 +318,7 @@ async function refreshApprovals() {
 
 function renderSchedules() {
   els.schedules.replaceChildren();
+  updateAutomationCount();
   if (!state.schedules.length) {
     els.schedules.appendChild(el("div", "empty", "No schedules yet."));
     return;
@@ -330,6 +367,7 @@ function renderSchedules() {
 
 function renderWebhooks() {
   els.webhooks.replaceChildren();
+  updateAutomationCount();
   if (!state.webhooks.length) {
     els.webhooks.appendChild(el("div", "empty", "No webhooks yet."));
     return;
@@ -542,6 +580,7 @@ els.resumeBtn.addEventListener("click", async () => {
 });
 
 async function init() {
+  applyView(viewFromHash());
   await loadHarnesses();
   await refreshAll();
   setInterval(refreshAll, 1500);
