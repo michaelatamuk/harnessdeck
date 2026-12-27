@@ -4,7 +4,7 @@ HarnessDeck Control is the optional management layer above [HarnessDeck Core](..
 
 Core runs agents. Control is where a team turns that runtime into shared work:
 
-- a shared task queue backed by SQLite, with task cancellation and a worker pool
+- a shared task queue backed by SQLite, with priorities, retries, cancellation, and a worker pool
 - an approval inbox with pending, approved, denied, and expired states
 - checkpoints saved after each turn and resumable later
 - live run events and an audit trail
@@ -83,9 +83,14 @@ again from its saved checkpoint if one exists.
 
 - **Task queue:** create tasks with a prompt, harness (picker ordered
   `claude → codex → deepseek → openjiuwen → acp → mock`), workspace, optional
-  instructions, and title. A configurable worker pool claims queued tasks
-  atomically (oldest first), so multiple approval-waiting or running tasks can
-  be active at once.
+  instructions, title, `priority` (`-1000..1000`, higher runs first; UI offers
+  high/normal/low), and `max_attempts` (`1..10`, default 1). A configurable
+  worker pool claims queued tasks atomically in priority order (then oldest
+  first), so multiple approval-waiting or running tasks can be active at once.
+- **Retries:** when an attempt fails with an exception or a non-completed turn
+  and attempts remain, the task is re-queued with `attempt + 1` and a
+  `task.retrying` event (no backoff/delay yet); after the last attempt it fails
+  with attempt/max_attempts in the event data.
 - **Approvals:** when a harness asks for approval, Control saves a pending
   approval and waits. Allow or deny it from the dashboard or API; the agent turn
   continues or fails closed. Pending approvals are stored in SQLite.
@@ -151,7 +156,7 @@ All endpoints return JSON except the dashboard assets.
 | `GET` | `/api/health` | Service health and version |
 | `GET` | `/api/harnesses` | Registered harness names |
 | `GET` | `/api/tasks` | List tasks (optional `?limit=`) |
-| `POST` | `/api/tasks` | Create task: `{"prompt": "...", "harness": "mock", "workspace": ".", "instructions": "", "title": ""}` |
+| `POST` | `/api/tasks` | Create task: `{"prompt": "...", "harness": "mock", "workspace": ".", "instructions": "", "title": "", "priority": 0, "max_attempts": 1}` |
 | `GET` | `/api/tasks/{id}` | Task detail with `events` and `approvals` |
 | `POST` | `/api/tasks/{id}/resume` | Resume from checkpoint: `{"prompt": "optional continuation"}` |
 | `POST` | `/api/tasks/{id}/cancel` | Cancel a queued, running, or waiting-approval task |
@@ -234,7 +239,7 @@ wheel, installs it, then tests Control against it.
 - TLS, multi-user accounts, roles, or per-user permissions; the shared bearer
   token is the only auth option — prefer `127.0.0.1`, and use a tunnel/VPN if
   you expose it
-- Distributed or multi-host workers, priority queues, or task retries
+- Distributed or multi-host workers, retry backoff/delays, or dead-letter queues
 - Cron expressions, timezone-aware schedules, or catch-up runs for missed schedules
 - Webhook signature verification, rate limits, or auth independent of the server bearer token
 - SSE/WebSocket push (the dashboard polls every 1.5 s)

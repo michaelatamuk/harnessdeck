@@ -37,6 +37,8 @@ class TaskRequest:
     workspace: str = "."
     instructions: str = ""
     title: str = ""
+    priority: int = 0
+    max_attempts: int = 1
 
     def __post_init__(self) -> None:
         if not isinstance(self.prompt, str) or not self.prompt.strip():
@@ -49,6 +51,14 @@ class TaskRequest:
             raise ValueError("task instructions must be a string")
         if not isinstance(self.title, str):
             raise ValueError("task title must be a string")
+        if isinstance(self.priority, bool) or not isinstance(self.priority, int):
+            raise ValueError("task priority must be an integer")
+        if (
+            isinstance(self.max_attempts, bool)
+            or not isinstance(self.max_attempts, int)
+            or not 1 <= self.max_attempts <= 10
+        ):
+            raise ValueError("task max_attempts must be an integer between 1 and 10")
         object.__setattr__(self, "prompt", self.prompt.strip())
         object.__setattr__(self, "harness", self.harness.strip())
         object.__setattr__(self, "workspace", self.workspace.strip())
@@ -83,6 +93,9 @@ class Task:
     error_message: str | None = None
     native_session_id: str | None = None
     checkpoint_saved: bool = False
+    priority: int = 0
+    attempt: int = 1
+    max_attempts: int = 1
     total_tokens: int = 0
     cost_micros: int = 0
     currency: str | None = None

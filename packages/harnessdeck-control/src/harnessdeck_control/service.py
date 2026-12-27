@@ -269,6 +269,9 @@ class ControlService:
             status=TaskStatus.QUEUED,
             created_at=now,
             updated_at=now,
+            priority=request.priority,
+            attempt=1,
+            max_attempts=request.max_attempts,
         )
         self.store.create_task(task)
         data: dict[str, Any] = {"harness": task.harness, "source": source}
@@ -445,6 +448,7 @@ class ControlService:
             task,
             prompt=next_prompt,
             status=TaskStatus.QUEUED,
+            attempt=1,
             updated_at=now,
             result_text=None,
             error_code=None,
@@ -664,15 +668,11 @@ class ControlService:
             error_code = str(code) if isinstance(code, str) and code else type(exc).__name__
             message = _bounded_error(exc)
             latest = self.store.get_task(task.id) or task
-            self._emit(task.id, "task.failed", f"Task failed: {message}", {"code": error_code})
-            self.store.update_task(
-                replace(
-                    latest,
-                    status=TaskStatus.FAILED,
-                    error_code=error_code,
-                    error_message=message,
-                    updated_at=_utc_now(),
-                )
+            self._schedule_retry_or_fail(
+                task,
+                error_code=error_code,
+                error_message=message,
+                base=latest,
             )
             return
         now = _utc_now()
@@ -722,12 +722,9 @@ class ControlService:
         else:
             error_code = outcome.error_code or outcome.result.status
             error_message = outcome.error_message or "turn did not complete"
-            updated = replace(
+            accumulated = replace(
                 latest,
-                status=TaskStatus.FAILED,
                 result_text=outcome.result.text or None,
-                error_code=error_code,
-                error_message=error_message,
                 native_session_id=outcome.native_session_id or latest.native_session_id,
                 total_tokens=latest.total_tokens + outcome.usage_total_tokens,
                 cost_micros=latest.cost_micros + outcome.cost_micros,
@@ -735,13 +732,12 @@ class ControlService:
                 duration_ms=latest.duration_ms + outcome.duration_ms,
                 updated_at=now,
             )
-            self._emit(
-                task.id,
-                "task.failed",
-                f"Task failed: {error_message}",
-                {"code": error_code, "resumed": resumed},
+            self._schedule_retry_or_fail(
+                task,
+                error_code=error_code,
+                error_message=error_message,
+                base=accumulated,
             )
-            self.store.update_task(updated)
 
     async def _execute(self, task: Task, checkpoint: Checkpoint | None) -> ExecutionOutcome:
         info = self._runtime.info(task.harness)
@@ -826,6 +822,62 @@ class ControlService:
             raise
         finally:
             self._pending_approvals.pop(approval_id, None)
+
+    def _schedule_retry_or_fail(
+        self,
+        task: Task,
+        *,
+        error_code: str,
+        error_message: str,
+        base: Task | None = None,
+    ) -> None:
+        latest = base or self.store.get_task(task.id) or task
+        now = _utc_now()
+        if latest.attempt < latest.max_attempts:
+            next_attempt = latest.attempt + 1
+            self._emit(
+                task.id,
+                "task.retrying",
+                f"Retry {next_attempt}/{latest.max_attempts}: {error_message}",
+                {
+                    "attempt": next_attempt,
+                    "max_attempts": latest.max_attempts,
+                    "code": error_code,
+                    "error": error_message,
+                },
+            )
+            self.store.update_task(
+                replace(
+                    latest,
+                    status=TaskStatus.QUEUED,
+                    attempt=next_attempt,
+                    updated_at=now,
+                    result_text=None,
+                    error_code=None,
+                    error_message=None,
+                )
+            )
+            self._notify()
+            return
+        self._emit(
+            task.id,
+            "task.failed",
+            f"Task failed: {error_message}",
+            {
+                "code": error_code,
+                "attempt": latest.attempt,
+                "max_attempts": latest.max_attempts,
+            },
+        )
+        self.store.update_task(
+            replace(
+                latest,
+                status=TaskStatus.FAILED,
+                error_code=error_code,
+                error_message=error_message,
+                updated_at=now,
+            )
+        )
 
     def _record_tool_event(self, task_id: str, event: ToolEvent) -> None:
         if event.phase is LifecyclePhase.STARTED:

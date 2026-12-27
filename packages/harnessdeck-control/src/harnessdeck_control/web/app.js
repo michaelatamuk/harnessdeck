@@ -23,6 +23,8 @@ const els = {
   prompt: document.getElementById("prompt"),
   harness: document.getElementById("harness"),
   instructions: document.getElementById("instructions"),
+  priority: document.getElementById("priority"),
+  attempts: document.getElementById("attempts"),
   runEmpty: document.getElementById("run-empty"),
   run: document.getElementById("run"),
   runTitle: document.getElementById("run-title"),
@@ -188,6 +190,8 @@ function renderTasks() {
     const meta = el("div", "task-meta");
     meta.appendChild(el("span", "", task.harness));
     meta.appendChild(el("span", `status ${task.status}`, STATUS_LABELS[task.status] || task.status));
+    if (task.priority) meta.appendChild(el("span", "", task.priority > 0 ? "high priority" : "low priority"));
+    if (task.max_attempts > 1 || task.attempt > 1) meta.appendChild(el("span", "", `attempt ${task.attempt}/${task.max_attempts}`));
     if (task.checkpoint_saved) meta.appendChild(el("span", "", "checkpoint saved"));
     if (task.total_tokens) meta.appendChild(el("span", "", `${task.total_tokens} tokens`));
     const cost = formatCost(task);
@@ -462,9 +466,12 @@ els.taskForm.addEventListener("submit", async (event) => {
         prompt,
         harness: els.harness.value,
         instructions: els.instructions.value.trim(),
+        priority: Number(els.priority.value),
+        max_attempts: Number(els.attempts.value) || 1,
       }),
     });
     els.prompt.value = "";
+    els.attempts.value = "1";
     state.selectedId = task.id;
     await refreshAll();
   } catch (err) {

@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     error_message TEXT,
     native_session_id TEXT,
     checkpoint_json TEXT,
+    priority INTEGER NOT NULL DEFAULT 0,
+    attempt INTEGER NOT NULL DEFAULT 1,
+    max_attempts INTEGER NOT NULL DEFAULT 1,
     total_tokens INTEGER NOT NULL DEFAULT 0,
     cost_micros INTEGER NOT NULL DEFAULT 0,
     currency TEXT,
@@ -121,6 +124,9 @@ def _task_from_row(row: sqlite3.Row) -> Task:
         error_message=row["error_message"],
         native_session_id=row["native_session_id"],
         checkpoint_saved=row["checkpoint_json"] is not None,
+        priority=int(row["priority"]),
+        attempt=int(row["attempt"]),
+        max_attempts=int(row["max_attempts"]),
         total_tokens=int(row["total_tokens"]),
         cost_micros=int(row["cost_micros"]),
         currency=row["currency"],
@@ -191,6 +197,9 @@ def _webhook_from_row(row: sqlite3.Row) -> Webhook:
 def _migrate_task_columns(connection: sqlite3.Connection) -> None:
     existing = {str(row["name"]) for row in connection.execute("PRAGMA table_info(tasks)")}
     additions = {
+        "priority": "INTEGER NOT NULL DEFAULT 0",
+        "attempt": "INTEGER NOT NULL DEFAULT 1",
+        "max_attempts": "INTEGER NOT NULL DEFAULT 1",
         "cost_micros": "INTEGER NOT NULL DEFAULT 0",
         "currency": "TEXT",
     }
@@ -228,9 +237,9 @@ class SQLiteStore:
                 INSERT INTO tasks (
                     id, title, prompt, harness, workspace, instructions, status,
                     created_at, updated_at, result_text, error_code, error_message,
-                    native_session_id, checkpoint_json, total_tokens, cost_micros,
-                    currency, duration_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
+                    native_session_id, checkpoint_json, priority, attempt, max_attempts,
+                    total_tokens, cost_micros, currency, duration_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     task.id,
@@ -246,6 +255,9 @@ class SQLiteStore:
                     task.error_code,
                     task.error_message,
                     task.native_session_id,
+                    task.priority,
+                    task.attempt,
+                    task.max_attempts,
                     task.total_tokens,
                     task.cost_micros,
                     task.currency,
@@ -271,7 +283,10 @@ class SQLiteStore:
     def next_queued_task(self) -> Task | None:
         with closing(self._connect()) as connection:
             row = connection.execute(
-                "SELECT * FROM tasks WHERE status = ? ORDER BY updated_at ASC, id ASC LIMIT 1",
+                """
+                SELECT * FROM tasks WHERE status = ?
+                ORDER BY priority DESC, updated_at ASC, id ASC LIMIT 1
+                """,
                 (TaskStatus.QUEUED.value,),
             ).fetchone()
         return _task_from_row(row) if row is not None else None
@@ -282,7 +297,10 @@ class SQLiteStore:
         with closing(self._connect()) as connection:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
-                "SELECT * FROM tasks WHERE status = ? ORDER BY updated_at ASC, id ASC LIMIT 1",
+                """
+                SELECT * FROM tasks WHERE status = ?
+                ORDER BY priority DESC, updated_at ASC, id ASC LIMIT 1
+                """,
                 (TaskStatus.QUEUED.value,),
             ).fetchone()
             if row is None:
@@ -317,7 +335,8 @@ class SQLiteStore:
                     title = ?, prompt = ?, harness = ?, workspace = ?, instructions = ?,
                     status = ?, created_at = ?, updated_at = ?, result_text = ?,
                     error_code = ?, error_message = ?, native_session_id = ?,
-                    total_tokens = ?, cost_micros = ?, currency = ?, duration_ms = ?
+                    priority = ?, attempt = ?, max_attempts = ?, total_tokens = ?,
+                    cost_micros = ?, currency = ?, duration_ms = ?
                 WHERE id = ?
                 """,
                 (
@@ -333,6 +352,9 @@ class SQLiteStore:
                     task.error_code,
                     task.error_message,
                     task.native_session_id,
+                    task.priority,
+                    task.attempt,
+                    task.max_attempts,
                     task.total_tokens,
                     task.cost_micros,
                     task.currency,

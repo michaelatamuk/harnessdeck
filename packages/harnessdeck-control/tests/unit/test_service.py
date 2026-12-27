@@ -13,10 +13,12 @@ from harnessdeck_control import (
     ApprovalStatus,
     ConflictError,
     ControlService,
+    ExecutionOutcome,
     NotFoundError,
     SQLiteStore,
     Task,
     TaskRequest,
+    TaskResult,
     TaskStatus,
     ValidationError,
 )
@@ -222,6 +224,106 @@ def test_service_recovers_interrupted_tasks_and_expired_approvals(tmp_path: Path
     assert len(approvals) == 1
     assert approvals[0].status is ApprovalStatus.EXPIRED
     assert service.recovered == (1, 1)
+
+
+async def test_priority_queue_claims_highest_priority_first(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    low = await service.submit(
+        TaskRequest(prompt="low", harness="mock", workspace=str(tmp_path), priority=-10)
+    )
+    normal = await service.submit(
+        TaskRequest(prompt="normal", harness="mock", workspace=str(tmp_path), priority=0)
+    )
+    high = await service.submit(
+        TaskRequest(prompt="high", harness="mock", workspace=str(tmp_path), priority=10)
+    )
+    claimed: list[str] = []
+    for _ in range(3):
+        task = service.store.claim_next_queued("2026-12-27T00:00:00+00:00")
+        assert task is not None
+        claimed.append(task.id)
+    assert claimed == [high.id, normal.id, low.id]
+
+
+async def test_task_retries_until_success(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    calls = 0
+
+    async def fake_execute(request: TaskRequest, **kwargs: object) -> ExecutionOutcome:
+        nonlocal calls
+        _ = kwargs
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("temporary failure")
+        return ExecutionOutcome(
+            result=TaskResult(harness=request.harness, status="completed", text="recovered"),
+            native_session_id="native-1",
+            checkpoint=None,
+            usage_total_tokens=3,
+            cost_micros=0,
+            currency=None,
+            duration_ms=5,
+        )
+
+    service._executor.execute = fake_execute  # type: ignore[method-assign]
+    await service.start()
+    try:
+        task = await service.submit(
+            TaskRequest(
+                prompt="flaky",
+                harness="mock",
+                workspace=str(tmp_path),
+                max_attempts=3,
+            )
+        )
+        done = await service.wait_for_task(task.id, timeout=10)
+        assert done.status is TaskStatus.COMPLETED
+        assert done.result_text == "recovered"
+        assert done.attempt == 2
+        assert done.max_attempts == 3
+        types = [event.type for event in service.list_events(task_id=task.id)]
+        assert types.count("task.started") == 2
+        assert types.count("task.retrying") == 1
+        assert "task.completed" in types
+    finally:
+        await service.stop()
+
+
+async def test_task_fails_after_max_attempts(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    calls = 0
+
+    async def fake_execute(request: TaskRequest, **kwargs: object) -> ExecutionOutcome:
+        nonlocal calls
+        _ = request, kwargs
+        calls += 1
+        raise RuntimeError("still broken")
+
+    service._executor.execute = fake_execute  # type: ignore[method-assign]
+    await service.start()
+    try:
+        task = await service.submit(
+            TaskRequest(
+                prompt="always fails",
+                harness="mock",
+                workspace=str(tmp_path),
+                max_attempts=2,
+            )
+        )
+        done = await service.wait_for_task(task.id, timeout=10)
+        assert done.status is TaskStatus.FAILED
+        assert done.attempt == 2
+        assert done.error_code == "RuntimeError"
+        assert done.error_message == "still broken"
+        types = [event.type for event in service.list_events(task_id=task.id)]
+        assert types.count("task.started") == 2
+        assert types.count("task.retrying") == 1
+        assert types.count("task.failed") == 1
+        failed = [e for e in service.list_events(task_id=task.id) if e.type == "task.failed"]
+        assert failed[-1].data.get("attempt") == 2
+        assert failed[-1].data.get("max_attempts") == 2
+    finally:
+        await service.stop()
 
 
 async def test_service_cancels_queued_task(tmp_path: Path) -> None:

@@ -38,6 +38,14 @@
           <select id="harness" aria-label="Harness"></select>
           <input id="instructions" placeholder="Instructions (optional)">
         </div>
+        <div class="form-row">
+          <select id="priority" aria-label="Priority">
+            <option value="0">Normal priority</option>
+            <option value="10">High priority</option>
+            <option value="-10">Low priority</option>
+          </select>
+          <input id="attempts" type="number" min="1" max="10" step="1" value="1" title="Maximum attempts" aria-label="Maximum attempts">
+        </div>
         <button type="submit">Queue task</button>
       </form>
       <div id="tasks" class="stack scroll-list"></div>

@@ -78,15 +78,34 @@ def test_http_api_runs_task_and_serves_dashboard(tmp_path: Path) -> None:
         status, created = _request(
             f"{base}/api/tasks",
             method="POST",
-            payload={"prompt": "hello control", "harness": "mock", "workspace": str(tmp_path)},
+            payload={
+                "prompt": "hello control",
+                "harness": "mock",
+                "workspace": str(tmp_path),
+                "priority": 5,
+                "max_attempts": 3,
+            },
         )
         assert status == 201
         task_id = created["id"]
         assert created["status"] == "queued"
+        assert created["priority"] == 5
+        assert created["attempt"] == 1
+        assert created["max_attempts"] == 3
+
+        status, invalid = _request(
+            f"{base}/api/tasks",
+            method="POST",
+            payload={"prompt": "bad", "harness": "mock", "workspace": str(tmp_path), "max_attempts": 0},
+        )
+        assert status == 400
+        assert "max_attempts" in invalid["error"]
 
         detail = _wait_for_task(base, task_id)
         assert detail["status"] == "completed"
         assert detail["result_text"] == "Echo: hello control"
+        assert detail["attempt"] == 1
+        assert detail["max_attempts"] == 3
         assert any(event["type"] == "task.completed" for event in detail["events"])
 
         status, listed = _request(f"{base}/api/tasks")

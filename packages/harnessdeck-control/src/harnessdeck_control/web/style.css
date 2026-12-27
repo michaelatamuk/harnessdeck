@@ -258,6 +258,7 @@ button.deny { color: var(--orange); border-color: var(--orange); }
 .events li.checkpoint::before { background: var(--cyan); }
 .events li.completed::before { background: var(--green); }
 .events li.failed::before { background: var(--orange); }
+.events li.retrying::before { background: var(--orange); }
 .events li.cancelled::before { background: var(--dim); }
 .event-time { color: var(--dim); font-size: 10.5px; margin-left: 6px; white-space: nowrap; }
 

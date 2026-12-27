@@ -53,6 +53,9 @@ def _task_dict(task: Task) -> dict[str, Any]:
         "error_message": task.error_message,
         "native_session_id": task.native_session_id,
         "checkpoint_saved": task.checkpoint_saved,
+        "priority": task.priority,
+        "attempt": task.attempt,
+        "max_attempts": task.max_attempts,
         "total_tokens": task.total_tokens,
         "cost_micros": task.cost_micros,
         "currency": task.currency,
@@ -435,7 +438,15 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/tasks":
             payload = self._read_json_object()
-            allowed = {"prompt", "harness", "workspace", "instructions", "title"}
+            allowed = {
+                "prompt",
+                "harness",
+                "workspace",
+                "instructions",
+                "title",
+                "priority",
+                "max_attempts",
+            }
             unknown = sorted(set(payload) - allowed)
             if unknown:
                 raise ValidationError(f"unknown task fields: {', '.join(unknown)}")
@@ -445,6 +456,8 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 workspace=_optional_string(payload, "workspace", "."),
                 instructions=_optional_string(payload, "instructions", ""),
                 title=_optional_string(payload, "title", ""),
+                priority=_optional_int(payload, "priority", 0, minimum=-1000, maximum=1000),
+                max_attempts=_optional_int(payload, "max_attempts", 1, minimum=1, maximum=10),
             )
             task = self.control.call(self.control.service.submit(request))
             self._send_json(201, _task_dict(task))
@@ -688,6 +701,22 @@ def _optional_bool(payload: dict[str, Any], key: str, default: bool) -> bool:
     value = payload.get(key, default)
     if not isinstance(value, bool):
         raise ValidationError(f"{key} must be a boolean")
+    return value
+
+
+def _optional_int(
+    payload: dict[str, Any],
+    key: str,
+    default: int,
+    *,
+    minimum: int,
+    maximum: int,
+) -> int:
+    value = payload.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValidationError(f"{key} must be an integer")
+    if value < minimum or value > maximum:
+        raise ValidationError(f"{key} must be between {minimum} and {maximum}")
     return value
 
 
