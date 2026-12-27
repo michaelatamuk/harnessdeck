@@ -39,6 +39,8 @@ from .domain import (
 from .executor import ExecutionOutcome, TaskExecutor
 from .store import SQLiteStore
 
+_HARNESS_PRIORITY = ("claude", "codex", "deepseek", "openjiuwen", "acp", "mock")
+
 
 def _utc_now() -> str:
     return dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
@@ -134,7 +136,13 @@ class ControlService:
     # ------------------------------------------------------------------
 
     def harnesses(self) -> tuple[str, ...]:
-        return self._runtime.harnesses()
+        """Return registered harnesses in product priority order, mock last."""
+
+        rank = {name: index for index, name in enumerate(_HARNESS_PRIORITY)}
+        fallback = len(_HARNESS_PRIORITY)
+        return tuple(
+            sorted(self._runtime.harnesses(), key=lambda name: (rank.get(name, fallback), name))
+        )
 
     def list_tasks(self, limit: int = 200) -> list[Task]:
         return self.store.list_tasks(limit=limit)

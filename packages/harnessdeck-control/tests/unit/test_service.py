@@ -26,6 +26,11 @@ def _service(tmp_path: Path) -> ControlService:
     return ControlService(tmp_path / "control.db")
 
 
+def test_service_orders_harnesses_by_importance(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    assert service.harnesses() == ("claude", "codex", "deepseek", "openjiuwen", "acp", "mock")
+
+
 async def test_service_runs_task_saves_checkpoint_and_resumes(tmp_path: Path) -> None:
     service = _service(tmp_path)
     await service.start()

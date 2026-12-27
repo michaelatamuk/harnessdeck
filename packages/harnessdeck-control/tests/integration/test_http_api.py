@@ -66,7 +66,14 @@ def test_http_api_runs_task_and_serves_dashboard(tmp_path: Path) -> None:
 
         status, harnesses = _request(f"{base}/api/harnesses")
         assert status == 200
-        assert "mock" in harnesses["harnesses"]
+        assert harnesses["harnesses"] == [
+            "claude",
+            "codex",
+            "deepseek",
+            "openjiuwen",
+            "acp",
+            "mock",
+        ]
 
         status, created = _request(
             f"{base}/api/tasks",
