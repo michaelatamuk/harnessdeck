@@ -299,7 +299,10 @@ function renderApprovals() {
 async function refreshTasks() {
   const data = await api("/api/tasks");
   state.tasks = data.tasks;
-  if (!state.selectedId && state.tasks.length) state.selectedId = state.tasks[0].id;
+  if (!state.selectedId && state.tasks.length) {
+    const waiting = state.tasks.find((task) => task.status === "waiting_approval");
+    state.selectedId = (waiting || state.tasks[0]).id;
+  }
   if (state.selectedId && !taskById(state.selectedId) && state.tasks.length) {
     state.selectedId = state.tasks[0].id;
   }
@@ -501,8 +504,8 @@ async function refreshAll() {
   if (state.refreshing) return;
   state.refreshing = true;
   try {
+    await refreshTasks();
     await Promise.all([
-      refreshTasks(),
       refreshApprovals(),
       refreshDetail(),
       refreshSchedules(),
