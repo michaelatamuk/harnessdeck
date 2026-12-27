@@ -25,7 +25,7 @@ HarnessDeck gives you one way to run agents across Claude Code, Codex, DeepSeek,
 | Layer | What it is | Use it when |
 |---|---|---|
 | **[HarnessDeck Core](packages/harnessdeck/README.md)** — `harnessdeck` | Python runtime library: one Runtime API over five harness adapters, with streaming events, host tools, MCP, skills, approvals, and checkpoints. | You are building your own app or product. Embed Core directly and keep your own UI, queue, and storage. |
-| **[HarnessDeck Control](packages/harnessdeck-control/README.md)** — `harnessdeck-control` | Management layer above Core: SQLite task queue, approval inbox, live run events, checkpoints/resume, token totals, and a local dashboard/HTTP API. **Local alpha MVP.** | Your team wants a shared control room while still using each member's own harness accounts. |
+| **[HarnessDeck Control](packages/harnessdeck-control/README.md)** — `harnessdeck-control` | Management layer above Core: SQLite task queue, cancellation, approval inbox, live run events, checkpoints/resume, usage/cost totals, optional bearer auth, and a local dashboard/HTTP API. **Local alpha MVP.** | Your team wants a shared control room while still using each member's own harness accounts. |
 
 ```text
 Your app / team UI
@@ -76,7 +76,7 @@ hd-control serve --host 127.0.0.1 --port 8765 --db .harnessdeck/control.db
 # open http://127.0.0.1:8765
 ```
 
-Bind Control to localhost only for now — HTTP auth and multi-user accounts are not implemented yet. See the [Control README](packages/harnessdeck-control/README.md) for task recipes, API endpoints, and current limits.
+For shared-token auth, add `--token "..."` (or `HARNESSDECK_CONTROL_TOKEN`). Binding to a non-loopback host without a token is refused, but TLS and multi-user accounts/RBAC are not implemented yet. See the [Control README](packages/harnessdeck-control/README.md) for task recipes, API endpoints, and current limits.
 
 ## Repository layout
 
@@ -115,7 +115,7 @@ python scripts/check_boundaries.py
   <a href="packages/harnessdeck/README.md#project-status"><img src="https://img.shields.io/badge/status-alpha-F59E0B?style=flat-square" alt="Status: alpha"></a>
 </p>
 
-HarnessDeck Core is **v0.1.0 pre-release** (alpha); HarnessDeck Control is a **local v0.1.0 alpha MVP** (single worker, no auth yet). Neither package is published to PyPI yet; install from a checkout. APIs may change before 1.0.
+HarnessDeck Core is **v0.1.0 pre-release** (alpha); HarnessDeck Control is a **local v0.1.0 alpha MVP** (single worker, optional shared token, no multi-user accounts yet). Neither package is published to PyPI yet; install from a checkout. APIs may change before 1.0.
 
 ## License
 

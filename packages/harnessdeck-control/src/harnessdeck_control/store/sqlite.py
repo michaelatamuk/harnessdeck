@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     native_session_id TEXT,
     checkpoint_json TEXT,
     total_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_micros INTEGER NOT NULL DEFAULT 0,
+    currency TEXT,
     duration_ms INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS approvals (
@@ -88,6 +90,8 @@ def _task_from_row(row: sqlite3.Row) -> Task:
         native_session_id=row["native_session_id"],
         checkpoint_saved=row["checkpoint_json"] is not None,
         total_tokens=int(row["total_tokens"]),
+        cost_micros=int(row["cost_micros"]),
+        currency=row["currency"],
         duration_ms=int(row["duration_ms"]),
     )
 
@@ -118,6 +122,17 @@ def _event_from_row(row: sqlite3.Row) -> EventRecord:
     )
 
 
+def _migrate_task_columns(connection: sqlite3.Connection) -> None:
+    existing = {str(row["name"]) for row in connection.execute("PRAGMA table_info(tasks)")}
+    additions = {
+        "cost_micros": "INTEGER NOT NULL DEFAULT 0",
+        "currency": "TEXT",
+    }
+    for name, ddl in additions.items():
+        if name not in existing:
+            connection.execute(f"ALTER TABLE tasks ADD COLUMN {name} {ddl}")
+
+
 class SQLiteStore:
     """Durable Control storage backed by one SQLite database file."""
 
@@ -126,6 +141,7 @@ class SQLiteStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as connection:
             connection.executescript(_SCHEMA)
+            _migrate_task_columns(connection)
             connection.commit()
 
     def _connect(self) -> sqlite3.Connection:
@@ -146,8 +162,9 @@ class SQLiteStore:
                 INSERT INTO tasks (
                     id, title, prompt, harness, workspace, instructions, status,
                     created_at, updated_at, result_text, error_code, error_message,
-                    native_session_id, checkpoint_json, total_tokens, duration_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
+                    native_session_id, checkpoint_json, total_tokens, cost_micros,
+                    currency, duration_ms
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
                 """,
                 (
                     task.id,
@@ -164,6 +181,8 @@ class SQLiteStore:
                     task.error_message,
                     task.native_session_id,
                     task.total_tokens,
+                    task.cost_micros,
+                    task.currency,
                     task.duration_ms,
                 ),
             )
@@ -199,7 +218,7 @@ class SQLiteStore:
                     title = ?, prompt = ?, harness = ?, workspace = ?, instructions = ?,
                     status = ?, created_at = ?, updated_at = ?, result_text = ?,
                     error_code = ?, error_message = ?, native_session_id = ?,
-                    total_tokens = ?, duration_ms = ?
+                    total_tokens = ?, cost_micros = ?, currency = ?, duration_ms = ?
                 WHERE id = ?
                 """,
                 (
@@ -216,6 +235,8 @@ class SQLiteStore:
                     task.error_message,
                     task.native_session_id,
                     task.total_tokens,
+                    task.cost_micros,
+                    task.currency,
                     task.duration_ms,
                     task.id,
                 ),

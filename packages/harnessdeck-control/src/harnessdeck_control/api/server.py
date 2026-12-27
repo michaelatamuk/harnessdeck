@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import threading
 from collections.abc import Coroutine
@@ -29,6 +30,7 @@ from ..service import ControlService
 T = TypeVar("T")
 _MAX_BODY_BYTES = 1_048_576
 _WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 def _task_dict(task: Task) -> dict[str, Any]:
@@ -48,6 +50,8 @@ def _task_dict(task: Task) -> dict[str, Any]:
         "native_session_id": task.native_session_id,
         "checkpoint_saved": task.checkpoint_saved,
         "total_tokens": task.total_tokens,
+        "cost_micros": task.cost_micros,
+        "currency": task.currency,
         "duration_ms": task.duration_ms,
     }
 
@@ -88,11 +92,19 @@ class ControlServer:
         service: ControlService | None = None,
         host: str = "127.0.0.1",
         port: int = 8765,
+        token: str | None = None,
     ) -> None:
+        token_value = token.strip() if isinstance(token, str) and token.strip() else None
+        if host.strip().lower() not in _LOOPBACK_HOSTS and token_value is None:
+            raise ValidationError(
+                "binding Control to a non-loopback host requires --token "
+                "(or HARNESSDECK_CONTROL_TOKEN)"
+            )
         self.service = service if service is not None else ControlService(db_path)
         self.host = host
         self._requested_port = port
         self.port: int = port
+        self._token = token_value
         self._loop: asyncio.AbstractEventLoop | None = None
         self._loop_thread: threading.Thread | None = None
         self._httpd: _ControlHTTPServer | None = None
@@ -101,6 +113,21 @@ class ControlServer:
     @property
     def base_url(self) -> str:
         return f"http://{self.host}:{self.port}"
+
+    @property
+    def auth_required(self) -> bool:
+        return self._token is not None
+
+    def is_authorized(self, authorization: str | None) -> bool:
+        """Check an Authorization header against the configured bearer token."""
+
+        token = self._token
+        if token is None:
+            return True
+        if not authorization:
+            return False
+        scheme, _, value = authorization.partition(" ")
+        return scheme.lower() == "bearer" and hmac.compare_digest(value.strip(), token)
 
     def start(self) -> ControlServer:
         """Start the async service, HTTP API, and dashboard."""
@@ -191,6 +218,16 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         try:
+            path = urlsplit(self.path).path
+            if path.startswith("/api/") and not self.control.is_authorized(
+                self.headers.get("Authorization")
+            ):
+                self._send_json(
+                    401,
+                    {"error": "API token required"},
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+                return
             self._handle_get()
         except NotFoundError as exc:
             self._send_json(404, {"error": str(exc)})
@@ -205,6 +242,16 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         try:
+            path = urlsplit(self.path).path
+            if path.startswith("/api/") and not self.control.is_authorized(
+                self.headers.get("Authorization")
+            ):
+                self._send_json(
+                    401,
+                    {"error": "API token required"},
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+                return
             self._handle_post()
         except NotFoundError as exc:
             self._send_json(404, {"error": str(exc)})
@@ -324,6 +371,10 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             task = self.control.call(self.control.service.resume_task(parts[2], prompt))
             self._send_json(200, _task_dict(task))
             return
+        if len(parts) == 4 and parts[:2] == ["api", "tasks"] and parts[3] == "cancel":
+            task = self.control.call(self.control.service.cancel_task(parts[2]))
+            self._send_json(200, _task_dict(task))
+            return
         if len(parts) == 4 and parts[:2] == ["api", "approvals"] and parts[3] == "resolve":
             payload = self._read_json_object()
             allowed = {"approved", "reason"}
@@ -368,12 +419,20 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             raise ValidationError("request body must be a JSON object")
         return value
 
-    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+    def _send_json(
+        self,
+        status: int,
+        payload: dict[str, Any],
+        *,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         body = json.dumps(payload, default=str).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 

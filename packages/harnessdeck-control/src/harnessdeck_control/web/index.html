@@ -12,7 +12,13 @@
       <h1>HarnessDeck Control</h1>
       <p class="sub">One control room for your agent team.</p>
     </div>
-    <span id="connection" class="connection">connecting…</span>
+    <div class="header-right">
+      <span id="connection" class="connection">connecting…</span>
+      <div id="auth-box" class="auth-box hidden">
+        <input id="token-input" type="password" placeholder="API token" autocomplete="off">
+        <button id="token-save" type="button">Unlock</button>
+      </div>
+    </div>
   </header>
 
   <main class="layout">
@@ -41,7 +47,10 @@
       <div id="run" class="run hidden">
         <div class="run-header">
           <strong id="run-title"></strong>
-          <span id="run-status" class="pill"></span>
+          <div class="run-actions">
+            <span id="run-status" class="pill"></span>
+            <button id="cancel-btn" class="cancel-btn hidden" type="button">Cancel</button>
+          </div>
         </div>
         <p id="run-result" class="result hidden"></p>
         <p id="run-error" class="error hidden"></p>

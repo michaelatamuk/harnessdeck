@@ -4,12 +4,12 @@ HarnessDeck Control is the optional management layer above [HarnessDeck Core](..
 
 Core runs agents. Control is where a team turns that runtime into shared work:
 
-- a shared task queue backed by SQLite
+- a shared task queue backed by SQLite, with task cancellation
 - an approval inbox with pending, approved, denied, and expired states
 - checkpoints saved after each turn and resumable later
 - live run events and an audit trail
-- token and duration totals per task
-- a local HTTP API and browser dashboard
+- token, harness-reported cost, and duration totals per task
+- optional bearer-token API auth and a local HTTP API + browser dashboard
 
 ## Status
 
@@ -35,6 +35,19 @@ hd-control serve --host 127.0.0.1 --port 8765 --db .harnessdeck/control.db
 Open <http://127.0.0.1:8765>. The default database is
 `~/.harnessdeck/control.db`; `--db` overrides it.
 
+By default the server binds to loopback only and needs no token. To require a
+bearer token on every `/api/*` request:
+
+```bash
+hd-control serve --host 127.0.0.1 --port 8765 --token "choose-a-long-random-token"
+# or set HARNESSDECK_CONTROL_TOKEN in the environment
+```
+
+The dashboard shows an API-token field when a request returns 401 and stores
+the token in browser `localStorage`. Binding to a non-loopback host without a
+token is refused. This is single shared-token auth only — no TLS, users, or
+RBAC yet.
+
 On startup, queued tasks resume in the worker; any task that was running or
 waiting for approval when the previous process stopped is marked failed with
 `control_interrupted`, and its pending approvals are expired. You can resume it
@@ -59,8 +72,14 @@ again from its saved checkpoint if one exists.
 - **Live events and audit:** task queued/started/completed/failed events, tool
   started/completed/failed events, approvals requested/resolved, and checkpoint
   saves are persisted and shown in the dashboard.
-- **Usage totals:** token totals and duration accumulate on each task from the
-  harness `TurnResult`.
+- **Cancellation:** cancel a queued, running, or waiting-approval task from the
+  dashboard or API. Pending approvals for the cancelled task expire, and the
+  worker continues with the next queued task.
+- **Usage totals:** token totals, harness-reported cost (`cost_micros` /
+  `currency`), and duration accumulate on each task from the harness
+  `TurnResult`. Cost is zero when a harness does not report it.
+- **Optional bearer auth:** `--token` / `HARNESSDECK_CONTROL_TOKEN` protects all
+  `/api/*` routes; static dashboard files remain public.
 - **HTTP API:** documented below; the dashboard is a static page served by the
   same process and polls the API.
 
@@ -94,6 +113,7 @@ All endpoints return JSON except the dashboard assets.
 | `POST` | `/api/tasks` | Create task: `{"prompt": "...", "harness": "mock", "workspace": ".", "instructions": "", "title": ""}` |
 | `GET` | `/api/tasks/{id}` | Task detail with `events` and `approvals` |
 | `POST` | `/api/tasks/{id}/resume` | Resume from checkpoint: `{"prompt": "optional continuation"}` |
+| `POST` | `/api/tasks/{id}/cancel` | Cancel a queued, running, or waiting-approval task |
 | `GET` | `/api/approvals` | List approvals (optional `?status=pending&task_id=`) |
 | `POST` | `/api/approvals/{id}/resolve` | Resolve approval: `{"approved": true, "reason": "..."}` |
 | `GET` | `/api/events` | Events (optional `?task_id=&after_id=&limit=`) |
@@ -151,12 +171,14 @@ wheel, installs it, then tests Control against it.
 
 ## Not yet included
 
-- HTTP authentication, TLS, multi-user accounts, or RBAC — **bind to
-  localhost only**; do not expose this server to a network yet
+- TLS, multi-user accounts, roles, or per-user permissions; the shared bearer
+  token is the only auth option — prefer `127.0.0.1`, and use a tunnel/VPN if
+  you expose it
 - Multiple workers, priority queues, retries, schedules, or webhooks
 - SSE/WebSocket push (the dashboard polls every 1.5 s)
 - Pluggable host tools, per-task MCP servers, skills, or model configuration
-- Cost/currency accounting (tokens and duration only)
+- Cost pricing tables or multi-currency aggregation (only harness-reported
+  `cost_micros`/`currency` is stored)
 - Screenshot/timeline UI for large event histories
 
 ## Tests

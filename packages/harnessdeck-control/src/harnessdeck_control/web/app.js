@@ -1,3 +1,6 @@
+const TOKEN_KEY = "harnessdeck_control_token";
+let authToken = window.localStorage.getItem(TOKEN_KEY) || "";
+
 const state = {
   tasks: [],
   selectedId: null,
@@ -8,6 +11,9 @@ const state = {
 
 const els = {
   connection: document.getElementById("connection"),
+  authBox: document.getElementById("auth-box"),
+  tokenInput: document.getElementById("token-input"),
+  tokenSave: document.getElementById("token-save"),
   taskCount: document.getElementById("task-count"),
   tasks: document.getElementById("tasks"),
   taskForm: document.getElementById("task-form"),
@@ -19,6 +25,7 @@ const els = {
   runTitle: document.getElementById("run-title"),
   runMeta: document.getElementById("run-meta"),
   runStatus: document.getElementById("run-status"),
+  cancelBtn: document.getElementById("cancel-btn"),
   runResult: document.getElementById("run-result"),
   runError: document.getElementById("run-error"),
   events: document.getElementById("events"),
@@ -35,23 +42,41 @@ const STATUS_LABELS = {
   waiting_approval: "waiting for you",
   completed: "completed",
   failed: "failed",
+  cancelled: "cancelled",
 };
 
+function showAuth() {
+  els.authBox.classList.remove("hidden");
+  els.tokenInput.focus();
+}
+
 async function api(path, options = {}) {
-  const response = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
+  const headers = {
+    "Content-Type": "application/json",
+    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    ...(options.headers || {}),
+  };
+  const response = await fetch(path, { ...options, headers });
   let body = {};
   try {
     body = await response.json();
   } catch (err) {
     body = {};
   }
+  if (response.status === 401) {
+    showAuth();
+    throw new Error("API token required");
+  }
   if (!response.ok) {
     throw new Error(body.error || `HTTP ${response.status}`);
   }
   return body;
+}
+
+function formatCost(task) {
+  if (!task.cost_micros) return "";
+  const amount = (task.cost_micros / 1_000_000).toFixed(2);
+  return `${amount} ${task.currency || ""}`.trim();
 }
 
 function el(tag, className, text) {
@@ -110,6 +135,8 @@ function renderTasks() {
     meta.appendChild(el("span", `status ${task.status}`, STATUS_LABELS[task.status] || task.status));
     if (task.checkpoint_saved) meta.appendChild(el("span", "", "checkpoint saved"));
     if (task.total_tokens) meta.appendChild(el("span", "", `${task.total_tokens} tokens`));
+    const cost = formatCost(task);
+    if (cost) meta.appendChild(el("span", "", cost));
     card.appendChild(meta);
     els.tasks.appendChild(card);
   }
@@ -154,8 +181,10 @@ function renderRun() {
   }
   els.events.scrollTop = els.events.scrollHeight;
 
-  const canResume = detail.checkpoint_saved && ["completed", "failed"].includes(detail.status);
+  const canResume = detail.checkpoint_saved && ["completed", "failed", "cancelled"].includes(detail.status);
   els.resumeBox.classList.toggle("hidden", !canResume);
+  const isActive = ["queued", "running", "waiting_approval"].includes(detail.status);
+  els.cancelBtn.classList.toggle("hidden", !isActive);
 }
 
 function renderApprovals() {
@@ -272,6 +301,40 @@ els.taskForm.addEventListener("submit", async (event) => {
     setConnection(false, err.message);
   } finally {
     button.disabled = false;
+  }
+});
+
+els.tokenSave.addEventListener("click", async () => {
+  authToken = els.tokenInput.value.trim();
+  if (authToken) {
+    window.localStorage.setItem(TOKEN_KEY, authToken);
+  } else {
+    window.localStorage.removeItem(TOKEN_KEY);
+  }
+  els.authBox.classList.add("hidden");
+  await refreshAll();
+});
+
+els.tokenInput.addEventListener("keydown", async (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    els.tokenSave.click();
+  }
+});
+
+els.cancelBtn.addEventListener("click", async () => {
+  if (!state.selectedId) return;
+  els.cancelBtn.disabled = true;
+  try {
+    await api(`/api/tasks/${encodeURIComponent(state.selectedId)}/cancel`, {
+      method: "POST",
+      body: "{}",
+    });
+    await refreshAll();
+  } catch (err) {
+    setConnection(false, err.message);
+  } finally {
+    els.cancelBtn.disabled = false;
   }
 });
 

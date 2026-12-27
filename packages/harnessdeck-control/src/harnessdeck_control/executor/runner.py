@@ -28,6 +28,8 @@ class ExecutionOutcome:
     native_session_id: str | None
     checkpoint: Checkpoint | None
     usage_total_tokens: int
+    cost_micros: int
+    currency: str | None
     duration_ms: int
     error_code: str | None = None
     error_message: str | None = None
@@ -93,6 +95,8 @@ class TaskExecutor:
             native_session_id=native_session_id,
             checkpoint=exported,
             usage_total_tokens=int(result.usage.total_tokens or 0),
+            cost_micros=int(result.usage.cost_micros or 0),
+            currency=result.usage.currency,
             duration_ms=int(result.duration_ms or 0),
             error_code=result.error.code if result.error is not None else (
                 None if result.status is TurnStatus.COMPLETED else result.status.value

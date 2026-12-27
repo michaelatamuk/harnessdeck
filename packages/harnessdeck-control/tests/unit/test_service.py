@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -169,6 +170,100 @@ def test_service_recovers_interrupted_tasks_and_expired_approvals(tmp_path: Path
     assert len(approvals) == 1
     assert approvals[0].status is ApprovalStatus.EXPIRED
     assert service.recovered == (1, 1)
+
+
+async def test_service_cancels_queued_task(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    task = await service.submit(
+        TaskRequest(prompt="hello", harness="mock", workspace=str(tmp_path))
+    )
+    cancelled = await service.cancel_task(task.id)
+    assert cancelled.status is TaskStatus.CANCELLED
+    assert cancelled.error_code == "cancelled"
+    assert any(event.type == "task.cancelled" for event in service.list_events(task_id=task.id))
+    with pytest.raises(ConflictError, match="already cancelled"):
+        await service.cancel_task(task.id)
+
+
+async def test_service_cancels_waiting_approval_and_continues_queue(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    await service.start()
+    try:
+        task = await service.submit(
+            TaskRequest(
+                prompt='tool:deploy {"approval": true, "target": "staging"}',
+                harness="mock",
+                workspace=str(tmp_path),
+            )
+        )
+        approval = await service.wait_for_pending_approval(task.id, timeout=10)
+        cancelled = await service.cancel_task(task.id)
+        assert cancelled.status is TaskStatus.CANCELLED
+        assert cancelled.error_code == "cancelled"
+        approvals = service.list_approvals(task_id=task.id)
+        assert approvals[0].id == approval.id
+        assert approvals[0].status is ApprovalStatus.EXPIRED
+        with pytest.raises(ConflictError, match="already expired"):
+            await service.resolve_approval(approval.id, approved=True)
+
+        next_task = await service.submit(
+            TaskRequest(prompt="hello after cancel", harness="mock", workspace=str(tmp_path))
+        )
+        done = await service.wait_for_task(next_task.id, timeout=10)
+        assert done.status is TaskStatus.COMPLETED
+        assert done.result_text == "Echo: hello after cancel"
+    finally:
+        await service.stop()
+
+
+def test_store_roundtrips_cost_fields_and_migrates_old_schema(tmp_path: Path) -> None:
+    db_path = tmp_path / "control.db"
+    connection = sqlite3.connect(db_path)
+    connection.execute(
+        """
+        CREATE TABLE tasks (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            prompt TEXT NOT NULL,
+            harness TEXT NOT NULL,
+            workspace TEXT NOT NULL,
+            instructions TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            result_text TEXT,
+            error_code TEXT,
+            error_message TEXT,
+            native_session_id TEXT,
+            checkpoint_json TEXT,
+            total_tokens INTEGER NOT NULL DEFAULT 0,
+            duration_ms INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    connection.commit()
+    connection.close()
+
+    store = SQLiteStore(db_path)
+    now = "2026-12-27T00:00:00+00:00"
+    task = Task(
+        id="cost-task",
+        title="Cost task",
+        prompt="hello",
+        harness="mock",
+        workspace=str(tmp_path),
+        instructions="",
+        status=TaskStatus.COMPLETED,
+        created_at=now,
+        updated_at=now,
+        cost_micros=125_000,
+        currency="USD",
+    )
+    store.create_task(task)
+    loaded = store.get_task("cost-task")
+    assert loaded is not None
+    assert loaded.cost_micros == 125_000
+    assert loaded.currency == "USD"
 
 
 def test_service_rejects_resolving_unknown_or_resolved_approval(tmp_path: Path) -> None:

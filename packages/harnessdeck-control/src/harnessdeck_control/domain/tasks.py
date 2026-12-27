@@ -16,6 +16,7 @@ class TaskStatus(StrEnum):
     WAITING_APPROVAL = "waiting_approval"
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class ApprovalStatus(StrEnum):
@@ -83,6 +84,8 @@ class Task:
     native_session_id: str | None = None
     checkpoint_saved: bool = False
     total_tokens: int = 0
+    cost_micros: int = 0
+    currency: str | None = None
     duration_ms: int = 0
 
 

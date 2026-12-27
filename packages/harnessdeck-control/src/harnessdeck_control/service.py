@@ -84,6 +84,9 @@ class ControlService:
         self._executor = TaskExecutor(self._runtime)
         self._wake: asyncio.Event | None = None
         self._worker: asyncio.Task[None] | None = None
+        self._active_run: asyncio.Task[None] | None = None
+        self._active_task_id: str | None = None
+        self._cancel_requested: set[str] = set()
         self._stopping = False
         self._current_task_id: str | None = None
         self._pending_approvals: dict[str, asyncio.Future[ApprovalResponse]] = {}
@@ -110,6 +113,9 @@ class ControlService:
             self._wake.set()
         worker = self._worker
         self._worker = None
+        active = self._active_run
+        if active is not None and not active.done():
+            active.cancel()
         if worker is not None:
             worker.cancel()
             with suppress(asyncio.CancelledError):
@@ -118,6 +124,9 @@ class ControlService:
             if not future.done():
                 future.cancel()
         self._pending_approvals.clear()
+        self._active_run = None
+        self._active_task_id = None
+        self._cancel_requested.clear()
         self.store.recover_interrupted(_utc_now())
 
     # ------------------------------------------------------------------
@@ -160,7 +169,7 @@ class ControlService:
         deadline = loop.time() + timeout
         while True:
             task = self.get_task(task_id)
-            if task.status in {TaskStatus.COMPLETED, TaskStatus.FAILED}:
+            if task.status in {TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED}:
                 return task
             if loop.time() >= deadline:
                 raise TimeoutError(f"task did not finish within {timeout}s: {task_id}")
@@ -244,6 +253,48 @@ class ControlService:
         self._notify()
         return updated
 
+    async def cancel_task(self, task_id: str) -> Task:
+        """Cancel a queued, running, or approval-waiting task."""
+
+        task = self.get_task(task_id)
+        if task.status is TaskStatus.QUEUED:
+            now = _utc_now()
+            updated = replace(
+                task,
+                status=TaskStatus.CANCELLED,
+                error_code="cancelled",
+                error_message="Cancelled by owner",
+                updated_at=now,
+            )
+            self._emit(task_id, "task.cancelled", "Task cancelled", {"code": "cancelled"})
+            self.store.update_task(updated)
+            return updated
+        if task.status in {TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED}:
+            raise ConflictError(f"task is already {task.status.value}")
+        active = self._active_run
+        if (
+            active is not None
+            and not active.done()
+            and self._active_task_id == task_id
+        ):
+            self._cancel_requested.add(task_id)
+            active.cancel()
+            with suppress(asyncio.CancelledError):
+                await active
+            self._cancel_requested.discard(task_id)
+            return self.get_task(task_id)
+        now = _utc_now()
+        updated = replace(
+            task,
+            status=TaskStatus.CANCELLED,
+            error_code="cancelled",
+            error_message="Cancelled by owner",
+            updated_at=now,
+        )
+        self._emit(task_id, "task.cancelled", "Task cancelled", {"code": "cancelled"})
+        self.store.update_task(updated)
+        return updated
+
     async def resolve_approval(
         self,
         approval_id: str,
@@ -312,7 +363,23 @@ class ControlService:
                 continue
             if self._stopping:
                 return
-            await self._run_task(task.id)
+            run_task = asyncio.create_task(
+                self._run_task(task.id),
+                name=f"harnessdeck-control-task-{task.id}",
+            )
+            self._active_run = run_task
+            self._active_task_id = task.id
+            try:
+                await run_task
+            except asyncio.CancelledError:
+                if self._stopping:
+                    raise
+                # The active task was cancelled by the owner; keep serving the queue.
+            finally:
+                if self._active_run is run_task:
+                    self._active_run = None
+                if self._active_task_id == task.id:
+                    self._active_task_id = None
 
     async def _run_task(self, task_id: str) -> None:
         task = self.store.get_task(task_id)
@@ -331,8 +398,20 @@ class ControlService:
         try:
             outcome = await self._execute(task, checkpoint)
         except asyncio.CancelledError:
-            latest = self.store.get_task(task.id)
-            if latest is not None:
+            latest = self.store.get_task(task.id) or task
+            if task.id in self._cancel_requested:
+                self._emit(task.id, "task.cancelled", "Task cancelled", {"code": "cancelled"})
+                self.store.update_task(
+                    replace(
+                        latest,
+                        status=TaskStatus.CANCELLED,
+                        error_code="cancelled",
+                        error_message="Cancelled by owner",
+                        updated_at=_utc_now(),
+                    )
+                )
+            else:
+                self._emit(task.id, "task.failed", "Task interrupted", {"code": "control_interrupted"})
                 self.store.update_task(
                     replace(
                         latest,
@@ -342,13 +421,13 @@ class ControlService:
                         updated_at=_utc_now(),
                     )
                 )
-            self._emit(task.id, "task.failed", "Task interrupted", {"code": "control_interrupted"})
             raise
         except Exception as exc:
             code = getattr(exc, "code", None)
             error_code = str(code) if isinstance(code, str) and code else type(exc).__name__
             message = _bounded_error(exc)
             latest = self.store.get_task(task.id) or task
+            self._emit(task.id, "task.failed", f"Task failed: {message}", {"code": error_code})
             self.store.update_task(
                 replace(
                     latest,
@@ -358,7 +437,6 @@ class ControlService:
                     updated_at=_utc_now(),
                 )
             )
-            self._emit(task.id, "task.failed", f"Task failed: {message}", {"code": error_code})
             return
         finally:
             self._current_task_id = None
@@ -387,10 +465,11 @@ class ControlService:
                 error_message=None,
                 native_session_id=outcome.native_session_id or latest.native_session_id,
                 total_tokens=latest.total_tokens + outcome.usage_total_tokens,
+                cost_micros=latest.cost_micros + outcome.cost_micros,
+                currency=outcome.currency or latest.currency,
                 duration_ms=latest.duration_ms + outcome.duration_ms,
                 updated_at=now,
             )
-            self.store.update_task(updated)
             self._emit(
                 task.id,
                 "task.completed",
@@ -398,10 +477,13 @@ class ControlService:
                 {
                     "text": outcome.result.text,
                     "total_tokens": updated.total_tokens,
+                    "cost_micros": updated.cost_micros,
+                    "currency": updated.currency,
                     "duration_ms": updated.duration_ms,
                     "resumed": resumed,
                 },
             )
+            self.store.update_task(updated)
         else:
             error_code = outcome.error_code or outcome.result.status
             error_message = outcome.error_message or "turn did not complete"
@@ -413,16 +495,18 @@ class ControlService:
                 error_message=error_message,
                 native_session_id=outcome.native_session_id or latest.native_session_id,
                 total_tokens=latest.total_tokens + outcome.usage_total_tokens,
+                cost_micros=latest.cost_micros + outcome.cost_micros,
+                currency=outcome.currency or latest.currency,
                 duration_ms=latest.duration_ms + outcome.duration_ms,
                 updated_at=now,
             )
-            self.store.update_task(updated)
             self._emit(
                 task.id,
                 "task.failed",
                 f"Task failed: {error_message}",
                 {"code": error_code, "resumed": resumed},
             )
+            self.store.update_task(updated)
 
     async def _execute(self, task: Task, checkpoint: Checkpoint | None) -> ExecutionOutcome:
         info = self._runtime.info(task.harness)
