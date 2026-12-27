@@ -11,6 +11,17 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/michaelatamuk/harnessdeck/actions/workflows/core-ci.yml"><img src="https://github.com/michaelatamuk/harnessdeck/actions/workflows/core-ci.yml/badge.svg?branch=main" alt="Core CI status"></a>
+  <a href="https://github.com/michaelatamuk/harnessdeck/actions/workflows/control-ci.yml"><img src="https://github.com/michaelatamuk/harnessdeck/actions/workflows/control-ci.yml/badge.svg?branch=main" alt="Control CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License: MIT"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+"></a>
+  <a href="#why-harnessdeck"><img src="https://img.shields.io/badge/core_dependencies-0-22C55E?style=flat-square" alt="Core dependencies: none"></a>
+  <a href="#supported-harnesses"><img src="https://img.shields.io/badge/adapters-5-4F46E5?style=flat-square" alt="Adapters: 5"></a>
+  <a href="#why-harnessdeck"><img src="https://img.shields.io/badge/conformance-28_checks-0891B2?style=flat-square" alt="Conformance checks: 28"></a>
+  <a href="#project-status"><img src="https://img.shields.io/badge/status-alpha-F59E0B?style=flat-square" alt="Status: alpha"></a>
+</p>
+
+<p align="center">
   Use the runtime library directly — or run the team control room on top.
 </p>
 
@@ -271,17 +282,6 @@ See [Core examples README](packages/harnessdeck/examples/README.md) for every sc
 **Harness guides:** [`claude`](packages/harnessdeck/docs/harnesses/claude.md) · [`codex`](packages/harnessdeck/docs/harnesses/codex.md) · [`deepseek`](packages/harnessdeck/docs/harnesses/deepseek.md) · [`openjiuwen`](packages/harnessdeck/docs/harnesses/openjiuwen.md) · [`acp`](packages/harnessdeck/docs/harnesses/acp.md)
 
 ## Project status
-
-<p align="center">
-  <a href="https://github.com/michaelatamuk/harnessdeck/actions/workflows/core-ci.yml"><img src="https://github.com/michaelatamuk/harnessdeck/actions/workflows/core-ci.yml/badge.svg?branch=main" alt="Core CI status"></a>
-  <a href="https://github.com/michaelatamuk/harnessdeck/actions/workflows/control-ci.yml"><img src="https://github.com/michaelatamuk/harnessdeck/actions/workflows/control-ci.yml/badge.svg?branch=main" alt="Control CI status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License: MIT"></a>
-  <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+"></a>
-  <a href="#why-harnessdeck"><img src="https://img.shields.io/badge/core_dependencies-0-22C55E?style=flat-square" alt="Core dependencies: none"></a>
-  <a href="#supported-harnesses"><img src="https://img.shields.io/badge/adapters-5-4F46E5?style=flat-square" alt="Adapters: 5"></a>
-  <a href="#why-harnessdeck"><img src="https://img.shields.io/badge/conformance-28_checks-0891B2?style=flat-square" alt="Conformance checks: 28"></a>
-  <a href="#project-status"><img src="https://img.shields.io/badge/status-alpha-F59E0B?style=flat-square" alt="Status: alpha"></a>
-</p>
 
 - **HarnessDeck Core** is **v0.1.0 pre-release** (alpha). Every adapter is covered by the deterministic offline suite and contract checks, and all five adapters have passed opt-in live tests: **Claude**, **Codex**, **DeepSeek**, **openJiuwen**, and **ACP with OpenCode 2.1.4 and Goose ACP 1.64.0**. Live runs use each harness's native authentication.
 - **HarnessDeck Control** is a **local v0.1.0 alpha MVP**: worker pool, priority/retry queue, approvals, SSE events, checkpoints, schedules/webhooks, per-task skills/MCP, optional shared token, OpenCode credential import, and a local dashboard. It has no TLS or multi-user accounts/RBAC yet — keep it bound to localhost.
