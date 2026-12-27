@@ -11,15 +11,16 @@
 </p>
 
 <p align="center">
-  A durable task queue, human approvals, checkpoints, retries, schedules, webhooks, and live events — for agents running on Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock. Drive it from Python, over HTTP, or from the built-in dashboard.
+  A durable task queue, human approvals, checkpoints, retries, schedules, webhooks, and live events — for agents running on Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock. Built API-first for Python and HTTP, with a local dashboard for the human moments.
 </p>
 
 <p align="center">
-  <a href="#the-dashboard">Dashboard</a> ·
   <a href="#what-you-can-build">What you can build</a> ·
-  <a href="#quick-start">Quick start</a> ·
+  <a href="#build-with-control">Build with Control</a> ·
   <a href="#how-it-works">How it works</a> ·
+  <a href="#quick-start">Quick start</a> ·
   <a href="#capabilities">Capabilities</a> ·
+  <a href="#the-human-approval-dashboard">Dashboard</a> ·
   <a href="#examples">Examples</a> ·
   <a href="#reference">Reference</a>
 </p>
@@ -36,26 +37,47 @@ HarnessDeck Control is the optional task layer above [HarnessDeck Core](../harne
 > [!NOTE]
 > **Local alpha (v0.1.0).** Control runs in one local process on one SQLite file. It has no TLS, user accounts, or roles yet — keep it bound to localhost.
 
-## The dashboard
-
-<p align="center">
-  <img src="docs/assets/control-dashboard.png" alt="HarnessDeck Control dashboard with Board and Automations tabs, a task queue with priorities and retries, a live run showing queued, running, tool started, and approval needed events, and a Needs you approval card allowing or denying deploy(staging)." width="100%">
-</p>
-
-The dashboard is the human side of Control: watch runs as they happen, approve or deny tool calls, and manage schedules and webhooks. It is a client of the same HTTP API your code uses, so anything it can do is available to your app.
-
-- **Board** — queue tasks (prompt, harness, workspace, priority, retries, skills/MCP), follow the live event stream, and answer approvals in **Needs you**.
-- **Automations** — fixed-interval schedules with **Run now** / **Pause** / **Resume**, and webhook triggers with copy-ready URLs.
-- **Live by default** — updates arrive over Server-Sent Events with automatic reconnect and a 15-second polling fallback.
-
 ## What you can build
 
-- **Approval-gated agents.** Let an agent ask before it runs a risky tool; a person clicks **Allow** or **Deny** in the dashboard, or your code answers through the API. Nothing runs until it is approved.
+- **Approval-gated agents.** Let an agent ask before it runs a risky tool; your code can answer through the API (or a person can click **Allow** / **Deny** in the dashboard). Nothing runs until it is approved.
 - **Long-running work that survives restarts.** Control saves a checkpoint after each turn. Resume the same session later — even in a new process — with an optional follow-up prompt.
 - **Scheduled and event-driven agents.** Run work on a fixed interval, or trigger it from your app, CI, or ticket system through a webhook URL.
 - **One queue for every harness.** Submit tasks for Claude Code, Codex, DeepSeek, openJiuwen, ACP, or mock with priorities, automatic retries, cancellation, and a pool of concurrent workers.
 - **Agents that follow your playbook.** Attach portable skills and MCP servers to a single task and track tokens, harness-reported cost, and duration.
 - **Your own product surface.** Build your own UI, backend, or automation on the same HTTP API — or embed `ControlService` directly in Python.
+
+## Build with Control
+
+Control is API-first. Everything the dashboard can do is available over HTTP and Python — plus the things a UI should not do: batch submissions, policy-driven approvals, event streams into your own tooling, and in-process embedding.
+
+```bash
+# Submit a task
+curl -s -X POST http://127.0.0.1:8765/api/tasks \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "review this PR", "harness": "codex", "workspace": "."}'
+
+# Follow every task, tool call, and approval need live
+curl -N http://127.0.0.1:8765/api/events/stream
+```
+
+| You want to… | Use |
+|---|---|
+| Queue, prioritize, retry, or cancel work | `POST /api/tasks` · `POST /api/tasks/{id}/cancel` · `ControlService` |
+| Stream progress into your app | `GET /api/events/stream` (SSE) · `GET /api/events` |
+| Decide approvals automatically or from your own UI | `GET /api/approvals` · `POST /api/approvals/{id}/resolve` |
+| Resume a previous session | `POST /api/tasks/{id}/resume` |
+| Start work from schedules or external events | `/api/schedules` · `/api/hooks/{id}` |
+| Run the whole service inside Python | `ControlService`, `ControlServer` |
+
+Full endpoints and payloads: [HTTP API reference](docs/reference.md#http-api).
+
+## How it works
+
+<p align="center">
+  <img src="docs/assets/control-overview.svg" alt="HarnessDeck Control sits above HarnessDeck Core. Control is usable from a dashboard, HTTP API, or Python API and provides a task queue, workers, approvals, checkpoints, automations, and live events in one SQLite file; Core provides one Runtime API over Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock." width="100%">
+</p>
+
+Control owns the work: tasks, queue, workers, approvals, schedules, and their history in one SQLite database. Core owns the runtime: sessions, events, tools, MCP, skills, and checkpoints across harnesses. Control calls Core's public API only — Core never imports Control.
 
 ## Quick start
 
@@ -76,7 +98,7 @@ Start it:
 hd-control serve --host 127.0.0.1 --port 8765 --db .harnessdeck/control.db --workers 2
 ```
 
-Open <http://127.0.0.1:8765>. The default database is `~/.harnessdeck/control.db`; `--db` overrides it. `--workers` accepts 1–32 (default 2).
+Open <http://127.0.0.1:8765> for the dashboard, or call the API at `http://127.0.0.1:8765/api/*`. The default database is `~/.harnessdeck/control.db`; `--db` overrides it. `--workers` accepts 1–32 (default 2).
 
 ### Try it with no credentials
 
@@ -122,14 +144,6 @@ asyncio.run(main())
 
 Use `ControlServer` instead to start the HTTP API and dashboard from Python.
 
-## How it works
-
-<p align="center">
-  <img src="docs/assets/control-overview.svg" alt="HarnessDeck Control sits above HarnessDeck Core. Control is usable from a dashboard, HTTP API, or Python API and provides a task queue, workers, approvals, checkpoints, automations, and live events in one SQLite file; Core provides one Runtime API over Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock." width="100%">
-</p>
-
-Control owns the work: tasks, queue, workers, approvals, schedules, and their history in one SQLite database. Core owns the runtime: sessions, events, tools, MCP, skills, and checkpoints across harnesses. Control calls Core's public API only — Core never imports Control.
-
 ## Capabilities
 
 | Capability | What you get |
@@ -142,6 +156,18 @@ Control owns the work: tasks, queue, workers, approvals, schedules, and their hi
 | **Skills & MCP per task** | Pass `SKILL.md` folders or inline skills and stdio/HTTP MCP servers per task; validated at submit and handed to Core. |
 | **Live events & totals** | Persisted events for tasks, tools, approvals, and checkpoints; a live SSE stream; tokens, harness-reported cost, and duration per task. |
 | **Auth & credentials** | Optional shared bearer token on `/api/*`. Harness accounts stay native; optional OpenCode DeepSeek import goes into the process environment only — never printed or stored. |
+
+## The human approval dashboard
+
+Included with Control, but not the integration surface. The dashboard is the optional console for the human moments: watch a run, allow or deny a tool call, and manage schedules and webhooks. It is a client of the same HTTP API — useful while developing, and for teams that want a shared place to unblock work. Drive Control from the HTTP or Python API in your own product.
+
+<p align="center">
+  <img src="docs/assets/control-dashboard.png" alt="HarnessDeck Control dashboard with Board and Automations tabs, a task queue with priorities and retries, a live run showing queued, running, tool started, and approval needed events, and a Needs you approval card allowing or denying deploy(staging)." width="100%">
+</p>
+
+- **Board** — queue tasks (prompt, harness, workspace, priority, retries, skills/MCP), follow the live event stream, and answer approvals in **Needs you**.
+- **Automations** — fixed-interval schedules with **Run now** / **Pause** / **Resume**, and webhook triggers with copy-ready URLs.
+- **Live by default** — updates arrive over Server-Sent Events with automatic reconnect and a 15-second polling fallback.
 
 ## Examples
 
