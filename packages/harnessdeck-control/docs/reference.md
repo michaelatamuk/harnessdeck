@@ -1,0 +1,172 @@
+# HarnessDeck Control reference
+
+Detailed reference for [HarnessDeck Control](../README.md): CLI flags, HTTP API, credential import, schedule and webhook behavior, architecture, development checks, and current limits.
+
+## CLI reference
+
+```bash
+hd-control serve [--host HOST] [--port PORT] [--db DB] [--workers WORKERS]
+                 [--token TOKEN] [--opencode-config PATH]
+                 [--opencode-provider NAME]
+```
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--host` | `127.0.0.1` | Bind address. Non-loopback requires `--token` / `HARNESSDECK_CONTROL_TOKEN`. |
+| `--port` | `8765` | Bind port. |
+| `--db` | `~/.harnessdeck/control.db` | SQLite database path. |
+| `--workers` | `2` | Concurrent task workers (1–32). |
+| `--token` | off | Require `Authorization: Bearer <token>` on `/api/*`; falls back to `HARNESSDECK_CONTROL_TOKEN`. |
+| `--opencode-config` | off | Read DeepSeek provider credentials from an OpenCode JSONC config at startup. |
+| `--opencode-provider` | first DeepSeek provider | Provider name inside the OpenCode config; requires `--opencode-config`. |
+
+`hd-control --version` prints the package version.
+
+## HTTP API
+
+All endpoints return JSON except the dashboard assets. When auth is enabled, every `/api/*` route — including `/api/events/stream` and `/api/hooks/{id}` — requires the bearer token.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/` | Dashboard |
+| `GET` | `/api/health` | Service health and version |
+| `GET` | `/api/harnesses` | Registered harness names |
+| `GET` | `/api/tasks` | List tasks (optional `?limit=`) |
+| `POST` | `/api/tasks` | Create task: `{"prompt": "...", "harness": "mock", "workspace": ".", "instructions": "", "title": "", "priority": 0, "max_attempts": 1, "skills": [], "mcp_servers": []}` |
+| `GET` | `/api/tasks/{id}` | Task detail with `events` and `approvals` |
+| `POST` | `/api/tasks/{id}/resume` | Resume from checkpoint: `{"prompt": "optional continuation"}` |
+| `POST` | `/api/tasks/{id}/cancel` | Cancel a queued, running, or waiting-approval task |
+| `GET` | `/api/approvals` | List approvals (optional `?status=pending&task_id=`) |
+| `POST` | `/api/approvals/{id}/resolve` | Resolve approval: `{"approved": true, "reason": "..."}` |
+| `GET` | `/api/events` | Events (optional `?task_id=&after_id=&limit=`) |
+| `GET` | `/api/events/stream` | Server-Sent Events stream (optional `?task_id=&after_id=`) |
+| `GET` / `POST` | `/api/schedules` | List or create schedules: `{"name", "prompt", "interval_seconds", "harness", "workspace", "instructions", "enabled"}` |
+| `GET` / `DELETE` | `/api/schedules/{id}` | Read or delete one schedule |
+| `POST` | `/api/schedules/{id}/run` | Enqueue one task immediately |
+| `POST` | `/api/schedules/{id}/pause` · `/resume` | Pause or resume a schedule |
+| `GET` / `POST` | `/api/webhooks` | List or create webhook templates (`name`, `prompt`, `harness`, `workspace`, `instructions`, `enabled`) |
+| `GET` / `DELETE` | `/api/webhooks/{id}` | Read or delete one webhook |
+| `POST` | `/api/webhooks/{id}/pause` · `/resume` | Pause or resume a webhook |
+| `POST` | `/api/hooks/{id}` | Trigger a webhook with an optional JSON payload; returns the new task |
+
+Create a task:
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/tasks \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "remember cobalt", "harness": "mock", "workspace": "."}'
+```
+
+Follow live events (Server-Sent Events):
+
+```bash
+curl -N http://127.0.0.1:8765/api/events/stream
+```
+
+### Task input details
+
+- **Skills:** `skills` entries may be paths to `SKILL.md` folders, inline `{name, description, instructions}` mappings, or `Skill` objects.
+- **MCP servers:** `mcp_servers` entries are portable `McpServerSpec` mappings (stdio or Streamable HTTP).
+- Both are validated at submit, stored with the task, returned by the API, and passed to Core for execution. Mock ignores MCP processes and prompt text.
+- **Local-only caution:** skill text and MCP `env`/`headers` are stored in the local SQLite database because they belong to the task. Do not put long-lived secrets there — inherit them from the Control server environment instead.
+
+### Streaming and dashboard updates
+
+The dashboard is a static page served by the same process. It consumes Server-Sent Events from `/api/events/stream` with a slow polling fallback (15 s) and automatic reconnect, so live runs and Automations update as soon as the backend emits an event. When bearer auth is enabled, the dashboard asks for the API token on a 401 and stores it in browser `localStorage`.
+
+## Auth boundary
+
+By default the server binds to loopback only and needs no token. Binding to a non-loopback host without a token is refused. With `--token` (or `HARNESSDECK_CONTROL_TOKEN`), all `/api/*` routes require a bearer token while static dashboard files stay public. This is a single shared token — no TLS, users, roles, or per-user permissions yet.
+
+## Reuse DeepSeek credentials from OpenCode
+
+If you already have DeepSeek providers in an OpenCode JSONC config, Control can read one provider's API key, base URL, and model at startup and configure both `openjiuwen` and `deepseek` for that server process:
+
+```bash
+hd-control serve --opencode-config "C:\Users\you\Documents\opencode.jsonc"
+# Optional when several DeepSeek providers exist:
+hd-control serve --opencode-config "...\opencode.jsonc" --opencode-provider deepseek-site-toga
+```
+
+- The provider is selected explicitly, or as the first provider whose name, base URL, or models mention `deepseek`.
+- The preferred model is the first with `flash` in its name, otherwise the first listed model.
+- Sets `OPENJIUWEN_MODEL_NAME`, `OPENJIUWEN_API_KEY`, `OPENJIUWEN_API_BASE`, `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL` (using `/anthropic` for `api.deepseek.com`), and a default `DSH_HOME` if unset.
+- Values are read into the server process environment only. They are **not printed, logged, stored in SQLite, or written to repository files**. Existing environment variables win over the file.
+
+## Automations
+
+### Schedules
+
+Create a fixed-interval schedule (`interval_seconds` > 0). The first run happens after one interval; a 0.5-second scheduler tick enqueues a new task for each due schedule and records `last_run_at`, `last_task_id`, and `next_run_at`. **Pause** / **Resume** shift the next run; **Run now** enqueues immediately even while paused. Schedules auto-pause if their harness or workspace disappears.
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/schedules \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Hourly check", "prompt": "hello from schedule", "interval_seconds": 3600, "harness": "mock", "workspace": "."}'
+```
+
+### Webhooks
+
+Create a webhook template and Control gives it an unguessable hook id. `POST /api/hooks/{id}` enqueues a task; an optional JSON payload is appended to the prompt under `Trigger payload:`. Webhooks can be paused, resumed, deleted, and triggered manually from the **Automations** tab.
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/hooks/<hook-id> \
+  -H "Content-Type: application/json" \
+  -d '{"ticket": "SUP-42", "priority": "high"}'
+```
+
+When bearer auth is enabled, `/api/hooks/{id}` also requires the token.
+
+## Built-in demo tool
+
+For harnesses that advertise portable host tools (Claude, Codex, openJiuwen, mock), Control provides a `deploy(target)` host tool and requests approval for it. For real harnesses it enables `require_tool_approval`. This tool only returns a string; it does not deploy anything. Later versions can replace it with pluggable host tools.
+
+DeepSeek and ACP do not advertise portable host tools; Control still runs tasks on them and routes any native approval requests to the inbox.
+
+## Startup and recovery
+
+On startup, queued tasks resume in the worker pool. Any task that was running or waiting for approval when the previous process stopped is marked failed with `control_interrupted`, and its pending approvals expire. If it has a saved checkpoint, it can be resumed from that checkpoint.
+
+## Package layout
+
+| Module | Responsibility |
+|---|---|
+| `domain/` | `Task`, `TaskRequest`, `TaskResult`, `TaskStatus`, `ApprovalRecord`, `ApprovalStatus`, `EventRecord`, `Schedule`, `ScheduleRequest`, `Webhook`, `WebhookRequest`, task skills/MCP normalization helpers, errors |
+| `executor/` | `TaskExecutor` over Core's public `Runtime` API; turns Core events into callbacks, handles host tools, exports checkpoints |
+| `store/` | `SQLiteStore`: tasks, approvals, checkpoints, events, schedules, webhooks, crash recovery |
+| `service.py` | `ControlService`: validation, worker pool, scheduler loop, approval bridge, checkpoint/resume, events, usage totals, webhooks |
+| `api/` | `ControlServer`: stdlib HTTP server, SSE, static dashboard |
+| `events/`, `usage/` | Reserved for dedicated live-stream adapters and cost accounting |
+| `web/` | Static dashboard (`index.html`, `app.js`, `style.css`) |
+
+## Boundary
+
+Control depends on **HarnessDeck Core's public top-level API only**. It must not import `harnessdeck.harnesses.*`, adapter internals, or private modules. Core never imports Control. `scripts/check_boundaries.py` and Control CI enforce this; CI builds the Core wheel, installs it, then tests Control against it. See [docs/architecture.md](../../../docs/architecture.md) for the shared rules.
+
+## Not yet included
+
+- TLS, multi-user accounts, roles, or per-user permissions; the shared bearer token is the only auth option — prefer `127.0.0.1`, and use a tunnel/VPN if you expose it
+- Distributed or multi-host workers, retry backoff/delays, or dead-letter queues
+- Cron expressions, timezone-aware schedules, or catch-up runs for missed schedules
+- Webhook signature verification, rate limits, or auth independent of the server bearer token
+- WebSocket push or multi-client fan-out tuning (SSE with keepalives and automatic browser reconnect is implemented; the dashboard also polls every 15 s as a fallback)
+- Pluggable host tools or per-task model/adapter configuration (per-task skills and portable MCP servers are supported)
+- Cost pricing tables or multi-currency aggregation (only harness-reported `cost_micros` / `currency` is stored)
+- Credential management in the UI (only the optional OpenCode DeepSeek import and normal harness environment/config fallbacks exist)
+- Screenshot/timeline UI for large event histories
+
+## Development
+
+```bash
+# From packages/harnessdeck-control
+python -m pytest -p no:logging -q
+ruff check src tests examples
+mypy --strict src/harnessdeck_control
+
+# From the repository root
+python scripts/check_boundaries.py
+```
+
+## License
+
+MIT. See [LICENSE](../LICENSE).
