@@ -21,7 +21,6 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#build-with-control">Build with Control</a> ·
   <a href="#how-it-works">How it works</a> ·
-  <a href="#the-dashboard">Dashboard</a> ·
   <a href="#reference">Reference</a>
 </p>
 
@@ -125,21 +124,13 @@ From HTTP, the common calls are `POST /api/tasks` to submit work, `GET /api/even
 
 Control owns the work: tasks, queue, workers, approvals, schedules, and their history in one SQLite database. Core owns the runtime across harnesses. Control calls Core's public API only — Core never imports Control.
 
-## The dashboard
-
-<p align="center">
-  <img src="docs/assets/control-dashboard.png" alt="HarnessDeck Control dashboard with Board and Automations tabs, a task queue with priorities and retries, a live run showing queued, running, tool started, and approval needed events, and a Needs you approval card allowing or denying deploy(staging)." width="100%">
-</p>
-
-The included local console — one client of the same HTTP API. Watch runs, answer approvals, and manage schedules and webhooks; drive Control from Python or HTTP in your own product.
-
 ## Examples
 
 Runnable scripts in [`examples/`](examples/README.md): [`quickstart`](examples/quickstart.py) · [`checkpoints`](examples/checkpoint_resume.py) · [`approvals`](examples/approvals.py) · [`automations`](examples/automations.py) · [`skills + MCP`](examples/skills_mcp.py) · [`dashboard demo`](examples/dashboard_demo.py) · [`HTTP client`](examples/http_client.py).
 
 ## Reference
 
-[Reference](docs/reference.md) — CLI flags, HTTP endpoints, credentials, automations, package layout, recovery, and limits · [Examples](examples/README.md) · [Two-layer architecture](../../docs/architecture.md) · [HarnessDeck Core](../harnessdeck/README.md)
+[Reference](docs/reference.md) — CLI flags, HTTP endpoints, credentials, automations, dashboard, package layout, recovery, and limits · [Examples](examples/README.md) · [Two-layer architecture](../../docs/architecture.md) · [HarnessDeck Core](../harnessdeck/README.md)
 
 ## Status and limits
 

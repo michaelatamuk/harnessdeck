@@ -70,9 +70,17 @@ curl -N http://127.0.0.1:8765/api/events/stream
 - Both are validated at submit, stored with the task, returned by the API, and passed to Core for execution. Mock ignores MCP processes and prompt text.
 - **Local-only caution:** skill text and MCP `env`/`headers` are stored in the local SQLite database because they belong to the task. Do not put long-lived secrets there — inherit them from the Control server environment instead.
 
-### Streaming and dashboard updates
+## The dashboard
 
-The dashboard is a static page served by the same process. It consumes Server-Sent Events from `/api/events/stream` with a slow polling fallback (15 s) and automatic reconnect, so live runs and Automations update as soon as the backend emits an event. When bearer auth is enabled, the dashboard asks for the API token on a 401 and stores it in browser `localStorage`.
+The dashboard is the included local console and one client of the same HTTP API. It is meant for watching runs, answering approvals, and managing schedules and webhooks; builders drive Control from the HTTP or Python API in their own product.
+
+<p align="center">
+  <img src="assets/control-dashboard.png" alt="HarnessDeck Control dashboard with Board and Automations tabs, a task queue with priorities and retries, a live run showing queued, running, tool started, and approval needed events, and a Needs you approval card allowing or denying deploy(staging)." width="100%">
+</p>
+
+- **Board tab** — task queue (prompt, harness, workspace, priority, retries, skills/MCP), live run events for the selected task, and pending approvals under **Needs you** with **Allow** / **Deny**.
+- **Automations tab** — fixed-interval schedules (**Run now**, **Pause**, **Resume**) and webhook triggers with copy-ready URLs, pause/resume, delete, and manual trigger.
+- **Live updates** — the dashboard is a static page served by the same process. It consumes Server-Sent Events from `/api/events/stream` with a slow polling fallback (15 s) and automatic reconnect, so live runs and Automations update as soon as the backend emits an event. When bearer auth is enabled, it asks for the API token on a 401 and stores it in browser `localStorage`.
 
 ## Auth boundary
 
