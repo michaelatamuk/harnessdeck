@@ -11,10 +11,11 @@
 </p>
 
 <p align="center">
-  Queue tasks across Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock. Approve tool calls from one inbox. Save and resume checkpoints. Run scheduled and webhook-triggered work — from a local dashboard or HTTP API.
+  Queue tasks across Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock. Handle approvals, save and resume checkpoints, and run schedules and webhooks — from the dashboard, HTTP API, or Python API.
 </p>
 
 <p align="center">
+  <a href="#three-ways-to-use-control">Three ways in</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#the-dashboard">Dashboard</a> ·
   <a href="#what-you-get">Features</a> ·
@@ -31,10 +32,22 @@
   <a href="#not-yet-included"><img src="https://img.shields.io/badge/status-local_alpha-F59E0B?style=flat-square" alt="Status: local alpha"></a>
 </p>
 
-HarnessDeck Control is the optional management layer above [HarnessDeck Core](../harnessdeck/README.md). Core runs agents through one Runtime API. Control turns that runtime into shared work: a durable task queue backed by SQLite, a worker pool, an approval inbox, checkpoints, live events, schedules, and webhooks — visible in a local dashboard and controllable over HTTP.
+HarnessDeck Control is the optional management layer above [HarnessDeck Core](../harnessdeck/README.md). Core runs agents through one Runtime API. Control turns that runtime into shared work: a durable task queue backed by SQLite, a worker pool, an approval inbox, checkpoints, live events, schedules, and webhooks — usable from a local dashboard, an HTTP API, or a Python API.
 
 > [!NOTE]
 > **Local alpha MVP (v0.1.0).** Everything on this page runs locally in one process against one SQLite file, with a configurable worker pool (default 2). It has no TLS, user accounts, or roles yet — keep it bound to localhost. See [Not yet included](#not-yet-included).
+
+## Three ways to use Control
+
+The dashboard is the human operator view built on top of the same HTTP API. The HTTP and Python APIs are the integration surface for everything programmatic: batch submissions, policy-driven approvals, custom UIs, and wiring Control into other tools.
+
+| Way in | Best for | Entry point |
+|---|---|---|
+| **Dashboard** | Human operator work: queue quick tasks, watch live runs, allow/deny approvals, manage schedules and webhooks | `http://127.0.0.1:8765` after `hd-control serve` |
+| **HTTP API** | Integration from any language or tool: submit tasks, stream events over SSE, resolve approvals, manage schedules and webhooks | `/api/*` JSON + SSE |
+| **Python API** | Embedding the same queue, workers, approvals, and checkpoints inside your own Python app or service | `ControlService`, `ControlServer` |
+
+Every dashboard action goes through `/api/*`, so anything the dashboard can do, code can do too. For larger workflows — bulk jobs, approvals decided by your own policy, custom dashboards, or ticket and CI triggers — use the HTTP or Python API.
 
 ## Quick start
 
@@ -49,13 +62,52 @@ pip install -e "packages/harnessdeck[dev]"
 pip install -e "packages/harnessdeck-control[dev]"
 ```
 
-Start the dashboard:
+### Run the dashboard
 
 ```bash
 hd-control serve --host 127.0.0.1 --port 8765 --db .harnessdeck/control.db --workers 2
 ```
 
 Open <http://127.0.0.1:8765>. The default database is `~/.harnessdeck/control.db`; `--db` overrides it. `--workers` accepts 1–32 (default 2).
+
+### Call the HTTP API
+
+With the server running, submit a task and follow live events:
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/tasks \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "remember cobalt", "harness": "mock", "workspace": "."}'
+
+# optional: follow live events (Server-Sent Events)
+curl -N http://127.0.0.1:8765/api/events/stream
+```
+
+### Embed the Python API
+
+```python
+import asyncio
+
+from harnessdeck_control import ControlService, TaskRequest
+
+
+async def main() -> None:
+    service = ControlService(".harnessdeck/control.db", workers=2)
+    await service.start()
+    try:
+        task = await service.submit(
+            TaskRequest(prompt="remember cobalt", harness="mock", workspace=".")
+        )
+        done = await service.wait_for_task(task.id)
+        print(done.status, done.result_text)
+    finally:
+        await service.stop()
+
+
+asyncio.run(main())
+```
+
+Use `ControlServer` instead when you want to start the HTTP API and dashboard programmatically from Python.
 
 ### Try it without credentials
 
@@ -75,6 +127,8 @@ Pick the `mock` harness in the task form, or use the API:
 - DeepSeek and ACP do not expose portable host tools. Control still runs tasks on them and routes any native approval requests to the inbox.
 
 ## The dashboard
+
+The operator view — and one client of the same HTTP API. Use it to watch work, unblock approvals, and manage automations; use the API when you need to drive Control from code or another tool.
 
 <p align="center">
   <img src="docs/assets/control-dashboard.png" alt="HarnessDeck Control dashboard with Board and Automations tabs, a task queue with priorities and retries, a live run showing queued, running, tool started, and approval needed events, and a Needs you approval card allowing or denying deploy(staging)." width="100%">
@@ -96,13 +150,13 @@ The dashboard is a static page served by the same process. It opens an SSE conne
 ## How Control fits
 
 <p align="center">
-  <img src="docs/assets/control-overview.svg" alt="HarnessDeck Control sits above HarnessDeck Core. Control provides a task queue, workers, approvals, checkpoints, automations, and live events in one SQLite file; Core provides one Runtime API over Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock." width="100%">
+  <img src="docs/assets/control-overview.svg" alt="HarnessDeck Control sits above HarnessDeck Core. Control is usable from a dashboard, HTTP API, or Python API and provides a task queue, workers, approvals, checkpoints, automations, and live events in one SQLite file; Core provides one Runtime API over Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock." width="100%">
 </p>
 
 | Layer | What it owns |
 |---|---|
 | **[HarnessDeck Core](../harnessdeck/README.md)** | Runtime API, sessions, normalized events, host tools, MCP, portable skills, approvals, checkpoints, harness adapters |
-| **HarnessDeck Control** | Task queue and worker pool, approval inbox, durable SQLite records, checkpoint/resume, live events and audit, schedules and webhooks, usage totals, bearer auth, OpenCode credential import, dashboard and HTTP API |
+| **HarnessDeck Control** | Task queue and worker pool, approval inbox, durable SQLite records, checkpoint/resume, live events and audit, schedules and webhooks, usage totals, bearer auth, OpenCode credential import, dashboard, HTTP API, and Python API |
 
 Control imports **HarnessDeck Core's public top-level API only**. It never imports adapter internals or private modules, and Core never imports Control. `scripts/check_boundaries.py` and Control CI enforce this; CI builds the Core wheel, installs it, then tests Control against it. See [docs/architecture.md](../../docs/architecture.md) for the boundary rules.
 
@@ -220,30 +274,6 @@ All endpoints return JSON except the dashboard assets. When auth is enabled, eve
 curl -s -X POST http://127.0.0.1:8765/api/tasks \
   -H "Content-Type: application/json" \
   -d '{"prompt": "remember cobalt", "harness": "mock", "workspace": "."}'
-```
-
-## Python API
-
-```python
-import asyncio
-
-from harnessdeck_control import ControlService, TaskRequest
-
-
-async def main() -> None:
-    service = ControlService(".harnessdeck/control.db", workers=2)
-    await service.start()
-    try:
-        task = await service.submit(
-            TaskRequest(prompt="remember cobalt", harness="mock", workspace=".")
-        )
-        done = await service.wait_for_task(task.id)
-        print(done.status, done.result_text)
-    finally:
-        await service.stop()
-
-
-asyncio.run(main())
 ```
 
 ## Examples

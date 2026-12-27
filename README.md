@@ -219,7 +219,7 @@ HarnessDeck Control turns the runtime into a local control room. It runs on the 
 - **Board tab:** shared task queue (priority, max attempts, optional skills and MCP), live run events pushed over SSE, approval inbox, cancel/allow/deny, checkpoint resume.
 - **Automations tab:** fixed-interval schedules with run-now/pause/resume, plus webhook triggers at `/api/hooks/{id}`.
 - **Runs on your accounts:** optional bearer token, OpenCode DeepSeek provider import for openJiuwen/DeepSeek, no credentials printed or logged.
-- **HTTP API + examples:** [Control README](packages/harnessdeck-control/README.md) and [Control examples](packages/harnessdeck-control/examples/README.md).
+- **Dashboard, HTTP API, Python API:** every dashboard action goes through the same HTTP API, and `ControlService` embeds the same queue and approvals in Python. See the [Control README](packages/harnessdeck-control/README.md) and [Control examples](packages/harnessdeck-control/examples/README.md).
 
 ```bash
 # From packages/harnessdeck-control
