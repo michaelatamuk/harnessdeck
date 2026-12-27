@@ -11,16 +11,17 @@
 </p>
 
 <p align="center">
-  Task queue · approvals · checkpoints · retries · schedules · webhooks — for Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock. API-first for Python and HTTP, with a dashboard for the human moments.
+  Task queue · approvals · checkpoints · retries · schedules · webhooks — for Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock. API-first for Python and HTTP, with a local dashboard included.
 </p>
 
 <p align="center">
-  <a href="#what-you-can-build">What you can build</a> ·
+  <a href="#what-you-can-do">What you can do</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#the-extra-approvals">Approvals</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#build-with-control">Build with Control</a> ·
   <a href="#how-it-works">How it works</a> ·
-  <a href="#the-human-approval-dashboard">Dashboard</a> ·
-  <a href="#examples">Examples</a> ·
+  <a href="#the-dashboard">Dashboard</a> ·
   <a href="#reference">Reference</a>
 </p>
 
@@ -36,11 +37,29 @@ HarnessDeck Control is the optional task layer above [HarnessDeck Core](../harne
 > [!NOTE]
 > **Local alpha (v0.1.0).** One local process, one SQLite file, no TLS or accounts yet — keep it on localhost.
 
-## What you can build
+## What you can do
 
 <p align="center">
-  <img src="docs/assets/control-use-cases.svg" alt="Four things Control adds around agent runs: approval-gated agents where nothing runs until someone allows it; resumable work with checkpoints saved after each turn; scheduled or webhook-triggered runs; and one queue for Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock." width="100%">
+  <img src="docs/assets/control-use-cases.svg" alt="Four things you can do with Control: run a nightly review on a schedule; turn a helpdesk or app webhook into an agent task for ticket triage; checkpoint long-running work and resume it later; and build your own console on the HTTP and Python API." width="100%">
 </p>
+
+## Features
+
+- **Task queue + workers** — SQLite-backed queue, 1–32 workers (default 2), priority `-1000..1000`, automatic retries (`max_attempts` 1–10), cancellation.
+- **Approvals** — allow or deny tool calls from code or the dashboard; pending approvals persist in SQLite, and expired or denied calls fail closed.
+- **Checkpoints + resume** — a checkpoint is saved after each successful turn; resume any finished task with an optional new prompt.
+- **Automations** — fixed-interval schedules (pause, resume, run now) and webhook triggers.
+- **Skills + MCP per task** — attach portable skills and stdio/HTTP MCP servers to individual tasks.
+- **Live events + usage** — SSE stream and persisted audit history; tokens, harness-reported cost, and duration per task.
+- **Auth + credentials** — optional shared bearer token; harness accounts stay native; optional OpenCode DeepSeek import stays in the process environment only.
+
+## The extra: approvals
+
+<p align="center">
+  <img src="docs/assets/control-approvals.svg" alt="Approvals in Control: an agent calls a tool, the task pauses with the approval saved, you decide in code or in the dashboard, allow continues the turn, deny means nothing runs." width="100%">
+</p>
+
+Approvals are what make Control more than a task queue: when an agent wants to run a risky tool, the task pauses, the request is saved, and you decide from code or the dashboard. Allow and the turn continues; deny and nothing runs. It works across every harness, including native approval requests.
 
 ## Quick start
 
@@ -106,13 +125,13 @@ From HTTP, the common calls are `POST /api/tasks` to submit work, `GET /api/even
 
 Control owns the work: tasks, queue, workers, approvals, schedules, and their history in one SQLite database. Core owns the runtime across harnesses. Control calls Core's public API only — Core never imports Control.
 
-## The human approval dashboard
+## The dashboard
 
 <p align="center">
   <img src="docs/assets/control-dashboard.png" alt="HarnessDeck Control dashboard with Board and Automations tabs, a task queue with priorities and retries, a live run showing queued, running, tool started, and approval needed events, and a Needs you approval card allowing or denying deploy(staging)." width="100%">
 </p>
 
-One client of the same HTTP API — for watching runs, allowing or denying tool calls, and managing schedules and webhooks. Builders drive Control from the HTTP or Python API; the dashboard is there when a person needs to step in.
+The included local console — one client of the same HTTP API. Watch runs, answer approvals, and manage schedules and webhooks; drive Control from Python or HTTP in your own product.
 
 ## Examples
 
