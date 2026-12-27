@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="448" viewBox="0 0 960 448" role="img" aria-labelledby="title desc">
+  <title id="title">What you can build with HarnessDeck Control</title>
+  <desc id="desc">Four things Control adds around agent runs: approval-gated agents where nothing runs until someone allows it; resumable work with checkpoints saved after each turn; scheduled or webhook-triggered runs; and one queue for Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock.</desc>
+
+  <rect x="0.5" y="0.5" width="959" height="447" rx="26" fill="#0B1220" stroke="#1E293B"/>
+
+  <!-- Card 1: Approval-gated agents -->
+  <rect x="32" y="26" width="436" height="168" rx="20" fill="#111827" stroke="#334155" stroke-width="2"/>
+  <rect x="60" y="54" width="56" height="56" rx="14" fill="#0B1220" stroke="#7C4A24" stroke-width="2"/>
+  <g transform="translate(60 54)" fill="none" stroke="#FB923C" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 26 V20 a8 8 0 0 1 16 0 V26"/>
+    <rect x="16" y="26" width="24" height="18" rx="4"/>
+    <circle cx="28" cy="34" r="2.4" fill="#FB923C" stroke="none"/>
+  </g>
+  <text x="136" y="80" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="23" font-weight="700" fill="#F8FAFC">Approval-gated agents</text>
+  <text x="136" y="108" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="15.5" fill="#94A3B8">Nothing runs until someone allows it.</text>
+
+  <!-- Card 2: Resume after restarts -->
+  <rect x="492" y="26" width="436" height="168" rx="20" fill="#111827" stroke="#334155" stroke-width="2"/>
+  <rect x="520" y="54" width="56" height="56" rx="14" fill="#0B1220" stroke="#1E4E5A" stroke-width="2"/>
+  <g transform="translate(520 54)" fill="none" stroke="#22D3EE" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 13 H36 V43 L28 37 L20 43 Z"/>
+    <path d="M24.5 25 L27.5 28 L32 22.5"/>
+  </g>
+  <text x="596" y="80" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="23" font-weight="700" fill="#F8FAFC">Resume after restarts</text>
+  <text x="596" y="108" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="15.5" fill="#94A3B8">Checkpoint saved. Resume later.</text>
+
+  <!-- Card 3: Scheduled or triggered -->
+  <rect x="32" y="210" width="436" height="168" rx="20" fill="#111827" stroke="#334155" stroke-width="2"/>
+  <rect x="60" y="238" width="56" height="56" rx="14" fill="#0B1220" stroke="#4B3C7A" stroke-width="2"/>
+  <g transform="translate(60 238)" fill="none" stroke="#A78BFA" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="28" cy="28" r="13"/>
+    <path d="M28 20 V28 L34 32"/>
+  </g>
+  <text x="136" y="264" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="23" font-weight="700" fill="#F8FAFC">Scheduled or triggered</text>
+  <text x="136" y="292" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="15.5" fill="#94A3B8">Intervals, webhooks, run-now.</text>
+
+  <!-- Card 4: One queue, every harness -->
+  <rect x="492" y="210" width="436" height="168" rx="20" fill="#111827" stroke="#334155" stroke-width="2"/>
+  <rect x="520" y="238" width="56" height="56" rx="14" fill="#0B1220" stroke="#1F5C48" stroke-width="2"/>
+  <g transform="translate(520 238)">
+    <rect x="14" y="14" width="28" height="7" rx="3.5" fill="#FB923C"/>
+    <rect x="14" y="24.5" width="28" height="7" rx="3.5" fill="#22D3EE"/>
+    <rect x="14" y="35" width="28" height="7" rx="3.5" fill="#34D399"/>
+  </g>
+  <text x="596" y="264" font-family="Inter, 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="23" font-weight="700" fill="#F8FAFC">One queue, every harness</text>
+  <text x="596" y="290" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="14.5" fill="#94A3B8">
+    <tspan x="596" dy="0">Claude · Codex · DeepSeek</tspan>
+    <tspan x="596" dy="20">openJiuwen · ACP · mock</tspan>
+  </text>
+
+  <text x="480" y="418" text-anchor="middle" font-family="Inter, 'Segoe UI', -apple-system, sans-serif" font-size="15.5" fill="#94A3B8">Build on the API. Use the dashboard when a person needs to step in.</text>
+</svg>

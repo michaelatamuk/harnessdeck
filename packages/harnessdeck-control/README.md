@@ -11,15 +11,14 @@
 </p>
 
 <p align="center">
-  A durable task queue, human approvals, checkpoints, retries, schedules, webhooks, and live events — for agents running on Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock. Built API-first for Python and HTTP, with a local dashboard for the human moments.
+  Task queue · approvals · checkpoints · retries · schedules · webhooks — for Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock. API-first for Python and HTTP, with a dashboard for the human moments.
 </p>
 
 <p align="center">
   <a href="#what-you-can-build">What you can build</a> ·
+  <a href="#quick-start">Quick start</a> ·
   <a href="#build-with-control">Build with Control</a> ·
   <a href="#how-it-works">How it works</a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#capabilities">Capabilities</a> ·
   <a href="#the-human-approval-dashboard">Dashboard</a> ·
   <a href="#examples">Examples</a> ·
   <a href="#reference">Reference</a>
@@ -32,52 +31,16 @@
   <a href="#status-and-limits"><img src="https://img.shields.io/badge/status-local_alpha-F59E0B?style=flat-square" alt="Status: local alpha"></a>
 </p>
 
-HarnessDeck Control is the optional task layer above [HarnessDeck Core](../harnessdeck/README.md). Core gives you one Runtime API across Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock (a deterministic test harness). Control adds what a real workflow needs: tasks saved in SQLite, concurrent workers, an approval inbox, resumable checkpoints, retries, schedules, webhooks, and a live event stream.
+HarnessDeck Control is the optional task layer above [HarnessDeck Core](../harnessdeck/README.md). Core runs the agents; Control runs the work around them — tasks saved in SQLite, concurrent workers, approvals, checkpoints, schedules, webhooks, and live events.
 
 > [!NOTE]
-> **Local alpha (v0.1.0).** Control runs in one local process on one SQLite file. It has no TLS, user accounts, or roles yet — keep it bound to localhost.
+> **Local alpha (v0.1.0).** One local process, one SQLite file, no TLS or accounts yet — keep it on localhost.
 
 ## What you can build
 
-- **Approval-gated agents.** Let an agent ask before it runs a risky tool; your code can answer through the API (or a person can click **Allow** / **Deny** in the dashboard). Nothing runs until it is approved.
-- **Long-running work that survives restarts.** Control saves a checkpoint after each turn. Resume the same session later — even in a new process — with an optional follow-up prompt.
-- **Scheduled and event-driven agents.** Run work on a fixed interval, or trigger it from your app, CI, or ticket system through a webhook URL.
-- **One queue for every harness.** Submit tasks for Claude Code, Codex, DeepSeek, openJiuwen, ACP, or mock with priorities, automatic retries, cancellation, and a pool of concurrent workers.
-- **Agents that follow your playbook.** Attach portable skills and MCP servers to a single task and track tokens, harness-reported cost, and duration.
-- **Your own product surface.** Build your own UI, backend, or automation on the same HTTP API — or embed `ControlService` directly in Python.
-
-## Build with Control
-
-Control is API-first. Everything the dashboard can do is available over HTTP and Python — plus the things a UI should not do: batch submissions, policy-driven approvals, event streams into your own tooling, and in-process embedding.
-
-```bash
-# Submit a task
-curl -s -X POST http://127.0.0.1:8765/api/tasks \
-  -H "Content-Type: application/json" \
-  -d '{"prompt": "review this PR", "harness": "codex", "workspace": "."}'
-
-# Follow every task, tool call, and approval need live
-curl -N http://127.0.0.1:8765/api/events/stream
-```
-
-| You want to… | Use |
-|---|---|
-| Queue, prioritize, retry, or cancel work | `POST /api/tasks` · `POST /api/tasks/{id}/cancel` · `ControlService` |
-| Stream progress into your app | `GET /api/events/stream` (SSE) · `GET /api/events` |
-| Decide approvals automatically or from your own UI | `GET /api/approvals` · `POST /api/approvals/{id}/resolve` |
-| Resume a previous session | `POST /api/tasks/{id}/resume` |
-| Start work from schedules or external events | `/api/schedules` · `/api/hooks/{id}` |
-| Run the whole service inside Python | `ControlService`, `ControlServer` |
-
-Full endpoints and payloads: [HTTP API reference](docs/reference.md#http-api).
-
-## How it works
-
 <p align="center">
-  <img src="docs/assets/control-overview.svg" alt="HarnessDeck Control sits above HarnessDeck Core. Control is usable from a dashboard, HTTP API, or Python API and provides a task queue, workers, approvals, checkpoints, automations, and live events in one SQLite file; Core provides one Runtime API over Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock." width="100%">
+  <img src="docs/assets/control-use-cases.svg" alt="Four things Control adds around agent runs: approval-gated agents where nothing runs until someone allows it; resumable work with checkpoints saved after each turn; scheduled or webhook-triggered runs; and one queue for Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock." width="100%">
 </p>
-
-Control owns the work: tasks, queue, workers, approvals, schedules, and their history in one SQLite database. Core owns the runtime: sessions, events, tools, MCP, skills, and checkpoints across harnesses. Control calls Core's public API only — Core never imports Control.
 
 ## Quick start
 
@@ -90,19 +53,12 @@ python -m venv .venv
 source .venv/bin/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -e "packages/harnessdeck[dev]"
 pip install -e "packages/harnessdeck-control[dev]"
-```
-
-Start it:
-
-```bash
 hd-control serve --host 127.0.0.1 --port 8765 --db .harnessdeck/control.db --workers 2
 ```
 
-Open <http://127.0.0.1:8765> for the dashboard, or call the API at `http://127.0.0.1:8765/api/*`. The default database is `~/.harnessdeck/control.db`; `--db` overrides it. `--workers` accepts 1–32 (default 2).
+Open <http://127.0.0.1:8765> for the dashboard, or call `http://127.0.0.1:8765/api/*`. The default database is `~/.harnessdeck/control.db`; `--db` overrides it, and `--workers` accepts 1–32 (default 2).
 
-### Try it with no credentials
-
-Pick `mock` in the dashboard, or submit from your terminal:
+Try a task on the built-in `mock` harness (no credentials):
 
 ```bash
 curl -s -X POST http://127.0.0.1:8765/api/tasks \
@@ -110,15 +66,13 @@ curl -s -X POST http://127.0.0.1:8765/api/tasks \
   -d '{"prompt": "remember cobalt", "harness": "mock", "workspace": "."}'
 ```
 
-| Goal | Prompt |
-|---|---|
-| Plain turn | `hello control` |
-| Save a checkpoint, then **Resume** with `recall` | `remember cobalt` |
-| Ask for approval, then **Allow** or **Deny** | `tool:deploy {"approval": true, "target": "staging"}` |
+Mock recipes: `hello control` (plain turn) · `remember cobalt` (save a checkpoint, then **Resume** with `recall`) · `tool:deploy {"approval": true, "target": "staging"}` (asks for approval).
 
-`mock` is a deterministic test harness. Real work runs on the Core adapters — install and authenticate a harness the same way as Core (see [Supported harnesses](../harnessdeck/README.md#supported-harnesses)). Control never stores harness credentials. It can optionally read a DeepSeek provider from your [OpenCode config](docs/reference.md#reuse-deepseek-credentials-from-opencode) at startup.
+Real harnesses work the same way as Core — install and sign in once (see [Supported harnesses](../harnessdeck/README.md#supported-harnesses)). Control never stores harness credentials. Optional: read a DeepSeek provider from your [OpenCode config](docs/reference.md#reuse-deepseek-credentials-from-opencode) at startup.
 
-### Or embed it in Python
+## Build with Control
+
+Control is API-first: everything the dashboard can do is available over HTTP and Python, plus the things a UI should not do — batch submissions, policy-driven approvals, event streams into your own tooling, and in-process embedding.
 
 ```python
 import asyncio
@@ -142,69 +96,35 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Use `ControlServer` instead to start the HTTP API and dashboard from Python.
+From HTTP, the common calls are `POST /api/tasks` to submit work, `GET /api/events/stream` for live events, `POST /api/approvals/{id}/resolve` to allow or deny, `POST /api/tasks/{id}/resume` to continue from a checkpoint, and `/api/schedules` or `/api/hooks/{id}` to start work automatically. `ControlServer` starts the HTTP API and dashboard from Python. [All endpoints](docs/reference.md#http-api).
 
-## Capabilities
+## How it works
 
-| Capability | What you get |
-|---|---|
-| **Task queue & workers** | SQLite-backed queue with 1–32 concurrent workers (default 2). Tasks are claimed in priority order, then oldest first. |
-| **Priority & retries** | Priority `-1000..1000` (higher first; the UI offers high/normal/low). `max_attempts` runs 1–10 (default 1); failed attempts re-queue automatically (no delay yet). |
-| **Approvals** | Pending approvals are saved and shown in the dashboard or returned by the API. Allow continues the turn; deny fails closed; stale approvals expire. |
-| **Checkpoints & resume** | A checkpoint is saved after each successful turn. Resume any finished task from its checkpoint with an optional new prompt. |
-| **Automations** | Fixed-interval schedules and webhook triggers, with pause/resume, run-now, and auto-pause if a schedule's harness or workspace disappears. |
-| **Skills & MCP per task** | Pass `SKILL.md` folders or inline skills and stdio/HTTP MCP servers per task; validated at submit and handed to Core. |
-| **Live events & totals** | Persisted events for tasks, tools, approvals, and checkpoints; a live SSE stream; tokens, harness-reported cost, and duration per task. |
-| **Auth & credentials** | Optional shared bearer token on `/api/*`. Harness accounts stay native; optional OpenCode DeepSeek import goes into the process environment only — never printed or stored. |
+<p align="center">
+  <img src="docs/assets/control-overview.svg" alt="HarnessDeck Control sits above HarnessDeck Core. Control is usable from a dashboard, HTTP API, or Python API and provides a task queue, workers, approvals, checkpoints, automations, and live events in one SQLite file; Core provides one Runtime API over Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock." width="100%">
+</p>
+
+Control owns the work: tasks, queue, workers, approvals, schedules, and their history in one SQLite database. Core owns the runtime across harnesses. Control calls Core's public API only — Core never imports Control.
 
 ## The human approval dashboard
-
-Included with Control, but not the integration surface. The dashboard is the optional console for the human moments: watch a run, allow or deny a tool call, and manage schedules and webhooks. It is a client of the same HTTP API — useful while developing, and for teams that want a shared place to unblock work. Drive Control from the HTTP or Python API in your own product.
 
 <p align="center">
   <img src="docs/assets/control-dashboard.png" alt="HarnessDeck Control dashboard with Board and Automations tabs, a task queue with priorities and retries, a live run showing queued, running, tool started, and approval needed events, and a Needs you approval card allowing or denying deploy(staging)." width="100%">
 </p>
 
-- **Board** — queue tasks (prompt, harness, workspace, priority, retries, skills/MCP), follow the live event stream, and answer approvals in **Needs you**.
-- **Automations** — fixed-interval schedules with **Run now** / **Pause** / **Resume**, and webhook triggers with copy-ready URLs.
-- **Live by default** — updates arrive over Server-Sent Events with automatic reconnect and a 15-second polling fallback.
+One client of the same HTTP API — for watching runs, allowing or denying tool calls, and managing schedules and webhooks. Builders drive Control from the HTTP or Python API; the dashboard is there when a person needs to step in.
 
 ## Examples
 
-Runnable scripts live in [`examples/`](examples/README.md):
-
-| Script | What it shows |
-|---|---|
-| [`quickstart.py`](examples/quickstart.py) | Submit one task, wait, and print its events. |
-| [`checkpoint_resume.py`](examples/checkpoint_resume.py) | Save a checkpoint, then resume the same task with a new prompt. |
-| [`approvals.py`](examples/approvals.py) | Two concurrent approval-gated tasks: allow staging, deny production. |
-| [`automations.py`](examples/automations.py) | Create a schedule and a webhook, trigger both, print their tasks. |
-| [`skills_mcp.py`](examples/skills_mcp.py) | Submit a task with an inline skill and a portable MCP server. |
-| [`dashboard_demo.py`](examples/dashboard_demo.py) | Seed demo data and serve the dashboard at `http://127.0.0.1:8787`. |
-| [`http_client.py`](examples/http_client.py) | Submit and poll a task over HTTP (supports `--token`). |
-
-```bash
-# From packages/harnessdeck-control
-python examples/quickstart.py
-python examples/checkpoint_resume.py
-python examples/approvals.py
-python examples/automations.py
-python examples/skills_mcp.py
-python examples/dashboard_demo.py --reset
-```
+Runnable scripts in [`examples/`](examples/README.md): [`quickstart`](examples/quickstart.py) · [`checkpoints`](examples/checkpoint_resume.py) · [`approvals`](examples/approvals.py) · [`automations`](examples/automations.py) · [`skills + MCP`](examples/skills_mcp.py) · [`dashboard demo`](examples/dashboard_demo.py) · [`HTTP client`](examples/http_client.py).
 
 ## Reference
 
-| Doc | What's inside |
-|---|---|
-| [Reference](docs/reference.md) | Every CLI flag, HTTP endpoint, credential import variable, schedule/webhook behavior, package layout, startup recovery, development checks, and the full list of current limits |
-| [Examples](examples/README.md) | Runnable scripts and live-harness tips |
-| [Two-layer architecture](../../docs/architecture.md) | Core vs Control responsibilities and dependency rules |
-| [HarnessDeck Core](../harnessdeck/README.md) | Runtime API, harness setup, and Core concepts |
+[Reference](docs/reference.md) — CLI flags, HTTP endpoints, credentials, automations, package layout, recovery, and limits · [Examples](examples/README.md) · [Two-layer architecture](../../docs/architecture.md) · [HarnessDeck Core](../harnessdeck/README.md)
 
 ## Status and limits
 
-**Local alpha MVP (v0.1.0).** Good for local development, demos, and single-team use on localhost. Not ready for production or multi-user deployment yet: no TLS, accounts, roles, distributed workers, cron/timezone schedules, retry backoff, or webhook signature verification; the only auth is a shared bearer token. See the [reference](docs/reference.md#not-yet-included) for the full list.
+**Local alpha MVP (v0.1.0).** Localhost only for now: no TLS, accounts, roles, distributed workers, cron/timezone schedules, retry backoff, or webhook signatures; shared bearer token only. [Full list](docs/reference.md#not-yet-included).
 
 ## License
 
