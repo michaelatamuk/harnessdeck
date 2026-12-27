@@ -245,6 +245,27 @@ async def test_priority_queue_claims_highest_priority_first(tmp_path: Path) -> N
     assert claimed == [high.id, normal.id, low.id]
 
 
+async def test_service_event_listener_receives_events(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    seen = []
+    listener = seen.append
+    service.add_event_listener(listener)
+    await service.start()
+    try:
+        task = await service.submit(
+            TaskRequest(prompt="hello listener", harness="mock", workspace=str(tmp_path))
+        )
+        done = await service.wait_for_task(task.id, timeout=10)
+        assert done.status is TaskStatus.COMPLETED
+        assert any(event.type == "task.completed" for event in seen)
+        service.remove_event_listener(listener)
+        count_before = len(seen)
+        service._emit(task.id, "test.after_remove", "ignored", {})
+        assert len(seen) == count_before
+    finally:
+        await service.stop()
+
+
 async def test_task_retries_until_success(tmp_path: Path) -> None:
     service = _service(tmp_path)
     calls = 0

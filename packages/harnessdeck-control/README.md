@@ -127,7 +127,9 @@ again from its saved checkpoint if one exists.
   DeepSeek provider at startup and configures openJiuwen and DeepSeek adapters
   through environment variables; no credentials are written or printed.
 - **HTTP API:** documented below; the dashboard is a static page served by the
-  same process and polls the API.
+  same process. It consumes Server-Sent Events from `/api/events/stream` with a
+  slow polling fallback (15 s) and automatic reconnect, so live runs and
+  Automations update as soon as the backend emits an event.
 
 ### Mock examples
 
@@ -163,6 +165,7 @@ All endpoints return JSON except the dashboard assets.
 | `GET` | `/api/approvals` | List approvals (optional `?status=pending&task_id=`) |
 | `POST` | `/api/approvals/{id}/resolve` | Resolve approval: `{"approved": true, "reason": "..."}` |
 | `GET` | `/api/events` | Events (optional `?task_id=&after_id=&limit=`) |
+| `GET` | `/api/events/stream` | Server-Sent Events stream of new events (optional `?task_id=&after_id=`); requires the bearer token when set |
 | `GET` / `POST` | `/api/schedules` | List or create schedules: `{"name": "...", "prompt": "...", "interval_seconds": 60, "harness": "mock", "workspace": ".", "instructions": "", "enabled": true}` |
 | `GET` / `DELETE` | `/api/schedules/{id}` | Read or delete one schedule |
 | `POST` | `/api/schedules/{id}/run` | Enqueue one task immediately |
@@ -242,7 +245,8 @@ wheel, installs it, then tests Control against it.
 - Distributed or multi-host workers, retry backoff/delays, or dead-letter queues
 - Cron expressions, timezone-aware schedules, or catch-up runs for missed schedules
 - Webhook signature verification, rate limits, or auth independent of the server bearer token
-- SSE/WebSocket push (the dashboard polls every 1.5 s)
+- WebSocket push or multi-client fan-out tuning (SSE with keepalives and automatic
+  browser reconnect is implemented; the dashboard also polls every 15 s as a fallback)
 - Pluggable host tools, per-task MCP servers, skills, or model configuration
 - Cost pricing tables or multi-currency aggregation (only harness-reported
   `cost_micros`/`currency` is stored)

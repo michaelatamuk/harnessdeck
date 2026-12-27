@@ -25,7 +25,7 @@ HarnessDeck gives you one way to run agents across Claude Code, Codex, DeepSeek,
 | Layer | What it is | Use it when |
 |---|---|---|
 | **[HarnessDeck Core](packages/harnessdeck/README.md)** — `harnessdeck` | Python runtime library: one Runtime API over five harness adapters, with streaming events, host tools, MCP, skills, approvals, and checkpoints. | You are building your own app or product. Embed Core directly and keep your own UI, queue, and storage. |
-| **[HarnessDeck Control](packages/harnessdeck-control/README.md)** — `harnessdeck-control` | Management layer above Core: SQLite task queue with priorities/retries and worker pool, cancellation, approval inbox, live run events, checkpoints/resume, schedules and webhook triggers, usage/cost totals, optional bearer auth, OpenCode credential import, runnable examples, and a local dashboard/HTTP API. **Local alpha MVP.** | Your team wants a shared control room while still using each member's own harness accounts. |
+| **[HarnessDeck Control](packages/harnessdeck-control/README.md)** — `harnessdeck-control` | Management layer above Core: SQLite task queue with priorities/retries and worker pool, cancellation, approval inbox, SSE live events, checkpoints/resume, schedules and webhook triggers, usage/cost totals, optional bearer auth, OpenCode credential import, runnable examples, and a local dashboard/HTTP API. **Local alpha MVP.** | Your team wants a shared control room while still using each member's own harness accounts. |
 
 ```text
 Your app / team UI

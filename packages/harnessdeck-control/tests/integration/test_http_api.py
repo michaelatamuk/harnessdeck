@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -156,6 +157,43 @@ def test_http_api_approval_flow(tmp_path: Path) -> None:
         assert detail["status"] == "completed"
         assert detail["result_text"] is not None
         assert "deployed to staging" in detail["result_text"]
+
+
+def test_http_api_event_stream_pushes_events(tmp_path: Path) -> None:
+    with ControlServer(db_path=tmp_path / "sse.db", port=0) as server:
+        connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+        connection.request("GET", "/api/events/stream")
+        response = connection.getresponse()
+        assert response.status == 200
+        assert (response.getheader("Content-Type") or "").startswith("text/event-stream")
+        try:
+            status, created = _request(
+                f"{server.base_url}/api/tasks",
+                method="POST",
+                payload={"prompt": "hello sse", "harness": "mock", "workspace": str(tmp_path)},
+            )
+            assert status == 201
+            found: dict[str, Any] | None = None
+            seen_lines: list[str] = []
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                line = response.readline()
+                if not line:
+                    break
+                text = line.decode("utf-8").strip()
+                if not text:
+                    continue
+                seen_lines.append(text)
+                if text.startswith("data:"):
+                    payload = json.loads(text[5:].strip())
+                    if payload.get("type") == "task.completed":
+                        found = payload
+                        break
+            assert found is not None, seen_lines
+            assert found["task_id"] == created["id"]
+            assert found["message"] == "Task completed"
+        finally:
+            connection.close()
 
 
 def test_http_api_bearer_auth_and_non_loopback_guard(tmp_path: Path) -> None:

@@ -1,5 +1,7 @@
 const TOKEN_KEY = "harnessdeck_control_token";
 let authToken = window.localStorage.getItem(TOKEN_KEY) || "";
+let eventController = null;
+let refreshTimer = null;
 
 const state = {
   tasks: [],
@@ -434,6 +436,63 @@ function setConnection(ok, message) {
   els.connection.classList.toggle("offline", !ok);
 }
 
+function scheduleRefresh() {
+  if (refreshTimer) return;
+  refreshTimer = window.setTimeout(() => {
+    refreshTimer = null;
+    refreshAll();
+  }, 80);
+}
+
+async function connectEvents() {
+  if (eventController) eventController.abort();
+  const controller = new AbortController();
+  eventController = controller;
+  try {
+    const headers = authToken ? { Authorization: `Bearer ${authToken}` } : {};
+    const response = await fetch("/api/events/stream", { headers, signal: controller.signal });
+    if (response.status === 401) {
+      controller.abort();
+      showAuth();
+      setConnection(false, "API token required");
+      return;
+    }
+    if (!response.ok || !response.body) {
+      throw new Error(`events stream HTTP ${response.status}`);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let index = buffer.indexOf("\n\n");
+      while (index >= 0) {
+        const block = buffer.slice(0, index);
+        buffer = buffer.slice(index + 2);
+        for (const line of block.split("\n")) {
+          if (!line.startsWith("data:")) continue;
+          try {
+            JSON.parse(line.slice(5).trim());
+            scheduleRefresh();
+          } catch (err) {
+            // Ignore malformed keepalive or partial frames.
+          }
+        }
+        index = buffer.indexOf("\n\n");
+      }
+    }
+  } catch (err) {
+    if (controller.signal.aborted) return;
+  } finally {
+    if (eventController === controller) {
+      eventController = null;
+      if (!controller.signal.aborted) window.setTimeout(connectEvents, 2000);
+    }
+  }
+}
+
 async function refreshAll() {
   if (state.refreshing) return;
   state.refreshing = true;
@@ -490,6 +549,7 @@ els.tokenSave.addEventListener("click", async () => {
   }
   els.authBox.classList.add("hidden");
   await refreshAll();
+  connectEvents();
 });
 
 els.tokenInput.addEventListener("keydown", async (event) => {
@@ -590,7 +650,8 @@ async function init() {
   applyView(viewFromHash());
   await loadHarnesses();
   await refreshAll();
-  setInterval(refreshAll, 1500);
+  connectEvents();
+  setInterval(refreshAll, 15000);
 }
 
 init();

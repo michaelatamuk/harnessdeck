@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import queue
 import threading
 from collections.abc import Coroutine
 from contextlib import suppress
@@ -154,6 +155,9 @@ class ControlServer:
         self._loop_thread: threading.Thread | None = None
         self._httpd: _ControlHTTPServer | None = None
         self._http_thread: threading.Thread | None = None
+        self._subscribers: set[queue.Queue[dict[str, Any]]] = set()
+        self._subscribers_lock = threading.Lock()
+        self._running = False
 
     @property
     def base_url(self) -> str:
@@ -162,6 +166,28 @@ class ControlServer:
     @property
     def auth_required(self) -> bool:
         return self._token is not None
+
+    @property
+    def running(self) -> bool:
+        return self._running
+
+    def subscribe_events(self) -> queue.Queue[dict[str, Any]]:
+        subscriber: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=1000)
+        with self._subscribers_lock:
+            self._subscribers.add(subscriber)
+        return subscriber
+
+    def unsubscribe_events(self, subscriber: queue.Queue[dict[str, Any]]) -> None:
+        with self._subscribers_lock:
+            self._subscribers.discard(subscriber)
+
+    def _broadcast_event(self, event: EventRecord) -> None:
+        payload = _event_dict(event)
+        with self._subscribers_lock:
+            subscribers = list(self._subscribers)
+        for subscriber in subscribers:
+            with suppress(queue.Full):
+                subscriber.put_nowait(payload)
 
     def is_authorized(self, authorization: str | None) -> bool:
         """Check an Authorization header against the configured bearer token."""
@@ -189,10 +215,12 @@ class ControlServer:
         )
         self._loop_thread.start()
         self.call(self.service.start())
+        self.service.add_event_listener(self._broadcast_event)
         httpd = _ControlHTTPServer((self.host, self._requested_port), _ControlRequestHandler)
         httpd.control_server = self
         self._httpd = httpd
         self.port = int(httpd.server_address[1])
+        self._running = True
         self._http_thread = threading.Thread(
             target=httpd.serve_forever,
             name="harnessdeck-control-http",
@@ -204,6 +232,8 @@ class ControlServer:
     def stop(self) -> None:
         """Stop the HTTP server, worker, and event loop."""
 
+        self._running = False
+        self.service.remove_event_listener(self._broadcast_event)
         httpd = self._httpd
         self._httpd = None
         if httpd is not None:
@@ -408,6 +438,9 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             ]
             self._send_json(200, {"events": events})
             return
+        if path == "/api/events/stream":
+            self._handle_event_stream(query)
+            return
         if path == "/api/schedules":
             schedules = [_schedule_dict(item) for item in self.control.service.list_schedules()]
             self._send_json(200, {"schedules": schedules})
@@ -429,6 +462,49 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, _webhook_dict(webhook))
                 return
         raise NotFoundError(f"not found: {path}")
+
+    def _handle_event_stream(self, query: dict[str, list[str]]) -> None:
+        task_id = _query_one(query, "task_id")
+        after_id = _query_int(query, "after_id", default=0, minimum=0, maximum=10**12)
+        control = self.control
+        subscriber = control.subscribe_events()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.flush()
+            last_id = after_id
+
+            def write_event(payload: dict[str, Any]) -> bool:
+                nonlocal last_id
+                event_id = int(payload.get("id", 0))
+                if event_id <= last_id:
+                    return True
+                if task_id is not None and payload.get("task_id") != task_id:
+                    return True
+                last_id = event_id
+                data = json.dumps(payload, default=str)
+                self.wfile.write(f"id: {event_id}\ndata: {data}\n\n".encode())
+                self.wfile.flush()
+                return True
+
+            for event in control.service.list_events(
+                task_id=task_id, after_id=after_id, limit=1000
+            ):
+                write_event(_event_dict(event))
+            while control.running:
+                try:
+                    payload = subscriber.get(timeout=1.0)
+                except queue.Empty:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    continue
+                write_event(payload)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
+        finally:
+            control.unsubscribe_events(subscriber)
 
     # ------------------------------------------------------------------
     # POST

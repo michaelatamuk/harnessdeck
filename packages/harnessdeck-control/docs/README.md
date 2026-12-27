@@ -8,7 +8,8 @@ Implemented in the local alpha MVP:
   worker pool (default 2), and cancellation (including approval expiry)
 - approval inbox persisted in SQLite and exposed through the dashboard/HTTP API
 - checkpoint save and resume for completed, failed, or cancelled tasks
-- task/tool/approval/checkpoint events for live runs and audit
+- task/tool/approval/checkpoint events for live runs and audit, pushed to the
+  dashboard over Server-Sent Events (`/api/events/stream`)
 - fixed-interval schedules and webhook triggers (`/api/hooks/{id}`)
 - token, harness-reported cost, and duration totals per task
 - optional shared bearer-token auth and OpenCode DeepSeek provider import

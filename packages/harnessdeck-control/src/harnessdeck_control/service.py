@@ -8,7 +8,7 @@ import json
 import math
 import secrets
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -115,7 +115,18 @@ class ControlService:
         self._cancel_requested: set[str] = set()
         self._stopping = False
         self._pending_approvals: dict[str, asyncio.Future[ApprovalResponse]] = {}
+        self._event_listeners: list[Callable[[EventRecord], None]] = []
         self.recovered = self.store.recover_interrupted(_utc_now())
+
+    def add_event_listener(self, listener: Callable[[EventRecord], None]) -> None:
+        """Register a callback invoked for each newly persisted event."""
+
+        if listener not in self._event_listeners:
+            self._event_listeners.append(listener)
+
+    def remove_event_listener(self, listener: Callable[[EventRecord], None]) -> None:
+        with suppress(ValueError):
+            self._event_listeners.remove(listener)
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -909,7 +920,12 @@ class ControlService:
         message: str,
         data: Mapping[str, Any],
     ) -> EventRecord:
-        return self.store.add_event(task_id, event_type, message, data, _utc_now())
+        event = self.store.add_event(task_id, event_type, message, data, _utc_now())
+        for listener in list(self._event_listeners):
+            # Listener failures must never break the worker or scheduler.
+            with suppress(Exception):
+                listener(event)
+        return event
 
 
 __all__ = ["ControlService"]
