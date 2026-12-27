@@ -14,8 +14,10 @@ from ..domain import (
     ApprovalRecord,
     ApprovalStatus,
     EventRecord,
+    Schedule,
     Task,
     TaskStatus,
+    Webhook,
 )
 
 _SCHEMA = """
@@ -59,10 +61,39 @@ CREATE TABLE IF NOT EXISTS events (
     data_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS schedules (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    workspace TEXT NOT NULL,
+    instructions TEXT NOT NULL,
+    interval_seconds REAL NOT NULL,
+    enabled INTEGER NOT NULL,
+    next_run_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_run_at TEXT,
+    last_task_id TEXT
+);
+CREATE TABLE IF NOT EXISTS webhooks (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    workspace TEXT NOT NULL,
+    instructions TEXT NOT NULL,
+    enabled INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_triggered_at TEXT,
+    last_task_id TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_approvals_task ON approvals(task_id);
 CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status);
 CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id, id);
+CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(enabled, next_run_at);
 """
 
 
@@ -120,6 +151,40 @@ def _event_from_row(row: sqlite3.Row) -> EventRecord:
         message=str(row["message"]),
         data=_decode_json_object(str(row["data_json"])),
         created_at=str(row["created_at"]),
+    )
+
+
+def _schedule_from_row(row: sqlite3.Row) -> Schedule:
+    return Schedule(
+        id=str(row["id"]),
+        name=str(row["name"]),
+        prompt=str(row["prompt"]),
+        harness=str(row["harness"]),
+        workspace=str(row["workspace"]),
+        instructions=str(row["instructions"]),
+        interval_seconds=float(row["interval_seconds"]),
+        enabled=bool(row["enabled"]),
+        next_run_at=str(row["next_run_at"]),
+        created_at=str(row["created_at"]),
+        updated_at=str(row["updated_at"]),
+        last_run_at=row["last_run_at"],
+        last_task_id=row["last_task_id"],
+    )
+
+
+def _webhook_from_row(row: sqlite3.Row) -> Webhook:
+    return Webhook(
+        id=str(row["id"]),
+        name=str(row["name"]),
+        prompt=str(row["prompt"]),
+        harness=str(row["harness"]),
+        workspace=str(row["workspace"]),
+        instructions=str(row["instructions"]),
+        enabled=bool(row["enabled"]),
+        created_at=str(row["created_at"]),
+        updated_at=str(row["updated_at"]),
+        last_triggered_at=row["last_triggered_at"],
+        last_task_id=row["last_task_id"],
     )
 
 
@@ -472,6 +537,179 @@ class SQLiteStore:
                 values,
             ).fetchall()
         return [_event_from_row(row) for row in rows]
+
+    # ------------------------------------------------------------------
+    # Schedules
+    # ------------------------------------------------------------------
+
+    def create_schedule(self, schedule: Schedule) -> Schedule:
+        with closing(self._connect()) as connection:
+            connection.execute(
+                """
+                INSERT INTO schedules (
+                    id, name, prompt, harness, workspace, instructions, interval_seconds,
+                    enabled, next_run_at, created_at, updated_at, last_run_at, last_task_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    schedule.id,
+                    schedule.name,
+                    schedule.prompt,
+                    schedule.harness,
+                    schedule.workspace,
+                    schedule.instructions,
+                    schedule.interval_seconds,
+                    int(schedule.enabled),
+                    schedule.next_run_at,
+                    schedule.created_at,
+                    schedule.updated_at,
+                    schedule.last_run_at,
+                    schedule.last_task_id,
+                ),
+            )
+            connection.commit()
+        return schedule
+
+    def get_schedule(self, schedule_id: str) -> Schedule | None:
+        with closing(self._connect()) as connection:
+            row = connection.execute(
+                "SELECT * FROM schedules WHERE id = ?", (schedule_id,)
+            ).fetchone()
+        return _schedule_from_row(row) if row is not None else None
+
+    def list_schedules(self, *, enabled: bool | None = None) -> list[Schedule]:
+        values: list[Any] = []
+        where = ""
+        if enabled is not None:
+            where = " WHERE enabled = ?"
+            values.append(int(enabled))
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                f"SELECT * FROM schedules{where} ORDER BY created_at DESC, id DESC", values
+            ).fetchall()
+        return [_schedule_from_row(row) for row in rows]
+
+    def due_schedules(self, now: str) -> list[Schedule]:
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM schedules
+                WHERE enabled = 1 AND next_run_at <= ?
+                ORDER BY next_run_at ASC, id ASC
+                """,
+                (now,),
+            ).fetchall()
+        return [_schedule_from_row(row) for row in rows]
+
+    def update_schedule(self, schedule: Schedule) -> None:
+        with closing(self._connect()) as connection:
+            connection.execute(
+                """
+                UPDATE schedules SET
+                    name = ?, prompt = ?, harness = ?, workspace = ?, instructions = ?,
+                    interval_seconds = ?, enabled = ?, next_run_at = ?, created_at = ?,
+                    updated_at = ?, last_run_at = ?, last_task_id = ?
+                WHERE id = ?
+                """,
+                (
+                    schedule.name,
+                    schedule.prompt,
+                    schedule.harness,
+                    schedule.workspace,
+                    schedule.instructions,
+                    schedule.interval_seconds,
+                    int(schedule.enabled),
+                    schedule.next_run_at,
+                    schedule.created_at,
+                    schedule.updated_at,
+                    schedule.last_run_at,
+                    schedule.last_task_id,
+                    schedule.id,
+                ),
+            )
+            connection.commit()
+
+    def delete_schedule(self, schedule_id: str) -> bool:
+        with closing(self._connect()) as connection:
+            cursor = connection.execute("DELETE FROM schedules WHERE id = ?", (schedule_id,))
+            connection.commit()
+        return cursor.rowcount == 1
+
+    # ------------------------------------------------------------------
+    # Webhooks
+    # ------------------------------------------------------------------
+
+    def create_webhook(self, webhook: Webhook) -> Webhook:
+        with closing(self._connect()) as connection:
+            connection.execute(
+                """
+                INSERT INTO webhooks (
+                    id, name, prompt, harness, workspace, instructions, enabled,
+                    created_at, updated_at, last_triggered_at, last_task_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    webhook.id,
+                    webhook.name,
+                    webhook.prompt,
+                    webhook.harness,
+                    webhook.workspace,
+                    webhook.instructions,
+                    int(webhook.enabled),
+                    webhook.created_at,
+                    webhook.updated_at,
+                    webhook.last_triggered_at,
+                    webhook.last_task_id,
+                ),
+            )
+            connection.commit()
+        return webhook
+
+    def get_webhook(self, webhook_id: str) -> Webhook | None:
+        with closing(self._connect()) as connection:
+            row = connection.execute(
+                "SELECT * FROM webhooks WHERE id = ?", (webhook_id,)
+            ).fetchone()
+        return _webhook_from_row(row) if row is not None else None
+
+    def list_webhooks(self) -> list[Webhook]:
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT * FROM webhooks ORDER BY created_at DESC, id DESC"
+            ).fetchall()
+        return [_webhook_from_row(row) for row in rows]
+
+    def update_webhook(self, webhook: Webhook) -> None:
+        with closing(self._connect()) as connection:
+            connection.execute(
+                """
+                UPDATE webhooks SET
+                    name = ?, prompt = ?, harness = ?, workspace = ?, instructions = ?,
+                    enabled = ?, created_at = ?, updated_at = ?, last_triggered_at = ?,
+                    last_task_id = ?
+                WHERE id = ?
+                """,
+                (
+                    webhook.name,
+                    webhook.prompt,
+                    webhook.harness,
+                    webhook.workspace,
+                    webhook.instructions,
+                    int(webhook.enabled),
+                    webhook.created_at,
+                    webhook.updated_at,
+                    webhook.last_triggered_at,
+                    webhook.last_task_id,
+                    webhook.id,
+                ),
+            )
+            connection.commit()
+
+    def delete_webhook(self, webhook_id: str) -> bool:
+        with closing(self._connect()) as connection:
+            cursor = connection.execute("DELETE FROM webhooks WHERE id = ?", (webhook_id,))
+            connection.commit()
+        return cursor.rowcount == 1
 
 
 __all__ = ["SQLiteStore"]

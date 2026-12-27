@@ -10,11 +10,15 @@ from .domain import (
     ControlError,
     EventRecord,
     NotFoundError,
+    Schedule,
+    ScheduleRequest,
     Task,
     TaskRequest,
     TaskResult,
     TaskStatus,
     ValidationError,
+    Webhook,
+    WebhookRequest,
 )
 from .executor import ExecutionOutcome, TaskExecutor
 from .service import ControlService
@@ -31,11 +35,15 @@ __all__ = [
     "ExecutionOutcome",
     "NotFoundError",
     "SQLiteStore",
+    "Schedule",
+    "ScheduleRequest",
     "Task",
     "TaskExecutor",
     "TaskRequest",
     "TaskResult",
     "TaskStatus",
     "ValidationError",
+    "Webhook",
+    "WebhookRequest",
     "__version__",
 ]

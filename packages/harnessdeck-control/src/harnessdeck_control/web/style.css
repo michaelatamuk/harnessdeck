@@ -69,6 +69,27 @@ h2 { margin: 0; font-size: 15px; }
   padding: 18px;
   min-width: 0;
 }
+.panel.wide { grid-column: 1 / -1; }
+.automations-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.automations-grid h3 { margin: 0 0 8px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.automation-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.auto-card {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.auto-card.disabled { opacity: 0.72; }
+.auto-card .hook-url {
+  margin-top: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.auto-card .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.auto-card .actions button { padding: 5px 9px; font-size: 11px; }
+.auto-card .actions button.danger { color: var(--orange); border-color: var(--orange); }
 
 .panel-head {
   display: flex;
@@ -236,6 +257,9 @@ footer { padding: 8px 32px 22px; text-align: center; color: var(--dim); font-siz
 
 @media (max-width: 1100px) {
   .layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 800px) {
+  .automations-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
   .topbar { padding: 18px 16px 4px; flex-direction: column; align-items: flex-start; }

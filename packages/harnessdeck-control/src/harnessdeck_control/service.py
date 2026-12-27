@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+import math
+import secrets
 import uuid
 from collections.abc import Mapping
 from contextlib import suppress
@@ -31,10 +33,14 @@ from .domain import (
     ConflictError,
     EventRecord,
     NotFoundError,
+    Schedule,
+    ScheduleRequest,
     Task,
     TaskRequest,
     TaskStatus,
     ValidationError,
+    Webhook,
+    WebhookRequest,
 )
 from .executor import ExecutionOutcome, TaskExecutor
 from .store import SQLiteStore
@@ -86,15 +92,25 @@ class ControlService:
         *,
         runtime: Runtime | None = None,
         workers: int = 2,
+        scheduler_poll_seconds: float = 0.5,
     ) -> None:
         if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1 or workers > 32:
             raise ValidationError("workers must be an integer between 1 and 32")
+        if (
+            isinstance(scheduler_poll_seconds, bool)
+            or not isinstance(scheduler_poll_seconds, (int, float))
+            or not math.isfinite(float(scheduler_poll_seconds))
+            or float(scheduler_poll_seconds) <= 0
+        ):
+            raise ValidationError("scheduler_poll_seconds must be a positive number")
         self.store = SQLiteStore(db_path)
         self._runtime = runtime if runtime is not None else Runtime()
         self._executor = TaskExecutor(self._runtime)
         self.workers = workers
+        self.scheduler_poll_seconds = float(scheduler_poll_seconds)
         self._wake: asyncio.Event | None = None
         self._worker_tasks: list[asyncio.Task[None]] = []
+        self._scheduler_task: asyncio.Task[None] | None = None
         self._active_runs: dict[str, asyncio.Task[None]] = {}
         self._cancel_requested: set[str] = set()
         self._stopping = False
@@ -106,7 +122,7 @@ class ControlService:
     # ------------------------------------------------------------------
 
     async def start(self) -> None:
-        """Start the worker pool."""
+        """Start the worker pool and scheduler loop."""
 
         if self._worker_tasks:
             return
@@ -119,9 +135,13 @@ class ControlService:
             )
             for index in range(self.workers)
         ]
+        self._scheduler_task = asyncio.create_task(
+            self._scheduler_loop(),
+            name="harnessdeck-control-scheduler",
+        )
 
     async def stop(self) -> None:
-        """Stop workers, interrupt active tasks, and expire pending approvals."""
+        """Stop workers, the scheduler, active tasks, and pending approvals."""
 
         self._stopping = True
         if self._wake is not None:
@@ -134,8 +154,15 @@ class ControlService:
         self._worker_tasks = []
         for worker in workers:
             worker.cancel()
-        if workers:
-            await asyncio.gather(*workers, return_exceptions=True)
+        scheduler = self._scheduler_task
+        self._scheduler_task = None
+        if scheduler is not None:
+            scheduler.cancel()
+        pending: list[asyncio.Task[Any]] = [*workers]
+        if scheduler is not None:
+            pending.append(scheduler)
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
         for future in list(self._pending_approvals.values()):
             if not future.done():
                 future.cancel()
@@ -213,32 +240,191 @@ class ControlService:
     # Commands
     # ------------------------------------------------------------------
 
-    async def submit(self, request: TaskRequest) -> Task:
-        """Create and enqueue a new task."""
-
+    def _validate_target(self, harness: str, workspace: str) -> str:
         try:
-            self._runtime.info(request.harness)
+            self._runtime.info(harness)
         except HarnessNotFoundError:
-            raise ValidationError(f"unknown harness: {request.harness!r}") from None
-        workspace = Path(request.workspace).expanduser().resolve()
-        if not workspace.is_dir():
-            raise ValidationError(f"workspace does not exist: {request.workspace!r}")
+            raise ValidationError(f"unknown harness: {harness!r}") from None
+        resolved = Path(workspace).expanduser().resolve()
+        if not resolved.is_dir():
+            raise ValidationError(f"workspace does not exist: {workspace!r}")
+        return str(resolved)
+
+    def _enqueue_task(
+        self,
+        request: TaskRequest,
+        *,
+        source: str = "manual",
+        extra: Mapping[str, Any] | None = None,
+    ) -> Task:
+        workspace = self._validate_target(request.harness, request.workspace)
         now = _utc_now()
         task = Task(
             id=uuid.uuid4().hex[:12],
             title=request.title or _derive_title(request.prompt),
             prompt=request.prompt,
             harness=request.harness,
-            workspace=str(workspace),
+            workspace=workspace,
             instructions=request.instructions,
             status=TaskStatus.QUEUED,
             created_at=now,
             updated_at=now,
         )
         self.store.create_task(task)
-        self._emit(task.id, "task.queued", f"Queued on {task.harness}", {"harness": task.harness})
+        data: dict[str, Any] = {"harness": task.harness, "source": source}
+        if extra:
+            data.update(extra)
+        self._emit(task.id, "task.queued", f"Queued on {task.harness}", data)
         self._notify()
         return task
+
+    async def submit(self, request: TaskRequest) -> Task:
+        """Create and enqueue a new task."""
+
+        return self._enqueue_task(request, source="manual")
+
+    # ------------------------------------------------------------------
+    # Schedules
+    # ------------------------------------------------------------------
+
+    def list_schedules(self) -> list[Schedule]:
+        return self.store.list_schedules()
+
+    def get_schedule(self, schedule_id: str) -> Schedule:
+        schedule = self.store.get_schedule(schedule_id)
+        if schedule is None:
+            raise NotFoundError(f"schedule not found: {schedule_id}")
+        return schedule
+
+    async def create_schedule(self, request: ScheduleRequest) -> Schedule:
+        """Create a fixed-interval schedule (first run after one interval)."""
+
+        workspace = self._validate_target(request.harness, request.workspace)
+        now_dt = dt.datetime.now(dt.UTC)
+        now = now_dt.isoformat(timespec="seconds")
+        next_run = (now_dt + dt.timedelta(seconds=request.interval_seconds)).isoformat(
+            timespec="seconds"
+        )
+        schedule = Schedule(
+            id=uuid.uuid4().hex[:12],
+            name=request.name or _derive_title(request.prompt),
+            prompt=request.prompt,
+            harness=request.harness,
+            workspace=workspace,
+            instructions=request.instructions,
+            interval_seconds=request.interval_seconds,
+            enabled=request.enabled,
+            next_run_at=next_run,
+            created_at=now,
+            updated_at=now,
+        )
+        self.store.create_schedule(schedule)
+        return schedule
+
+    async def run_schedule_now(self, schedule_id: str) -> Task:
+        """Enqueue one task from a schedule immediately."""
+
+        schedule = self.get_schedule(schedule_id)
+        task = self._enqueue_task(
+            TaskRequest(
+                prompt=schedule.prompt,
+                harness=schedule.harness,
+                workspace=schedule.workspace,
+                instructions=schedule.instructions,
+                title=schedule.name,
+            ),
+            source="schedule",
+            extra={"schedule_id": schedule.id},
+        )
+        now = _utc_now()
+        self.store.update_schedule(
+            replace(schedule, last_run_at=now, last_task_id=task.id, updated_at=now)
+        )
+        return task
+
+    async def set_schedule_enabled(self, schedule_id: str, enabled: bool) -> Schedule:
+        schedule = self.get_schedule(schedule_id)
+        now_dt = dt.datetime.now(dt.UTC)
+        now = now_dt.isoformat(timespec="seconds")
+        next_run = (
+            (now_dt + dt.timedelta(seconds=schedule.interval_seconds)).isoformat(timespec="seconds")
+            if enabled
+            else schedule.next_run_at
+        )
+        updated = replace(schedule, enabled=enabled, next_run_at=next_run, updated_at=now)
+        self.store.update_schedule(updated)
+        return updated
+
+    async def delete_schedule(self, schedule_id: str) -> None:
+        if not self.store.delete_schedule(schedule_id):
+            raise NotFoundError(f"schedule not found: {schedule_id}")
+
+    # ------------------------------------------------------------------
+    # Webhooks
+    # ------------------------------------------------------------------
+
+    def list_webhooks(self) -> list[Webhook]:
+        return self.store.list_webhooks()
+
+    def get_webhook(self, webhook_id: str) -> Webhook:
+        webhook = self.store.get_webhook(webhook_id)
+        if webhook is None:
+            raise NotFoundError(f"webhook not found: {webhook_id}")
+        return webhook
+
+    async def create_webhook(self, request: WebhookRequest) -> Webhook:
+        workspace = self._validate_target(request.harness, request.workspace)
+        now = _utc_now()
+        webhook = Webhook(
+            id=secrets.token_hex(10),
+            name=request.name or _derive_title(request.prompt),
+            prompt=request.prompt,
+            harness=request.harness,
+            workspace=workspace,
+            instructions=request.instructions,
+            enabled=request.enabled,
+            created_at=now,
+            updated_at=now,
+        )
+        self.store.create_webhook(webhook)
+        return webhook
+
+    async def set_webhook_enabled(self, webhook_id: str, enabled: bool) -> Webhook:
+        webhook = self.get_webhook(webhook_id)
+        updated = replace(webhook, enabled=enabled, updated_at=_utc_now())
+        self.store.update_webhook(updated)
+        return updated
+
+    async def trigger_webhook(self, webhook_id: str, payload: Any = None) -> Task:
+        """Create a task from a webhook template, appending any trigger payload."""
+
+        webhook = self.get_webhook(webhook_id)
+        if not webhook.enabled:
+            raise ConflictError("webhook is disabled")
+        prompt = webhook.prompt
+        if payload is not None and payload != {}:
+            rendered = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+            prompt = f"{prompt}\n\nTrigger payload:\n{rendered}"
+        task = self._enqueue_task(
+            TaskRequest(
+                prompt=prompt,
+                harness=webhook.harness,
+                workspace=webhook.workspace,
+                instructions=webhook.instructions,
+                title=webhook.name,
+            ),
+            source="webhook",
+            extra={"webhook_id": webhook.id},
+        )
+        now = _utc_now()
+        self.store.update_webhook(
+            replace(webhook, last_triggered_at=now, last_task_id=task.id, updated_at=now)
+        )
+        return task
+
+    async def delete_webhook(self, webhook_id: str) -> None:
+        if not self.store.delete_webhook(webhook_id):
+            raise NotFoundError(f"webhook not found: {webhook_id}")
 
     async def resume_task(self, task_id: str, prompt: str | None = None) -> Task:
         """Re-queue a task from its saved checkpoint, optionally with a new prompt."""
@@ -366,6 +552,49 @@ class ControlService:
     def _notify(self) -> None:
         if self._wake is not None:
             self._wake.set()
+
+    async def _scheduler_loop(self) -> None:
+        while not self._stopping:
+            try:
+                await self._tick_schedules()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # A scheduler tick failure must not kill the Control service.
+                pass
+            await asyncio.sleep(self.scheduler_poll_seconds)
+
+    async def _tick_schedules(self) -> None:
+        now = _utc_now()
+        for schedule in self.store.due_schedules(now):
+            try:
+                task = self._enqueue_task(
+                    TaskRequest(
+                        prompt=schedule.prompt,
+                        harness=schedule.harness,
+                        workspace=schedule.workspace,
+                        instructions=schedule.instructions,
+                        title=schedule.name,
+                    ),
+                    source="schedule",
+                    extra={"schedule_id": schedule.id},
+                )
+            except ValidationError:
+                # The target disappeared (workspace/harness); pause loudly instead of spinning.
+                self.store.update_schedule(replace(schedule, enabled=False, updated_at=now))
+                continue
+            next_run = (
+                dt.datetime.now(dt.UTC) + dt.timedelta(seconds=schedule.interval_seconds)
+            ).isoformat(timespec="seconds")
+            self.store.update_schedule(
+                replace(
+                    schedule,
+                    last_run_at=now,
+                    last_task_id=task.id,
+                    next_run_at=next_run,
+                    updated_at=now,
+                )
+            )
 
     async def _worker_loop(self, index: int) -> None:
         _ = index

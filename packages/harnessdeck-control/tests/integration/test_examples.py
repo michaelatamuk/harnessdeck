@@ -46,6 +46,14 @@ def test_approvals_example(tmp_path: Path) -> None:
     assert "Tool denied: deploy" in result.stdout
 
 
+def test_automations_example(tmp_path: Path) -> None:
+    result = _run_example("automations.py", "--db", str(tmp_path / "automations.db"))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "schedule task: completed" in result.stdout
+    assert "webhook task: completed" in result.stdout
+    assert "TCK-1042" in result.stdout
+
+
 def test_dashboard_demo_seed_only(tmp_path: Path) -> None:
     result = _run_example(
         "dashboard_demo.py",

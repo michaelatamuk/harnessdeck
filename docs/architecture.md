@@ -40,13 +40,13 @@ Control is the optional management layer built on Core's public API. It owns:
 
 Current status: **local alpha MVP** — SQLite task queue, configurable worker
 pool (default 2), task cancellation, approval inbox, checkpoint save/resume,
-task/tool/approval events, token/cost/duration totals, optional shared
-bearer-token auth, optional runtime import of DeepSeek provider credentials
-from an OpenCode JSONC config, stdlib HTTP API, a static browser dashboard
-(`hd-control serve`), and runnable examples under
-`packages/harnessdeck-control/examples/`. TLS, multi-user accounts/RBAC,
-distributed workers, schedules/webhooks, SSE push, and pluggable host tools are
-not implemented yet. See the
+task/tool/approval events, fixed-interval schedules and webhook triggers,
+token/cost/duration totals, optional shared bearer-token auth, optional runtime
+import of DeepSeek provider credentials from an OpenCode JSONC config, stdlib
+HTTP API, a static browser dashboard (`hd-control serve`) with an Automations
+panel, and runnable examples under `packages/harnessdeck-control/examples/`.
+TLS, multi-user accounts/RBAC, distributed workers, cron/timezone schedules,
+SSE push, and pluggable host tools are not implemented yet. See the
 [Control README](../packages/harnessdeck-control/README.md).
 
 ## Dependency rule

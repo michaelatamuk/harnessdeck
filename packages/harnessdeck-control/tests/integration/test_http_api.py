@@ -176,6 +176,93 @@ def test_http_api_bearer_auth_and_non_loopback_guard(tmp_path: Path) -> None:
         assert detail["status"] == "completed"
 
 
+def test_http_api_schedules_and_webhooks(tmp_path: Path) -> None:
+    with ControlServer(db_path=tmp_path / "automations.db", port=0) as server:
+        base = server.base_url
+        status, schedule = _request(
+            f"{base}/api/schedules",
+            method="POST",
+            payload={
+                "name": "scheduled hello",
+                "prompt": "hello scheduled",
+                "interval_seconds": 3600,
+                "harness": "mock",
+                "workspace": str(tmp_path),
+                "enabled": False,
+            },
+        )
+        assert status == 201
+        assert schedule["enabled"] is False
+        schedule_id = schedule["id"]
+
+        status, listed = _request(f"{base}/api/schedules")
+        assert status == 200
+        assert [item["id"] for item in listed["schedules"]] == [schedule_id]
+
+        status, task = _request(f"{base}/api/schedules/{schedule_id}/run", method="POST", payload={})
+        assert status == 201
+        done = _wait_for_task(base, task["id"])
+        assert done["status"] == "completed"
+        assert done["result_text"] == "Echo: hello scheduled"
+
+        status, resumed = _request(
+            f"{base}/api/schedules/{schedule_id}/resume", method="POST", payload={}
+        )
+        assert status == 200
+        assert resumed["enabled"] is True
+        status, paused = _request(
+            f"{base}/api/schedules/{schedule_id}/pause", method="POST", payload={}
+        )
+        assert status == 200
+        assert paused["enabled"] is False
+
+        status, deleted = _request(f"{base}/api/schedules/{schedule_id}", method="DELETE")
+        assert status == 200
+        assert deleted["deleted"] == schedule_id
+        status, _ = _request(f"{base}/api/schedules/{schedule_id}")
+        assert status == 404
+
+        status, webhook = _request(
+            f"{base}/api/webhooks",
+            method="POST",
+            payload={
+                "name": "ticket hook",
+                "prompt": "Handle this support ticket.",
+                "harness": "mock",
+                "workspace": str(tmp_path),
+            },
+        )
+        assert status == 201
+        assert webhook["hook_path"] == f"/api/hooks/{webhook['id']}"
+
+        status, triggered = _request(
+            f"{base}{webhook['hook_path']}",
+            method="POST",
+            payload={"ticket": "TCK-1042"},
+        )
+        assert status == 201
+        detail = _wait_for_task(base, triggered["id"])
+        assert detail["status"] == "completed"
+        assert detail["result_text"] is not None
+        assert "TCK-1042" in detail["result_text"]
+
+        status, paused_hook = _request(
+            f"{base}/api/webhooks/{webhook['id']}/pause", method="POST", payload={}
+        )
+        assert status == 200
+        assert paused_hook["enabled"] is False
+        status, error = _request(
+            f"{base}{webhook['hook_path']}", method="POST", payload={"ticket": "TCK-1043"}
+        )
+        assert status == 409
+        assert "disabled" in error["error"]
+
+        status, _ = _request(f"{base}/api/webhooks/{webhook['id']}", method="DELETE")
+        assert status == 200
+        status, _ = _request(f"{base}/api/webhooks/{webhook['id']}")
+        assert status == 404
+
+
 def test_http_api_cancel_waiting_task(tmp_path: Path) -> None:
     with ControlServer(db_path=tmp_path / "cancel.db", port=0) as server:
         base = server.base_url

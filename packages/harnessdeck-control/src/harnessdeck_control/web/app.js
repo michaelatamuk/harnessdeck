@@ -6,6 +6,8 @@ const state = {
   selectedId: null,
   detail: null,
   approvals: [],
+  schedules: [],
+  webhooks: [],
   refreshing: false,
 };
 
@@ -34,6 +36,17 @@ const els = {
   resumeBtn: document.getElementById("resume-btn"),
   approvals: document.getElementById("approvals"),
   approvalCount: document.getElementById("approval-count"),
+  scheduleForm: document.getElementById("schedule-form"),
+  scheduleName: document.getElementById("schedule-name"),
+  schedulePrompt: document.getElementById("schedule-prompt"),
+  scheduleInterval: document.getElementById("schedule-interval"),
+  scheduleHarness: document.getElementById("schedule-harness"),
+  schedules: document.getElementById("schedules"),
+  webhookForm: document.getElementById("webhook-form"),
+  webhookName: document.getElementById("webhook-name"),
+  webhookPrompt: document.getElementById("webhook-prompt"),
+  webhookHarness: document.getElementById("webhook-harness"),
+  webhooks: document.getElementById("webhooks"),
 };
 
 const STATUS_LABELS = {
@@ -97,16 +110,22 @@ function taskById(id) {
   return state.tasks.find((task) => task.id === id);
 }
 
+function fillHarnessSelect(select, names) {
+  select.replaceChildren();
+  for (const name of names) {
+    const option = el("option", "", name);
+    option.value = name;
+    select.appendChild(option);
+  }
+  if (names.length) select.value = names[0];
+}
+
 async function loadHarnesses() {
   try {
     const data = await api("/api/harnesses");
-    els.harness.replaceChildren();
-    for (const name of data.harnesses) {
-      const option = el("option", "", name);
-      option.value = name;
-      els.harness.appendChild(option);
+    for (const select of [els.harness, els.scheduleHarness, els.webhookHarness]) {
+      fillHarnessSelect(select, data.harnesses);
     }
-    if (data.harnesses.length) els.harness.value = data.harnesses[0];
   } catch (err) {
     // The health polling will surface connection issues.
   }
@@ -261,6 +280,113 @@ async function refreshApprovals() {
   renderApprovals();
 }
 
+function renderSchedules() {
+  els.schedules.replaceChildren();
+  if (!state.schedules.length) {
+    els.schedules.appendChild(el("div", "empty", "No schedules yet."));
+    return;
+  }
+  for (const schedule of state.schedules) {
+    const card = el("div", `auto-card${schedule.enabled ? "" : " disabled"}`);
+    card.appendChild(el("div", "task-title", schedule.name));
+    const meta = el("div", "task-meta");
+    meta.appendChild(el("span", "", `every ${schedule.interval_seconds}s`));
+    meta.appendChild(el("span", "", schedule.harness));
+    meta.appendChild(el("span", `status ${schedule.enabled ? "running" : "cancelled"}`, schedule.enabled ? "active" : "paused"));
+    if (schedule.next_run_at && schedule.enabled) meta.appendChild(el("span", "", `next ${shortTime(schedule.next_run_at)}`));
+    card.appendChild(meta);
+    const actions = el("div", "actions");
+    const runNow = el("button", "", "Run now");
+    runNow.type = "button";
+    runNow.addEventListener("click", async () => {
+      try {
+        const task = await api(`/api/schedules/${encodeURIComponent(schedule.id)}/run`, { method: "POST", body: "{}" });
+        state.selectedId = task.id;
+        await refreshAll();
+      } catch (err) { setConnection(false, err.message); }
+    });
+    const toggle = el("button", "", schedule.enabled ? "Pause" : "Resume");
+    toggle.type = "button";
+    toggle.addEventListener("click", async () => {
+      try {
+        await api(`/api/schedules/${encodeURIComponent(schedule.id)}/${schedule.enabled ? "pause" : "resume"}`, { method: "POST", body: "{}" });
+        await refreshAll();
+      } catch (err) { setConnection(false, err.message); }
+    });
+    const del = el("button", "danger", "Delete");
+    del.type = "button";
+    del.addEventListener("click", async () => {
+      if (!window.confirm(`Delete schedule "${schedule.name}"?`)) return;
+      try {
+        await api(`/api/schedules/${encodeURIComponent(schedule.id)}`, { method: "DELETE" });
+        await refreshAll();
+      } catch (err) { setConnection(false, err.message); }
+    });
+    actions.append(runNow, toggle, del);
+    card.appendChild(actions);
+    els.schedules.appendChild(card);
+  }
+}
+
+function renderWebhooks() {
+  els.webhooks.replaceChildren();
+  if (!state.webhooks.length) {
+    els.webhooks.appendChild(el("div", "empty", "No webhooks yet."));
+    return;
+  }
+  for (const webhook of state.webhooks) {
+    const card = el("div", `auto-card${webhook.enabled ? "" : " disabled"}`);
+    card.appendChild(el("div", "task-title", webhook.name));
+    const meta = el("div", "task-meta");
+    meta.appendChild(el("span", "", webhook.harness));
+    meta.appendChild(el("span", `status ${webhook.enabled ? "running" : "cancelled"}`, webhook.enabled ? "active" : "paused"));
+    card.appendChild(meta);
+    card.appendChild(el("div", "hook-url", `${window.location.origin}${webhook.hook_path}`));
+    const actions = el("div", "actions");
+    const trigger = el("button", "", "Trigger test");
+    trigger.type = "button";
+    trigger.addEventListener("click", async () => {
+      try {
+        const task = await api(webhook.hook_path, { method: "POST", body: JSON.stringify({ test: true }) });
+        state.selectedId = task.id;
+        await refreshAll();
+      } catch (err) { setConnection(false, err.message); }
+    });
+    const toggle = el("button", "", webhook.enabled ? "Pause" : "Resume");
+    toggle.type = "button";
+    toggle.addEventListener("click", async () => {
+      try {
+        await api(`/api/webhooks/${encodeURIComponent(webhook.id)}/${webhook.enabled ? "pause" : "resume"}`, { method: "POST", body: "{}" });
+        await refreshAll();
+      } catch (err) { setConnection(false, err.message); }
+    });
+    const del = el("button", "danger", "Delete");
+    del.type = "button";
+    del.addEventListener("click", async () => {
+      if (!window.confirm(`Delete webhook "${webhook.name}"?`)) return;
+      try {
+        await api(`/api/webhooks/${encodeURIComponent(webhook.id)}`, { method: "DELETE" });
+        await refreshAll();
+      } catch (err) { setConnection(false, err.message); }
+    });
+    actions.append(trigger, toggle, del);
+    card.appendChild(actions);
+    els.webhooks.appendChild(card);
+  }
+}
+
+async function refreshSchedules() {
+  const data = await api("/api/schedules");
+  state.schedules = data.schedules;
+  renderSchedules();
+}
+
+async function refreshWebhooks() {
+  const data = await api("/api/webhooks");
+  state.webhooks = data.webhooks;
+  renderWebhooks();
+}
+
 function setConnection(ok, message) {
   els.connection.textContent = ok ? "local · connected" : `offline: ${message || "connection error"}`;
   els.connection.classList.toggle("offline", !ok);
@@ -270,7 +396,13 @@ async function refreshAll() {
   if (state.refreshing) return;
   state.refreshing = true;
   try {
-    await Promise.all([refreshTasks(), refreshApprovals(), refreshDetail()]);
+    await Promise.all([
+      refreshTasks(),
+      refreshApprovals(),
+      refreshDetail(),
+      refreshSchedules(),
+      refreshWebhooks(),
+    ]);
     setConnection(true);
   } catch (err) {
     setConnection(false, err.message);
@@ -335,6 +467,58 @@ els.cancelBtn.addEventListener("click", async () => {
     setConnection(false, err.message);
   } finally {
     els.cancelBtn.disabled = false;
+  }
+});
+
+els.scheduleForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const prompt = els.schedulePrompt.value.trim();
+  const interval = Number(els.scheduleInterval.value);
+  if (!prompt || !Number.isFinite(interval) || interval <= 0) return;
+  const button = els.scheduleForm.querySelector("button[type=submit]");
+  button.disabled = true;
+  try {
+    await api("/api/schedules", {
+      method: "POST",
+      body: JSON.stringify({
+        name: els.scheduleName.value.trim(),
+        prompt,
+        interval_seconds: interval,
+        harness: els.scheduleHarness.value,
+      }),
+    });
+    els.scheduleName.value = "";
+    els.schedulePrompt.value = "";
+    await refreshAll();
+  } catch (err) {
+    setConnection(false, err.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+els.webhookForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const prompt = els.webhookPrompt.value.trim();
+  if (!prompt) return;
+  const button = els.webhookForm.querySelector("button[type=submit]");
+  button.disabled = true;
+  try {
+    await api("/api/webhooks", {
+      method: "POST",
+      body: JSON.stringify({
+        name: els.webhookName.value.trim(),
+        prompt,
+        harness: els.webhookHarness.value,
+      }),
+    });
+    els.webhookName.value = "";
+    els.webhookPrompt.value = "";
+    await refreshAll();
+  } catch (err) {
+    setConnection(false, err.message);
+  } finally {
+    button.disabled = false;
   }
 });
 

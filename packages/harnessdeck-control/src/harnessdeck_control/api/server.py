@@ -21,9 +21,13 @@ from ..domain import (
     ControlError,
     EventRecord,
     NotFoundError,
+    Schedule,
+    ScheduleRequest,
     Task,
     TaskRequest,
     ValidationError,
+    Webhook,
+    WebhookRequest,
 )
 from ..service import ControlService
 
@@ -79,6 +83,41 @@ def _event_dict(record: EventRecord) -> dict[str, Any]:
         "message": record.message,
         "data": dict(record.data),
         "created_at": record.created_at,
+    }
+
+
+def _schedule_dict(schedule: Schedule) -> dict[str, Any]:
+    return {
+        "id": schedule.id,
+        "name": schedule.name,
+        "prompt": schedule.prompt,
+        "harness": schedule.harness,
+        "workspace": schedule.workspace,
+        "instructions": schedule.instructions,
+        "interval_seconds": schedule.interval_seconds,
+        "enabled": schedule.enabled,
+        "next_run_at": schedule.next_run_at,
+        "created_at": schedule.created_at,
+        "updated_at": schedule.updated_at,
+        "last_run_at": schedule.last_run_at,
+        "last_task_id": schedule.last_task_id,
+    }
+
+
+def _webhook_dict(webhook: Webhook) -> dict[str, Any]:
+    return {
+        "id": webhook.id,
+        "name": webhook.name,
+        "prompt": webhook.prompt,
+        "harness": webhook.harness,
+        "workspace": webhook.workspace,
+        "instructions": webhook.instructions,
+        "enabled": webhook.enabled,
+        "created_at": webhook.created_at,
+        "updated_at": webhook.updated_at,
+        "last_triggered_at": webhook.last_triggered_at,
+        "last_task_id": webhook.last_task_id,
+        "hook_path": f"/api/hooks/{webhook.id}",
     }
 
 
@@ -267,6 +306,30 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
         except Exception:
             self._send_json(500, {"error": "internal error"})
 
+    def do_DELETE(self) -> None:
+        try:
+            path = urlsplit(self.path).path
+            if path.startswith("/api/") and not self.control.is_authorized(
+                self.headers.get("Authorization")
+            ):
+                self._send_json(
+                    401,
+                    {"error": "API token required"},
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+                return
+            self._handle_delete()
+        except NotFoundError as exc:
+            self._send_json(404, {"error": str(exc)})
+        except ConflictError as exc:
+            self._send_json(409, {"error": str(exc)})
+        except (ValidationError, ValueError) as exc:
+            self._send_json(400, {"error": str(exc)})
+        except ControlError as exc:
+            self._send_json(400, {"error": str(exc)})
+        except Exception:
+            self._send_json(500, {"error": "internal error"})
+
     # ------------------------------------------------------------------
     # GET
     # ------------------------------------------------------------------
@@ -342,6 +405,26 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             ]
             self._send_json(200, {"events": events})
             return
+        if path == "/api/schedules":
+            schedules = [_schedule_dict(item) for item in self.control.service.list_schedules()]
+            self._send_json(200, {"schedules": schedules})
+            return
+        if path.startswith("/api/schedules/"):
+            parts = _path_parts(path)
+            if len(parts) == 3:
+                schedule = self.control.service.get_schedule(parts[2])
+                self._send_json(200, _schedule_dict(schedule))
+                return
+        if path == "/api/webhooks":
+            webhooks = [_webhook_dict(item) for item in self.control.service.list_webhooks()]
+            self._send_json(200, {"webhooks": webhooks})
+            return
+        if path.startswith("/api/webhooks/"):
+            parts = _path_parts(path)
+            if len(parts) == 3:
+                webhook = self.control.service.get_webhook(parts[2])
+                self._send_json(200, _webhook_dict(webhook))
+                return
         raise NotFoundError(f"not found: {path}")
 
     # ------------------------------------------------------------------
@@ -383,6 +466,77 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             task = self.control.call(self.control.service.cancel_task(parts[2]))
             self._send_json(200, _task_dict(task))
             return
+        if path == "/api/schedules":
+            payload = self._read_json_object()
+            allowed = {
+                "name",
+                "prompt",
+                "interval_seconds",
+                "harness",
+                "workspace",
+                "instructions",
+                "enabled",
+            }
+            unknown = sorted(set(payload) - allowed)
+            if unknown:
+                raise ValidationError(f"unknown schedule fields: {', '.join(unknown)}")
+            raw_interval = payload.get("interval_seconds")
+            if isinstance(raw_interval, bool) or not isinstance(raw_interval, (int, float)):
+                raise ValidationError("interval_seconds must be a positive number")
+            schedule_request = ScheduleRequest(
+                prompt=_required_string(payload, "prompt"),
+                interval_seconds=float(raw_interval),
+                harness=_optional_string(payload, "harness", "mock"),
+                workspace=_optional_string(payload, "workspace", "."),
+                instructions=_optional_string(payload, "instructions", ""),
+                name=_optional_string(payload, "name", ""),
+                enabled=_optional_bool(payload, "enabled", True),
+            )
+            schedule = self.control.call(
+                self.control.service.create_schedule(schedule_request)
+            )
+            self._send_json(201, _schedule_dict(schedule))
+            return
+        if len(parts) == 4 and parts[:2] == ["api", "schedules"] and parts[3] == "run":
+            task = self.control.call(self.control.service.run_schedule_now(parts[2]))
+            self._send_json(201, _task_dict(task))
+            return
+        if len(parts) == 4 and parts[:2] == ["api", "schedules"] and parts[3] in {"pause", "resume"}:
+            schedule = self.control.call(
+                self.control.service.set_schedule_enabled(parts[2], parts[3] == "resume")
+            )
+            self._send_json(200, _schedule_dict(schedule))
+            return
+        if path == "/api/webhooks":
+            payload = self._read_json_object()
+            allowed = {"name", "prompt", "harness", "workspace", "instructions", "enabled"}
+            unknown = sorted(set(payload) - allowed)
+            if unknown:
+                raise ValidationError(f"unknown webhook fields: {', '.join(unknown)}")
+            webhook_request = WebhookRequest(
+                prompt=_required_string(payload, "prompt"),
+                harness=_optional_string(payload, "harness", "mock"),
+                workspace=_optional_string(payload, "workspace", "."),
+                instructions=_optional_string(payload, "instructions", ""),
+                name=_optional_string(payload, "name", ""),
+                enabled=_optional_bool(payload, "enabled", True),
+            )
+            webhook = self.control.call(
+                self.control.service.create_webhook(webhook_request)
+            )
+            self._send_json(201, _webhook_dict(webhook))
+            return
+        if len(parts) == 4 and parts[:2] == ["api", "webhooks"] and parts[3] in {"pause", "resume"}:
+            webhook = self.control.call(
+                self.control.service.set_webhook_enabled(parts[2], parts[3] == "resume")
+            )
+            self._send_json(200, _webhook_dict(webhook))
+            return
+        if len(parts) == 3 and parts[:2] == ["api", "hooks"]:
+            payload = self._read_json_value()
+            task = self.control.call(self.control.service.trigger_webhook(parts[2], payload))
+            self._send_json(201, _task_dict(task))
+            return
         if len(parts) == 4 and parts[:2] == ["api", "approvals"] and parts[3] == "resolve":
             payload = self._read_json_object()
             allowed = {"approved", "reason"}
@@ -402,21 +556,46 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             return
         raise NotFoundError(f"not found: {path}")
 
+    def _handle_delete(self) -> None:
+        path = urlsplit(self.path).path
+        parts = _path_parts(path)
+        if len(parts) == 3 and parts[:2] == ["api", "schedules"]:
+            self.control.call(self.control.service.delete_schedule(parts[2]))
+            self._send_json(200, {"deleted": parts[2]})
+            return
+        if len(parts) == 3 and parts[:2] == ["api", "webhooks"]:
+            self.control.call(self.control.service.delete_webhook(parts[2]))
+            self._send_json(200, {"deleted": parts[2]})
+            return
+        raise NotFoundError(f"not found: {path}")
+
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
 
-    def _read_json_object(self) -> dict[str, Any]:
+    def _read_body(self) -> bytes:
         raw_length = self.headers.get("Content-Length")
         if raw_length is None:
-            return {}
+            return b""
         try:
             length = int(raw_length)
         except ValueError:
             raise ValidationError("invalid Content-Length") from None
         if length < 0 or length > _MAX_BODY_BYTES:
             raise ValidationError("request body is too large")
-        body = self.rfile.read(length) if length > 0 else b""
+        return self.rfile.read(length) if length > 0 else b""
+
+    def _read_json_value(self) -> Any:
+        body = self._read_body()
+        if not body:
+            return None
+        try:
+            return json.loads(body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise ValidationError("request body must be valid JSON") from None
+
+    def _read_json_object(self) -> dict[str, Any]:
+        body = self._read_body()
         if not body:
             return {}
         try:
@@ -503,6 +682,13 @@ def _optional_string(payload: dict[str, Any], key: str, default: str) -> str:
     if not isinstance(value, str):
         raise ValidationError(f"{key} must be a string")
     return value.strip()
+
+
+def _optional_bool(payload: dict[str, Any], key: str, default: bool) -> bool:
+    value = payload.get(key, default)
+    if not isinstance(value, bool):
+        raise ValidationError(f"{key} must be a boolean")
+    return value
 
 
 __all__ = ["ControlServer"]

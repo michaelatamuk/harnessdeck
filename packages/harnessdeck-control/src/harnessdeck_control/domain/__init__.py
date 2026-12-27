@@ -1,5 +1,6 @@
 """Control domain models and errors."""
 
+from .automations import Schedule, ScheduleRequest, Webhook, WebhookRequest
 from .errors import ConflictError, ControlError, NotFoundError, ValidationError
 from .tasks import (
     ApprovalRecord,
@@ -18,9 +19,13 @@ __all__ = [
     "ControlError",
     "EventRecord",
     "NotFoundError",
+    "Schedule",
+    "ScheduleRequest",
     "Task",
     "TaskRequest",
     "TaskResult",
     "TaskStatus",
     "ValidationError",
+    "Webhook",
+    "WebhookRequest",
 ]

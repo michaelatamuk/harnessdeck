@@ -9,9 +9,11 @@ Implemented in the local alpha MVP:
 - approval inbox persisted in SQLite and exposed through the dashboard/HTTP API
 - checkpoint save and resume for completed, failed, or cancelled tasks
 - task/tool/approval/checkpoint events for live runs and audit
+- fixed-interval schedules and webhook triggers (`/api/hooks/{id}`)
 - token, harness-reported cost, and duration totals per task
 - optional shared bearer-token auth and OpenCode DeepSeek provider import
-- local HTTP API and static browser dashboard (`hd-control serve`)
+- local HTTP API and static browser dashboard (`hd-control serve`) with an
+  Automations panel for schedules and webhooks
 - runnable examples in [`../examples/`](../examples/README.md)
 
 The [Control README](../README.md) has installation, dashboard, API, mock-task

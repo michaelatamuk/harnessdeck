@@ -4,11 +4,12 @@ HarnessDeck Control is the optional management layer above [HarnessDeck Core](..
 
 Core runs agents. Control is where a team turns that runtime into shared work:
 
-- a shared task queue backed by SQLite, with task cancellation
+- a shared task queue backed by SQLite, with task cancellation and a worker pool
 - an approval inbox with pending, approved, denied, and expired states
 - checkpoints saved after each turn and resumable later
 - live run events and an audit trail
 - token, harness-reported cost, and duration totals per task
+- fixed-interval schedules and webhook triggers
 - optional bearer-token API auth and a local HTTP API + browser dashboard
 
 ## Status
@@ -102,11 +103,21 @@ again from its saved checkpoint if one exists.
 - **Cancellation:** cancel a queued, running, or waiting-approval task from the
   dashboard or API. Pending approvals for the cancelled task expire, and the
   worker continues with the next queued task.
+- **Schedules:** create a fixed-interval schedule (`interval_seconds` > 0;
+  first run after one interval). Pause/resume changes the next run; **Run now**
+  enqueues immediately even while paused. The scheduler tick (0.5 s) enqueues a
+  new task for each due schedule and records `last_run_at`, `last_task_id`, and
+  `next_run_at`. Schedules auto-pause if their harness or workspace disappears.
+- **Webhooks:** create a webhook template with an unguessable hook id; `POST
+  /api/hooks/{id}` enqueues a task and appends the optional JSON payload under
+  `Trigger payload:`. Webhooks can be paused, resumed, deleted, and triggered
+  from the Automations panel.
 - **Usage totals:** token totals, harness-reported cost (`cost_micros` /
   `currency`), and duration accumulate on each task from the harness
   `TurnResult`. Cost is zero when a harness does not report it.
 - **Optional bearer auth:** `--token` / `HARNESSDECK_CONTROL_TOKEN` protects all
-  `/api/*` routes; static dashboard files remain public.
+  `/api/*` routes (including `/api/hooks/{id}`); static dashboard files remain
+  public.
 - **Optional OpenCode credential import:** `--opencode-config` reads one
   DeepSeek provider at startup and configures openJiuwen and DeepSeek adapters
   through environment variables; no credentials are written or printed.
@@ -147,6 +158,14 @@ All endpoints return JSON except the dashboard assets.
 | `GET` | `/api/approvals` | List approvals (optional `?status=pending&task_id=`) |
 | `POST` | `/api/approvals/{id}/resolve` | Resolve approval: `{"approved": true, "reason": "..."}` |
 | `GET` | `/api/events` | Events (optional `?task_id=&after_id=&limit=`) |
+| `GET` / `POST` | `/api/schedules` | List or create schedules: `{"name": "...", "prompt": "...", "interval_seconds": 60, "harness": "mock", "workspace": ".", "instructions": "", "enabled": true}` |
+| `GET` / `DELETE` | `/api/schedules/{id}` | Read or delete one schedule |
+| `POST` | `/api/schedules/{id}/run` | Enqueue one task immediately |
+| `POST` | `/api/schedules/{id}/pause` · `/resume` | Pause or resume a schedule |
+| `GET` / `POST` | `/api/webhooks` | List or create webhook templates (`name`, `prompt`, `harness`, `workspace`, `instructions`, `enabled`) |
+| `GET` / `DELETE` | `/api/webhooks/{id}` | Read or delete one webhook |
+| `POST` | `/api/webhooks/{id}/pause` · `/resume` | Pause or resume a webhook |
+| `POST` | `/api/hooks/{id}` | Trigger a webhook with an optional JSON payload; returns the new task |
 
 Example:
 
@@ -187,6 +206,7 @@ Runnable scripts live in [`examples/`](examples/README.md):
 - `quickstart.py` — submit a task, wait, print events
 - `checkpoint_resume.py` — save a checkpoint, resume with a new prompt
 - `approvals.py` — two concurrent approval-gated tasks, allow staging / deny production
+- `automations.py` — create a schedule and a webhook, trigger both, print their tasks
 - `dashboard_demo.py` — seed demo tasks and serve the dashboard
 - `http_client.py` — submit and poll a task over HTTP (with optional bearer token)
 
@@ -194,10 +214,10 @@ Runnable scripts live in [`examples/`](examples/README.md):
 
 | Module | Responsibility |
 |---|---|
-| `domain/` | `Task`, `TaskRequest`, `TaskResult`, `TaskStatus`, `ApprovalRecord`, `ApprovalStatus`, `EventRecord`, errors |
+| `domain/` | `Task`, `TaskRequest`, `TaskResult`, `TaskStatus`, `ApprovalRecord`, `ApprovalStatus`, `EventRecord`, `Schedule`, `ScheduleRequest`, `Webhook`, `WebhookRequest`, errors |
 | `executor/` | `TaskExecutor` over Core's public `Runtime` API; turns tool events into callbacks, exports checkpoints |
-| `store/` | `SQLiteStore`: tasks, approvals, checkpoints, events schema + crash recovery |
-| `service.py` | `ControlService`: validation, queue worker, approval bridge, checkpoint/resume, events, usage totals |
+| `store/` | `SQLiteStore`: tasks, approvals, checkpoints, events, schedules, webhooks + crash recovery |
+| `service.py` | `ControlService`: validation, worker pool, scheduler loop, approval bridge, checkpoint/resume, events, usage totals, webhooks |
 | `api/` | `ControlServer`: stdlib HTTP server + static dashboard |
 | `events/`, `usage/` | Reserved for dedicated live-stream adapters and cost accounting |
 | `web/` | Static dashboard (`index.html`, `app.js`, `style.css`) |
@@ -214,7 +234,9 @@ wheel, installs it, then tests Control against it.
 - TLS, multi-user accounts, roles, or per-user permissions; the shared bearer
   token is the only auth option — prefer `127.0.0.1`, and use a tunnel/VPN if
   you expose it
-- Distributed or multi-host workers, priority queues, retries, schedules, or webhooks
+- Distributed or multi-host workers, priority queues, or task retries
+- Cron expressions, timezone-aware schedules, or catch-up runs for missed schedules
+- Webhook signature verification, rate limits, or auth independent of the server bearer token
 - SSE/WebSocket push (the dashboard polls every 1.5 s)
 - Pluggable host tools, per-task MCP servers, skills, or model configuration
 - Cost pricing tables or multi-currency aggregation (only harness-reported
