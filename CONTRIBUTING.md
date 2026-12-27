@@ -35,7 +35,7 @@ python -m pytest -p no:logging -q
 
 # Control
 cd ../harnessdeck-control
-python -m ruff check src tests
+python -m ruff check src tests examples
 python -m mypy --strict src/harnessdeck_control
 python -m pytest -p no:logging -q
 

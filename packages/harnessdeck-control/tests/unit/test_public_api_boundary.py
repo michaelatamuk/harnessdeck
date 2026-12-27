@@ -27,6 +27,7 @@ def test_control_imports_only_public_harnessdeck_api() -> None:
     files = [
         *sorted((PACKAGE_ROOT / "src").rglob("*.py")),
         *sorted((PACKAGE_ROOT / "tests").rglob("*.py")),
+        *sorted((PACKAGE_ROOT / "examples").rglob("*.py")),
     ]
     violations = [item for path in files for item in _violations(path)]
     assert not violations, "non-public HarnessDeck imports in Control:\n" + "\n".join(violations)

@@ -4,13 +4,17 @@ Control is the management layer above [HarnessDeck Core](../../harnessdeck/READM
 
 Implemented in the local alpha MVP:
 
-- SQLite-backed task queue with a single background worker
+- SQLite-backed task queue with a configurable worker pool (default 2)
+- task cancellation, including expiry of pending approvals
 - approval inbox persisted in SQLite and exposed through the dashboard/HTTP API
-- checkpoint save and resume for completed or failed tasks
+- checkpoint save and resume for completed, failed, or cancelled tasks
 - task/tool/approval/checkpoint events for live runs and audit
-- token and duration totals per task
+- token, harness-reported cost, and duration totals per task
+- optional shared bearer-token auth and OpenCode DeepSeek provider import
 - local HTTP API and static browser dashboard (`hd-control serve`)
+- runnable examples in [`../examples/`](../examples/README.md)
 
 The [Control README](../README.md) has installation, dashboard, API, mock-task
-recipes, module layout, and the list of features not yet included. For the shared
-two-layer overview, see the repository's [architecture doc](../../../docs/architecture.md).
+recipes, examples, module layout, and the list of features not yet included.
+For the shared two-layer overview, see the repository's
+[architecture doc](../../../docs/architecture.md).

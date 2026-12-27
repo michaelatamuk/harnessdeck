@@ -16,7 +16,7 @@ CONTROL = ROOT / "packages" / "harnessdeck-control"
 
 
 def _python_files(root: Path) -> Iterator[Path]:
-    for directory in ("src", "tests"):
+    for directory in ("src", "tests", "examples"):
         base = root / directory
         if base.exists():
             yield from sorted(base.rglob("*.py"))

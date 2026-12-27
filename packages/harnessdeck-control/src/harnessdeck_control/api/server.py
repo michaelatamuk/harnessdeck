@@ -93,6 +93,7 @@ class ControlServer:
         host: str = "127.0.0.1",
         port: int = 8765,
         token: str | None = None,
+        workers: int = 2,
     ) -> None:
         token_value = token.strip() if isinstance(token, str) and token.strip() else None
         if host.strip().lower() not in _LOOPBACK_HOSTS and token_value is None:
@@ -100,7 +101,9 @@ class ControlServer:
                 "binding Control to a non-loopback host requires --token "
                 "(or HARNESSDECK_CONTROL_TOKEN)"
             )
-        self.service = service if service is not None else ControlService(db_path)
+        self.service = (
+            service if service is not None else ControlService(db_path, workers=workers)
+        )
         self.host = host
         self._requested_port = port
         self.port: int = port
@@ -284,7 +287,12 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/health":
             self._send_json(
                 200,
-                {"status": "ok", "service": "harnessdeck-control", "version": __version__},
+                {
+                    "status": "ok",
+                    "service": "harnessdeck-control",
+                    "version": __version__,
+                    "workers": self.control.service.workers,
+                },
             )
             return
         if path == "/api/harnesses":

@@ -27,6 +27,12 @@ def _build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=8765, help="bind port (default: 8765)")
     serve.add_argument("--db", default=_default_db(), help="SQLite database path")
     serve.add_argument(
+        "--workers",
+        type=int,
+        default=2,
+        help="number of concurrent task workers (default: 2)",
+    )
+    serve.add_argument(
         "--token",
         default=os.getenv("HARNESSDECK_CONTROL_TOKEN") or None,
         help="require Authorization: Bearer <token> on API requests (or set HARNESSDECK_CONTROL_TOKEN)",
@@ -74,10 +80,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         host=args.host,
         port=args.port,
         token=args.token,
+        workers=args.workers,
     )
     server.start()
     print(f"HarnessDeck Control running at {server.base_url}", flush=True)
     print(f"Database: {args.db}", flush=True)
+    print(f"Workers: {server.service.workers}", flush=True)
     if server.auth_required:
         print("API token: required (dashboard will ask for it)", flush=True)
     print("Press Ctrl+C to stop.", flush=True)

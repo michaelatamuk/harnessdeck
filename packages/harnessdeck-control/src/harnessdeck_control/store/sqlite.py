@@ -6,6 +6,7 @@ import json
 import sqlite3
 from collections.abc import Mapping
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -209,6 +210,39 @@ class SQLiteStore:
                 (TaskStatus.QUEUED.value,),
             ).fetchone()
         return _task_from_row(row) if row is not None else None
+
+    def claim_next_queued(self, now: str) -> Task | None:
+        """Atomically move the oldest queued task to RUNNING for one worker."""
+
+        with closing(self._connect()) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT * FROM tasks WHERE status = ? ORDER BY updated_at ASC, id ASC LIMIT 1",
+                (TaskStatus.QUEUED.value,),
+            ).fetchone()
+            if row is None:
+                connection.rollback()
+                return None
+            task_id = str(row["id"])
+            cursor = connection.execute(
+                """
+                UPDATE tasks
+                SET status = ?, updated_at = ?, error_code = NULL, error_message = NULL
+                WHERE id = ? AND status = ?
+                """,
+                (TaskStatus.RUNNING.value, now, task_id, TaskStatus.QUEUED.value),
+            )
+            if cursor.rowcount != 1:
+                connection.rollback()
+                return None
+            connection.commit()
+        return replace(
+            _task_from_row(row),
+            status=TaskStatus.RUNNING,
+            updated_at=now,
+            error_code=None,
+            error_message=None,
+        )
 
     def update_task(self, task: Task) -> None:
         with closing(self._connect()) as connection:

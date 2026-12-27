@@ -31,6 +31,13 @@ def test_service_orders_harnesses_by_importance(tmp_path: Path) -> None:
     assert service.harnesses() == ("claude", "codex", "deepseek", "openjiuwen", "acp", "mock")
 
 
+def test_service_rejects_invalid_worker_count(tmp_path: Path) -> None:
+    with pytest.raises(ValidationError, match="workers"):
+        ControlService(tmp_path / "bad.db", workers=0)
+    with pytest.raises(ValidationError, match="workers"):
+        ControlService(tmp_path / "bad.db", workers=33)
+
+
 async def test_service_runs_task_saves_checkpoint_and_resumes(tmp_path: Path) -> None:
     service = _service(tmp_path)
     await service.start()
@@ -90,6 +97,46 @@ async def test_service_waits_for_approval_and_allows_tool(tmp_path: Path) -> Non
         assert any(
             event.type == "approval.resolved" for event in service.list_events(task_id=task.id)
         )
+    finally:
+        await service.stop()
+
+
+async def test_service_runs_waiting_approvals_concurrently(tmp_path: Path) -> None:
+    service = ControlService(tmp_path / "control.db", workers=2)
+    await service.start()
+    try:
+        first = await service.submit(
+            TaskRequest(
+                prompt='tool:deploy {"approval": true, "target": "staging"}',
+                harness="mock",
+                workspace=str(tmp_path),
+                title="staging deploy",
+            )
+        )
+        second = await service.submit(
+            TaskRequest(
+                prompt='tool:deploy {"approval": true, "target": "production"}',
+                harness="mock",
+                workspace=str(tmp_path),
+                title="production deploy",
+            )
+        )
+        pending: list[ApprovalRecord] = []
+        for _ in range(200):
+            pending = service.list_approvals(status=ApprovalStatus.PENDING)
+            if len(pending) == 2:
+                break
+            await asyncio.sleep(0.02)
+        assert {item.task_id for item in pending} == {first.id, second.id}
+        assert service.get_task(first.id).status is TaskStatus.WAITING_APPROVAL
+        assert service.get_task(second.id).status is TaskStatus.WAITING_APPROVAL
+
+        for approval in pending:
+            await service.resolve_approval(approval.id, approved=True, reason="ok")
+        done_first = await service.wait_for_task(first.id, timeout=10)
+        done_second = await service.wait_for_task(second.id, timeout=10)
+        assert done_first.status is TaskStatus.COMPLETED
+        assert done_second.status is TaskStatus.COMPLETED
     finally:
         await service.stop()
 

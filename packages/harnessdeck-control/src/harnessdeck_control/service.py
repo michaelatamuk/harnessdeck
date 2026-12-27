@@ -75,22 +75,29 @@ def _deploy_tool() -> HostTool:
 class ControlService:
     """Async orchestration service for Control tasks.
 
-    One worker runs queued tasks in order. Tasks and approvals are persisted in
-    SQLite; approval handlers block the active turn until a host resolves the
-    pending approval or the task is cancelled.
+    A configurable worker pool claims queued tasks atomically. Tasks and
+    approvals are persisted in SQLite; approval handlers block the active turn
+    until a host resolves the pending approval or the task is cancelled.
     """
 
-    def __init__(self, db_path: str | Path, *, runtime: Runtime | None = None) -> None:
+    def __init__(
+        self,
+        db_path: str | Path,
+        *,
+        runtime: Runtime | None = None,
+        workers: int = 2,
+    ) -> None:
+        if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1 or workers > 32:
+            raise ValidationError("workers must be an integer between 1 and 32")
         self.store = SQLiteStore(db_path)
         self._runtime = runtime if runtime is not None else Runtime()
         self._executor = TaskExecutor(self._runtime)
+        self.workers = workers
         self._wake: asyncio.Event | None = None
-        self._worker: asyncio.Task[None] | None = None
-        self._active_run: asyncio.Task[None] | None = None
-        self._active_task_id: str | None = None
+        self._worker_tasks: list[asyncio.Task[None]] = []
+        self._active_runs: dict[str, asyncio.Task[None]] = {}
         self._cancel_requested: set[str] = set()
         self._stopping = False
-        self._current_task_id: str | None = None
         self._pending_approvals: dict[str, asyncio.Future[ApprovalResponse]] = {}
         self.recovered = self.store.recover_interrupted(_utc_now())
 
@@ -99,35 +106,41 @@ class ControlService:
     # ------------------------------------------------------------------
 
     async def start(self) -> None:
-        """Start the background worker loop."""
+        """Start the worker pool."""
 
-        if self._worker is not None:
+        if self._worker_tasks:
             return
         self._stopping = False
         self._wake = asyncio.Event()
-        self._worker = asyncio.create_task(self._worker_loop(), name="harnessdeck-control-worker")
+        self._worker_tasks = [
+            asyncio.create_task(
+                self._worker_loop(index),
+                name=f"harnessdeck-control-worker-{index}",
+            )
+            for index in range(self.workers)
+        ]
 
     async def stop(self) -> None:
-        """Stop the worker, interrupt the active task, and expire pending approvals."""
+        """Stop workers, interrupt active tasks, and expire pending approvals."""
 
         self._stopping = True
         if self._wake is not None:
             self._wake.set()
-        worker = self._worker
-        self._worker = None
-        active = self._active_run
-        if active is not None and not active.done():
-            active.cancel()
-        if worker is not None:
+        active = list(self._active_runs.values())
+        for run in active:
+            if not run.done():
+                run.cancel()
+        workers = self._worker_tasks
+        self._worker_tasks = []
+        for worker in workers:
             worker.cancel()
-            with suppress(asyncio.CancelledError):
-                await worker
+        if workers:
+            await asyncio.gather(*workers, return_exceptions=True)
         for future in list(self._pending_approvals.values()):
             if not future.done():
                 future.cancel()
         self._pending_approvals.clear()
-        self._active_run = None
-        self._active_task_id = None
+        self._active_runs.clear()
         self._cancel_requested.clear()
         self.store.recover_interrupted(_utc_now())
 
@@ -279,12 +292,8 @@ class ControlService:
             return updated
         if task.status in {TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED}:
             raise ConflictError(f"task is already {task.status.value}")
-        active = self._active_run
-        if (
-            active is not None
-            and not active.done()
-            and self._active_task_id == task_id
-        ):
+        active = self._active_runs.get(task_id)
+        if active is not None and not active.done():
             self._cancel_requested.add(task_id)
             active.cancel()
             with suppress(asyncio.CancelledError):
@@ -358,25 +367,25 @@ class ControlService:
         if self._wake is not None:
             self._wake.set()
 
-    async def _worker_loop(self) -> None:
+    async def _worker_loop(self, index: int) -> None:
+        _ = index
         wake = self._wake
         assert wake is not None
         while True:
-            task = self.store.next_queued_task()
+            if self._stopping:
+                return
+            task = self.store.claim_next_queued(_utc_now())
             if task is None:
                 wake.clear()
                 if self._stopping:
                     return
                 await wake.wait()
                 continue
-            if self._stopping:
-                return
             run_task = asyncio.create_task(
-                self._run_task(task.id),
+                self._run_task(task),
                 name=f"harnessdeck-control-task-{task.id}",
             )
-            self._active_run = run_task
-            self._active_task_id = task.id
+            self._active_runs[task.id] = run_task
             try:
                 await run_task
             except asyncio.CancelledError:
@@ -384,19 +393,10 @@ class ControlService:
                     raise
                 # The active task was cancelled by the owner; keep serving the queue.
             finally:
-                if self._active_run is run_task:
-                    self._active_run = None
-                if self._active_task_id == task.id:
-                    self._active_task_id = None
+                if self._active_runs.get(task.id) is run_task:
+                    del self._active_runs[task.id]
 
-    async def _run_task(self, task_id: str) -> None:
-        task = self.store.get_task(task_id)
-        if task is None or task.status is not TaskStatus.QUEUED:
-            return
-        now = _utc_now()
-        task = replace(task, status=TaskStatus.RUNNING, updated_at=now, error_code=None, error_message=None)
-        self.store.update_task(task)
-        self._current_task_id = task.id
+    async def _run_task(self, task: Task) -> None:
         self._emit(task.id, "task.started", f"Running on {task.harness}", {"harness": task.harness})
         checkpoint_json = self.store.get_checkpoint_json(task.id)
         checkpoint = (
@@ -446,8 +446,6 @@ class ControlService:
                 )
             )
             return
-        finally:
-            self._current_task_id = None
         now = _utc_now()
         if outcome.checkpoint is not None:
             self.store.save_checkpoint(
@@ -534,23 +532,21 @@ class ControlService:
         def on_tool_event(event: ToolEvent) -> None:
             self._record_tool_event(task.id, event)
 
+        async def approvals(request: ApprovalRequest) -> ApprovalResponse:
+            return await self._handle_approval(task.id, request)
+
         return await self._executor.execute(
             request,
-            approvals=self._handle_approval,
+            approvals=approvals,
             tools=tools,
             checkpoint=checkpoint,
             on_tool_event=on_tool_event,
             config=config,
         )
 
-    async def _handle_approval(self, request: ApprovalRequest) -> ApprovalResponse:
-        task_id = self._current_task_id
-        if task_id is None:
-            return ApprovalResponse(
-                request_id=request.request_id,
-                approved=False,
-                reason="no active Control task",
-            )
+    async def _handle_approval(
+        self, task_id: str, request: ApprovalRequest
+    ) -> ApprovalResponse:
         now = _utc_now()
         approval_id = uuid.uuid4().hex[:12]
         arguments = dict(request.arguments)

@@ -14,8 +14,9 @@ Core runs agents. Control is where a team turns that runtime into shared work:
 ## Status
 
 **Local alpha MVP (v0.1.0).** Everything listed below works locally in one
-process with one worker. See [Not yet included](#not-yet-included) for what is
-still missing before this is a multi-user or production service.
+process with a configurable worker pool (default 2, `--workers`). See
+[Not yet included](#not-yet-included) for what is still missing before this is
+a multi-user or production service.
 
 ## Install for development
 
@@ -29,11 +30,12 @@ python -m pip install -e "packages/harnessdeck-control[dev]"
 ## Run the dashboard
 
 ```bash
-hd-control serve --host 127.0.0.1 --port 8765 --db .harnessdeck/control.db
+hd-control serve --host 127.0.0.1 --port 8765 --db .harnessdeck/control.db --workers 2
 ```
 
 Open <http://127.0.0.1:8765>. The default database is
-`~/.harnessdeck/control.db`; `--db` overrides it.
+`~/.harnessdeck/control.db`; `--db` overrides it. `--workers` sets the number
+of concurrent task workers (1–32, default 2).
 
 By default the server binds to loopback only and needs no token. To require a
 bearer token on every `/api/*` request:
@@ -78,9 +80,11 @@ again from its saved checkpoint if one exists.
 
 ## What works
 
-- **Task queue:** create tasks with a prompt, harness (`mock`, `claude`,
-  `codex`, `deepseek`, `openjiuwen`, `acp`), workspace, optional instructions,
-  and title. A single background worker runs queued tasks in order.
+- **Task queue:** create tasks with a prompt, harness (picker ordered
+  `claude → codex → deepseek → openjiuwen → acp → mock`), workspace, optional
+  instructions, and title. A configurable worker pool claims queued tasks
+  atomically (oldest first), so multiple approval-waiting or running tasks can
+  be active at once.
 - **Approvals:** when a harness asks for approval, Control saves a pending
   approval and waits. Allow or deny it from the dashboard or API; the agent turn
   continues or fails closed. Pending approvals are stored in SQLite.
@@ -161,7 +165,7 @@ from harnessdeck_control import ControlService, TaskRequest
 
 
 async def main() -> None:
-    service = ControlService(".harnessdeck/control.db")
+    service = ControlService(".harnessdeck/control.db", workers=2)
     await service.start()
     try:
         task = await service.submit(
@@ -175,6 +179,16 @@ async def main() -> None:
 
 asyncio.run(main())
 ```
+
+## Examples
+
+Runnable scripts live in [`examples/`](examples/README.md):
+
+- `quickstart.py` — submit a task, wait, print events
+- `checkpoint_resume.py` — save a checkpoint, resume with a new prompt
+- `approvals.py` — two concurrent approval-gated tasks, allow staging / deny production
+- `dashboard_demo.py` — seed demo tasks and serve the dashboard
+- `http_client.py` — submit and poll a task over HTTP (with optional bearer token)
 
 ## Package layout
 
@@ -200,7 +214,7 @@ wheel, installs it, then tests Control against it.
 - TLS, multi-user accounts, roles, or per-user permissions; the shared bearer
   token is the only auth option — prefer `127.0.0.1`, and use a tunnel/VPN if
   you expose it
-- Multiple workers, priority queues, retries, schedules, or webhooks
+- Distributed or multi-host workers, priority queues, retries, schedules, or webhooks
 - SSE/WebSocket push (the dashboard polls every 1.5 s)
 - Pluggable host tools, per-task MCP servers, skills, or model configuration
 - Cost pricing tables or multi-currency aggregation (only harness-reported
