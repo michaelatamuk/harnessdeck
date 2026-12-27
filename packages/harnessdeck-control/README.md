@@ -27,7 +27,6 @@
   <a href="https://github.com/michaelatamuk/harnessdeck/actions/workflows/control-ci.yml"><img src="https://github.com/michaelatamuk/harnessdeck/actions/workflows/control-ci.yml/badge.svg?branch=main" alt="Control CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License: MIT"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+"></a>
-  <a href="#status-and-limits"><img src="https://img.shields.io/badge/status-local_alpha-F59E0B?style=flat-square" alt="Status: local alpha"></a>
 </p>
 
 HarnessDeck Control is the optional task layer above [HarnessDeck Core](../harnessdeck/README.md). Core runs the agents; Control runs the work around them — tasks saved in SQLite, concurrent workers, approvals, checkpoints, schedules, webhooks, and live events.
