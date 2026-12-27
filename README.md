@@ -17,9 +17,9 @@
 <p align="center">
   <a href="#why-harnessdeck">Why HarnessDeck?</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#two-layers">Core &amp; Control</a> ·
   <a href="#supported-harnesses">Harnesses</a> ·
   <a href="#capabilities-at-a-glance">Capabilities</a> ·
+  <a href="#two-layers">Core &amp; Control</a> ·
   <a href="#examples">Examples</a> ·
   <a href="#documentation">Docs</a>
 </p>
@@ -114,21 +114,6 @@ hd-control serve --host 127.0.0.1 --port 8765 --db .harnessdeck/control.db --wor
 
 Add `--token "..."` (or `HARNESSDECK_CONTROL_TOKEN`) for shared-token API auth, and `--opencode-config path/to/opencode.jsonc` to reuse a DeepSeek provider from an OpenCode config for openJiuwen and DeepSeek. See the [Control README](packages/harnessdeck-control/README.md) for the API, dashboard tour, schedules/webhooks, and limits.
 
-## Two layers
-
-HarnessDeck comes in two layers: Control is the optional team layer on top, and Core is the runtime library underneath.
-
-| Layer | Package / CLI | What it is |
-|---|---|---|
-| **[HarnessDeck Control](packages/harnessdeck-control/README.md)** | `harnessdeck-control` · `hd-control` | Optional team layer: tasks, approvals, checkpoints, and automations. |
-| **[HarnessDeck Core](packages/harnessdeck/README.md)** | `harnessdeck` · `hd` / `hdeck` | Runtime library: one Runtime API over every harness. Embed it in your app. |
-
-Control uses Core's public API only; Core never imports Control. [Architecture](docs/architecture.md).
-
-<p align="center">
-  <img src="packages/harnessdeck-control/docs/assets/control-overview.svg" alt="HarnessDeck Control sits above HarnessDeck Core: Control adds tasks, workers, approvals, checkpoints, automations, and live events; Core provides one Runtime API over Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock." width="100%">
-</p>
-
 ## Supported harnesses
 
 | Harness | Connects through | Needs | Highlights |
@@ -213,6 +198,17 @@ async with await runtime.open(
 You can also pass inline `Skill(name=..., description=..., instructions=...)` objects. HarnessDeck adds the skill text to the session instructions, so every harness sees it. Adapter-native skill features — Claude `config["skills"]`, Codex skill input items, and openJiuwen `config["skills"]` / `config["remote_skills"]` — remain available separately.
 
 > Portable skills carry only the `SKILL.md` text. If a skill needs scripts or extra files, use a native skill or expose the action as a host tool or MCP server. HarnessDeck Control can attach skills and portable MCP server declarations to individual tasks.
+
+## Two layers
+
+HarnessDeck comes in two layers: Control is the optional team layer on top, and Core is the runtime library underneath.
+
+| Layer | Package / CLI | What it is |
+|---|---|---|
+| **[HarnessDeck Control](packages/harnessdeck-control/README.md)** | `harnessdeck-control` · `hd-control` | Optional team layer: tasks, approvals, checkpoints, and automations. |
+| **[HarnessDeck Core](packages/harnessdeck/README.md)** | `harnessdeck` · `hd` / `hdeck` | Runtime library: one Runtime API over every harness. Embed it in your app. |
+
+Control uses Core's public API only; Core never imports Control. [Architecture](docs/architecture.md).
 
 ## Control: the team layer
 
