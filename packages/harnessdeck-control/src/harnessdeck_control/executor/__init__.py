@@ -1,5 +1,5 @@
 """Task execution over HarnessDeck Core's public Runtime API."""
 
-from .runner import TaskExecutor
+from .runner import ExecutionOutcome, TaskExecutor
 
-__all__ = ["TaskExecutor"]
+__all__ = ["ExecutionOutcome", "TaskExecutor"]

@@ -1,1 +1,5 @@
-"""Reserved layout for the Control HTTP/SSE/WebSocket API."""
+"""HTTP API and dashboard server for HarnessDeck Control."""
+
+from .server import ControlServer
+
+__all__ = ["ControlServer"]

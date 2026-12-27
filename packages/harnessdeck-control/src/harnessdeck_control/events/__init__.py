@@ -1,1 +1,1 @@
-"""Reserved layout for mapping HarnessDeck events to live and audit streams."""
+"""Reserved layout for dedicated live-stream adapters and audit event helpers."""

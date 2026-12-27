@@ -1,1 +1,1 @@
-"""Reserved layout for token, cost, and spend accounting."""
+"""Reserved layout for cost and spend accounting; token/duration totals live on tasks."""

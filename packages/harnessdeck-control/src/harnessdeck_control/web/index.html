@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HarnessDeck Control</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>HarnessDeck Control</h1>
+      <p class="sub">One control room for your agent team.</p>
+    </div>
+    <span id="connection" class="connection">connecting…</span>
+  </header>
+
+  <main class="layout">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Task queue</h2>
+        <span id="task-count" class="muted"></span>
+      </div>
+      <form id="task-form" class="task-form">
+        <textarea id="prompt" rows="2" placeholder="What should the agent do?" required></textarea>
+        <div class="form-row">
+          <select id="harness" aria-label="Harness"></select>
+          <input id="instructions" placeholder="Instructions (optional)">
+        </div>
+        <button type="submit">Queue task</button>
+      </form>
+      <div id="tasks" class="stack"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Live run</h2>
+        <span id="run-meta" class="muted"></span>
+      </div>
+      <div id="run-empty" class="empty">Select a task to see its live events.</div>
+      <div id="run" class="run hidden">
+        <div class="run-header">
+          <strong id="run-title"></strong>
+          <span id="run-status" class="pill"></span>
+        </div>
+        <p id="run-result" class="result hidden"></p>
+        <p id="run-error" class="error hidden"></p>
+        <ol id="events" class="events"></ol>
+        <div id="resume-box" class="resume-box hidden">
+          <input id="resume-prompt" placeholder="Continuation prompt (optional)">
+          <button id="resume-btn" type="button">Resume from checkpoint</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Needs you</h2>
+        <span id="approval-count" class="muted"></span>
+      </div>
+      <div id="approvals" class="stack"></div>
+    </section>
+  </main>
+
+  <footer>HarnessDeck Control · local-first · built on HarnessDeck Core</footer>
+  <script src="/app.js" defer></script>
+</body>
+</html>

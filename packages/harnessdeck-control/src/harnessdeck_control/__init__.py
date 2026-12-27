@@ -1,8 +1,41 @@
 """HarnessDeck Control - management layer built on HarnessDeck Core."""
 
-from .domain import TaskRequest, TaskResult
-from .executor import TaskExecutor
-
 __version__ = "0.1.0"
 
-__all__ = ["TaskExecutor", "TaskRequest", "TaskResult", "__version__"]
+from .api import ControlServer
+from .domain import (
+    ApprovalRecord,
+    ApprovalStatus,
+    ConflictError,
+    ControlError,
+    EventRecord,
+    NotFoundError,
+    Task,
+    TaskRequest,
+    TaskResult,
+    TaskStatus,
+    ValidationError,
+)
+from .executor import ExecutionOutcome, TaskExecutor
+from .service import ControlService
+from .store import SQLiteStore
+
+__all__ = [
+    "ApprovalRecord",
+    "ApprovalStatus",
+    "ConflictError",
+    "ControlError",
+    "ControlServer",
+    "ControlService",
+    "EventRecord",
+    "ExecutionOutcome",
+    "NotFoundError",
+    "SQLiteStore",
+    "Task",
+    "TaskExecutor",
+    "TaskRequest",
+    "TaskResult",
+    "TaskStatus",
+    "ValidationError",
+    "__version__",
+]

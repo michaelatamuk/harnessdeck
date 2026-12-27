@@ -1,8 +1,30 @@
-"""Task request and result value objects for the control layer."""
+"""Task, approval, and event value objects for the control layer."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any
+
+
+class TaskStatus(StrEnum):
+    """Lifecycle status of one managed task."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    WAITING_APPROVAL = "waiting_approval"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class ApprovalStatus(StrEnum):
+    """Lifecycle status of one approval request."""
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    DENIED = "denied"
+    EXPIRED = "expired"
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,6 +35,7 @@ class TaskRequest:
     harness: str = "mock"
     workspace: str = "."
     instructions: str = ""
+    title: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.prompt, str) or not self.prompt.strip():
@@ -23,19 +46,80 @@ class TaskRequest:
             raise ValueError("task workspace must be a non-empty string")
         if not isinstance(self.instructions, str):
             raise ValueError("task instructions must be a string")
+        if not isinstance(self.title, str):
+            raise ValueError("task title must be a string")
         object.__setattr__(self, "prompt", self.prompt.strip())
         object.__setattr__(self, "harness", self.harness.strip())
         object.__setattr__(self, "workspace", self.workspace.strip())
         object.__setattr__(self, "instructions", self.instructions.strip())
+        object.__setattr__(self, "title", self.title.strip())
 
 
 @dataclass(frozen=True, slots=True)
 class TaskResult:
-    """Outcome of one executed task."""
+    """Outcome of one executed task turn."""
 
     harness: str
     status: str
     text: str
 
 
-__all__ = ["TaskRequest", "TaskResult"]
+@dataclass(frozen=True, slots=True)
+class Task:
+    """A persisted managed task."""
+
+    id: str
+    title: str
+    prompt: str
+    harness: str
+    workspace: str
+    instructions: str
+    status: TaskStatus
+    created_at: str
+    updated_at: str
+    result_text: str | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+    native_session_id: str | None = None
+    checkpoint_saved: bool = False
+    total_tokens: int = 0
+    duration_ms: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalRecord:
+    """A persisted host approval request."""
+
+    id: str
+    task_id: str
+    request_id: str
+    tool_name: str
+    arguments: Mapping[str, Any] = field(default_factory=dict)
+    reason: str | None = None
+    status: ApprovalStatus = ApprovalStatus.PENDING
+    created_at: str = ""
+    resolved_at: str | None = None
+    resolution_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EventRecord:
+    """One persisted task event for live views and audit."""
+
+    id: int
+    task_id: str
+    type: str
+    message: str
+    data: Mapping[str, Any]
+    created_at: str
+
+
+__all__ = [
+    "ApprovalRecord",
+    "ApprovalStatus",
+    "EventRecord",
+    "Task",
+    "TaskRequest",
+    "TaskResult",
+    "TaskStatus",
+]

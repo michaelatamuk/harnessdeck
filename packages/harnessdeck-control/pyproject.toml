@@ -52,7 +52,7 @@ hd-control = "harnessdeck_control.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-harnessdeck_control = ["py.typed"]
+harnessdeck_control = ["py.typed", "web/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
