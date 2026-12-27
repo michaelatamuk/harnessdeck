@@ -15,7 +15,6 @@
   <a href="https://github.com/michaelatamuk/harnessdeck/actions/workflows/control-ci.yml"><img src="https://github.com/michaelatamuk/harnessdeck/actions/workflows/control-ci.yml/badge.svg?branch=main" alt="Control CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License: MIT"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+"></a>
-  <a href="#why-harnessdeck"><img src="https://img.shields.io/badge/core_dependencies-0-22C55E?style=flat-square" alt="Core dependencies: none"></a>
   <a href="#supported-harnesses"><img src="https://img.shields.io/badge/harnesses-5-4F46E5?style=flat-square" alt="Harnesses: 5"></a>
   <a href="#why-harnessdeck"><img src="https://img.shields.io/badge/conformance-28_checks-0891B2?style=flat-square" alt="Conformance checks: 28"></a>
 </p>
@@ -83,6 +82,8 @@ source .venv/bin/activate   # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -e "packages/harnessdeck[dev]"            # add [claude], [deepseek], or [openjiuwen] when needed
 pip install -e "packages/harnessdeck-control[dev]"    # optional: HarnessDeck Control
 ```
+
+Core has no required runtime dependencies; install adapter extras only for the harnesses you use.
 
 With [Codex CLI installed and authenticated](packages/harnessdeck/docs/harnesses/codex.md) (no Python extra needed):
 
