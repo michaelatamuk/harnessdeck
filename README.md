@@ -116,12 +116,16 @@ Add `--token "..."` (or `HARNESSDECK_CONTROL_TOKEN`) for shared-token API auth, 
 
 ## Two layers
 
-| Layer | Package / CLI | What it is | Use it when |
-|---|---|---|---|
-| **[HarnessDeck Core](packages/harnessdeck/README.md)** | `harnessdeck` · `hd` / `hdeck` | The runtime library: one Runtime API over five harness adapters, streaming events, host tools, MCP, skills, approvals, checkpoints. | You are building your own app or product. Embed Core directly. |
-| **[HarnessDeck Control](packages/harnessdeck-control/README.md)** | `harnessdeck-control` · `hd-control` | The team management layer: SQLite queue with priorities/retries and a worker pool, cancellation, approval inbox, checkpoints/resume, SSE live updates, per-task skills/MCP, schedules and webhooks, cost/token totals, optional bearer auth, local dashboard + HTTP API. | Your team wants a shared control room while still using each member's own harness accounts. |
+<p align="center">
+  <img src="packages/harnessdeck-control/docs/assets/control-overview.svg" alt="HarnessDeck Control sits above HarnessDeck Core: Control adds tasks, workers, approvals, checkpoints, automations, and live events; Core provides one Runtime API over Claude Code, Codex, DeepSeek, openJiuwen, ACP, and mock." width="100%">
+</p>
 
-Core never imports Control. Control depends on Core's public API only. See [docs/architecture.md](docs/architecture.md) for the boundary rules.
+| Layer | Package / CLI | What it is |
+|---|---|---|
+| **[HarnessDeck Core](packages/harnessdeck/README.md)** | `harnessdeck` · `hd` / `hdeck` | One Runtime API over every harness. Embed it in your app. |
+| **[HarnessDeck Control](packages/harnessdeck-control/README.md)** | `harnessdeck-control` · `hd-control` | Tasks, approvals, checkpoints, and automations on top of Core. |
+
+Control uses Core's public API only; Core never imports Control. [Architecture](docs/architecture.md).
 
 ## Supported harnesses
 
