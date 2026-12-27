@@ -1,0 +1,41 @@
+name: Control CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: control-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  control:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build Core wheel
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip wheel ./packages/harnessdeck --no-deps --wheel-dir dist-core
+      - name: Install Core wheel and Control
+        run: |
+          python -m pip install ./dist-core/harnessdeck-*.whl
+          python -m pip install -e "./packages/harnessdeck-control[dev]"
+      - name: Boundary check
+        run: python scripts/check_boundaries.py
+      - name: Ruff
+        working-directory: packages/harnessdeck-control
+        run: ruff check src tests
+      - name: Mypy
+        working-directory: packages/harnessdeck-control
+        run: mypy --strict src/harnessdeck_control
+      - name: Test
+        working-directory: packages/harnessdeck-control
+        run: python -m pytest -p no:logging -q

@@ -12,7 +12,7 @@ credentials; ACP needs an external ACP agent command and that agent's own auth.
 Some examples skip automatically when the selected harness does not advertise a
 capability or supports the workflow.
 
-Run them from the repository root with the project virtual environment active.
+Run them from `packages/harnessdeck` with the project virtual environment active.
 
 ## Harness prerequisites
 

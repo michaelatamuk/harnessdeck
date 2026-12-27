@@ -1,19 +1,15 @@
-# Scripts
+# Repo-level scripts
 
-## `live_validate.py`
+## `check_boundaries.py`
 
-Runs the opt-in live suites for Claude and/or Codex and writes a redacted,
-shareable result bundle. It never reads, writes, or prints credential values
-beyond redacting common key patterns from test output.
+Checks package boundaries:
+
+- HarnessDeck Core never imports HarnessDeck Control.
+- HarnessDeck Control imports only the public top-level `harnessdeck` API.
 
 ```bash
-python scripts/live_validate.py --dry-run
-python scripts/live_validate.py --harness claude
-python scripts/live_validate.py --harness codex
-python scripts/live_validate.py --harness all
+python scripts/check_boundaries.py
 ```
 
-Results go to `validation-results/<UTC timestamp>/` (gitignored) with
-`report.txt`, `summary.json`, and one `<harness>.log` per suite. Full
-instructions and result-sharing guidance are in
-[`docs/live-validation.md`](../docs/live-validation.md).
+Core-specific scripts such as `live_validate.py` live in
+[`packages/harnessdeck/scripts/`](../packages/harnessdeck/scripts/README.md).

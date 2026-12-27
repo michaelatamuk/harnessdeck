@@ -18,7 +18,7 @@ With Python 3.11–3.13:
 ```powershell
 # Windows PowerShell (see POSIX equivalents below)
 git clone https://github.com/michaelatamuk/harnessdeck.git
-cd harnessdeck
+cd harnessdeck\packages\harnessdeck
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip

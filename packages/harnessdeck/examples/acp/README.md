@@ -23,7 +23,7 @@ ACP conformance and integration suites).
 
 ## Run it through HarnessDeck
 
-From the repository root, with the project virtual environment active:
+From `packages/harnessdeck`, with the project virtual environment active:
 
 ```powershell
 # Point the ACP example profile at the template agent (JSON argv array):
