@@ -116,10 +116,12 @@ Add `--token "..."` (or `HARNESSDECK_CONTROL_TOKEN`) for shared-token API auth, 
 
 ## Two layers
 
+HarnessDeck comes in two layers: Control is the optional team layer on top, and Core is the runtime library underneath.
+
 | Layer | Package / CLI | What it is |
 |---|---|---|
-| **[HarnessDeck Core](packages/harnessdeck/README.md)** | `harnessdeck` · `hd` / `hdeck` | One Runtime API over every harness. Embed it in your app. |
-| **[HarnessDeck Control](packages/harnessdeck-control/README.md)** | `harnessdeck-control` · `hd-control` | Tasks, approvals, checkpoints, and automations on top of Core. |
+| **[HarnessDeck Control](packages/harnessdeck-control/README.md)** | `harnessdeck-control` · `hd-control` | Optional team layer: tasks, approvals, checkpoints, and automations. |
+| **[HarnessDeck Core](packages/harnessdeck/README.md)** | `harnessdeck` · `hd` / `hdeck` | Runtime library: one Runtime API over every harness. Embed it in your app. |
 
 Control uses Core's public API only; Core never imports Control. [Architecture](docs/architecture.md).
 
