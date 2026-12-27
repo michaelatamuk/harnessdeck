@@ -7,6 +7,10 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from harnessdeck import McpServerSpec, Skill
+
+from .task_options import normalize_mcp_servers, normalize_skills
+
 
 class TaskStatus(StrEnum):
     """Lifecycle status of one managed task."""
@@ -39,6 +43,8 @@ class TaskRequest:
     title: str = ""
     priority: int = 0
     max_attempts: int = 1
+    skills: tuple[Skill, ...] = ()
+    mcp_servers: tuple[McpServerSpec, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.prompt, str) or not self.prompt.strip():
@@ -64,6 +70,8 @@ class TaskRequest:
         object.__setattr__(self, "workspace", self.workspace.strip())
         object.__setattr__(self, "instructions", self.instructions.strip())
         object.__setattr__(self, "title", self.title.strip())
+        object.__setattr__(self, "skills", normalize_skills(self.skills))
+        object.__setattr__(self, "mcp_servers", normalize_mcp_servers(self.mcp_servers))
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +104,8 @@ class Task:
     priority: int = 0
     attempt: int = 1
     max_attempts: int = 1
+    skills: tuple[Skill, ...] = ()
+    mcp_servers: tuple[McpServerSpec, ...] = ()
     total_tokens: int = 0
     cost_micros: int = 0
     currency: str | None = None

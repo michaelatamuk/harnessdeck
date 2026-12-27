@@ -18,6 +18,10 @@ from ..domain import (
     Task,
     TaskStatus,
     Webhook,
+    mcp_servers_from_json,
+    mcp_servers_to_json,
+    skills_from_json,
+    skills_to_json,
 )
 
 _SCHEMA = """
@@ -39,6 +43,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     priority INTEGER NOT NULL DEFAULT 0,
     attempt INTEGER NOT NULL DEFAULT 1,
     max_attempts INTEGER NOT NULL DEFAULT 1,
+    skills_json TEXT NOT NULL DEFAULT '[]',
+    mcp_servers_json TEXT NOT NULL DEFAULT '[]',
     total_tokens INTEGER NOT NULL DEFAULT 0,
     cost_micros INTEGER NOT NULL DEFAULT 0,
     currency TEXT,
@@ -127,6 +133,8 @@ def _task_from_row(row: sqlite3.Row) -> Task:
         priority=int(row["priority"]),
         attempt=int(row["attempt"]),
         max_attempts=int(row["max_attempts"]),
+        skills=skills_from_json(str(row["skills_json"])),
+        mcp_servers=mcp_servers_from_json(str(row["mcp_servers_json"])),
         total_tokens=int(row["total_tokens"]),
         cost_micros=int(row["cost_micros"]),
         currency=row["currency"],
@@ -200,6 +208,8 @@ def _migrate_task_columns(connection: sqlite3.Connection) -> None:
         "priority": "INTEGER NOT NULL DEFAULT 0",
         "attempt": "INTEGER NOT NULL DEFAULT 1",
         "max_attempts": "INTEGER NOT NULL DEFAULT 1",
+        "skills_json": "TEXT NOT NULL DEFAULT '[]'",
+        "mcp_servers_json": "TEXT NOT NULL DEFAULT '[]'",
         "cost_micros": "INTEGER NOT NULL DEFAULT 0",
         "currency": "TEXT",
     }
@@ -238,8 +248,11 @@ class SQLiteStore:
                     id, title, prompt, harness, workspace, instructions, status,
                     created_at, updated_at, result_text, error_code, error_message,
                     native_session_id, checkpoint_json, priority, attempt, max_attempts,
-                    total_tokens, cost_micros, currency, duration_ms
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)
+                    skills_json, mcp_servers_json, total_tokens, cost_micros, currency,
+                    duration_ms
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                )
                 """,
                 (
                     task.id,
@@ -258,6 +271,8 @@ class SQLiteStore:
                     task.priority,
                     task.attempt,
                     task.max_attempts,
+                    skills_to_json(task.skills),
+                    mcp_servers_to_json(task.mcp_servers),
                     task.total_tokens,
                     task.cost_micros,
                     task.currency,
@@ -335,8 +350,9 @@ class SQLiteStore:
                     title = ?, prompt = ?, harness = ?, workspace = ?, instructions = ?,
                     status = ?, created_at = ?, updated_at = ?, result_text = ?,
                     error_code = ?, error_message = ?, native_session_id = ?,
-                    priority = ?, attempt = ?, max_attempts = ?, total_tokens = ?,
-                    cost_micros = ?, currency = ?, duration_ms = ?
+                    priority = ?, attempt = ?, max_attempts = ?, skills_json = ?,
+                    mcp_servers_json = ?, total_tokens = ?, cost_micros = ?, currency = ?,
+                    duration_ms = ?
                 WHERE id = ?
                 """,
                 (
@@ -355,6 +371,8 @@ class SQLiteStore:
                     task.priority,
                     task.attempt,
                     task.max_attempts,
+                    skills_to_json(task.skills),
+                    mcp_servers_to_json(task.mcp_servers),
                     task.total_tokens,
                     task.cost_micros,
                     task.currency,

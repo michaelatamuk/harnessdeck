@@ -5,7 +5,8 @@ Control is the management layer above [HarnessDeck Core](../../harnessdeck/READM
 Implemented in the local alpha MVP:
 
 - SQLite-backed task queue with priorities, automatic retries, a configurable
-  worker pool (default 2), and cancellation (including approval expiry)
+  worker pool (default 2), cancellation (including approval expiry), and
+  per-task portable skills + MCP server declarations
 - approval inbox persisted in SQLite and exposed through the dashboard/HTTP API
 - checkpoint save and resume for completed, failed, or cancelled tasks
 - task/tool/approval/checkpoint events for live runs and audit, pushed to the

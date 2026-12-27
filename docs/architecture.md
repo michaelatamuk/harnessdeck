@@ -38,9 +38,10 @@ Control is the optional management layer built on Core's public API. It owns:
 - token, cost, and spend accounting plus an audit log
 - HTTP/SSE/WebSocket API and, later, a web UI
 
-Current status: **local alpha MVP** — SQLite task queue with priorities and
-automatic retries, configurable worker pool (default 2), task cancellation,
-approval inbox, checkpoint save/resume, task/tool/approval events,
+Current status: **local alpha MVP** — SQLite task queue with priorities,
+automatic retries, per-task portable skills and MCP server declarations, a
+configurable worker pool (default 2), task cancellation, approval inbox,
+checkpoint save/resume, task/tool/approval events,
 fixed-interval schedules and webhook triggers,
 token/cost/duration totals, optional shared bearer-token auth, optional runtime
 import of DeepSeek provider credentials from an OpenCode JSONC config, stdlib

@@ -2,6 +2,18 @@
 
 from .automations import Schedule, ScheduleRequest, Webhook, WebhookRequest
 from .errors import ConflictError, ControlError, NotFoundError, ValidationError
+from .task_options import (
+    mcp_server_to_dict,
+    mcp_servers_from_json,
+    mcp_servers_to_dicts,
+    mcp_servers_to_json,
+    normalize_mcp_servers,
+    normalize_skills,
+    skill_to_dict,
+    skills_from_json,
+    skills_to_dicts,
+    skills_to_json,
+)
 from .tasks import (
     ApprovalRecord,
     ApprovalStatus,
@@ -28,4 +40,14 @@ __all__ = [
     "ValidationError",
     "Webhook",
     "WebhookRequest",
+    "mcp_server_to_dict",
+    "mcp_servers_from_json",
+    "mcp_servers_to_dicts",
+    "mcp_servers_to_json",
+    "normalize_mcp_servers",
+    "normalize_skills",
+    "skill_to_dict",
+    "skills_from_json",
+    "skills_to_dicts",
+    "skills_to_json",
 ]

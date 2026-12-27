@@ -4,7 +4,7 @@ HarnessDeck Control is the optional management layer above [HarnessDeck Core](..
 
 Core runs agents. Control is where a team turns that runtime into shared work:
 
-- a shared task queue backed by SQLite, with priorities, retries, cancellation, and a worker pool
+- a shared task queue backed by SQLite, with priorities, retries, cancellation, per-task skills/MCP servers, and a worker pool
 - an approval inbox with pending, approved, denied, and expired states
 - checkpoints saved after each turn and resumable later
 - live run events and an audit trail
@@ -87,6 +87,15 @@ again from its saved checkpoint if one exists.
   high/normal/low), and `max_attempts` (`1..10`, default 1). A configurable
   worker pool claims queued tasks atomically in priority order (then oldest
   first), so multiple approval-waiting or running tasks can be active at once.
+- **Per-task skills and MCP servers:** a task may carry `skills` (paths to
+  `SKILL.md` folders, inline `{name, description, instructions}` mappings, or
+  `Skill` objects) and `mcp_servers` (portable `McpServerSpec` mappings:
+  stdio or Streamable HTTP). They are validated at submit, stored with the
+  task, returned by the API, and passed to Core for execution. This works on
+  every adapter supported by Core's portable skills/MCP; mock ignores MCP
+  processes and prompt text. **Local-only caution:** MCP `env`/`headers` and
+  skill text are stored in the local SQLite DB; do not put long-lived secrets
+  there — inherit them from the Control server environment instead.
 - **Retries:** when an attempt fails with an exception or a non-completed turn
   and attempts remain, the task is re-queued with `attempt + 1` and a
   `task.retrying` event (no backoff/delay yet); after the last attempt it fails
@@ -158,7 +167,7 @@ All endpoints return JSON except the dashboard assets.
 | `GET` | `/api/health` | Service health and version |
 | `GET` | `/api/harnesses` | Registered harness names |
 | `GET` | `/api/tasks` | List tasks (optional `?limit=`) |
-| `POST` | `/api/tasks` | Create task: `{"prompt": "...", "harness": "mock", "workspace": ".", "instructions": "", "title": "", "priority": 0, "max_attempts": 1}` |
+| `POST` | `/api/tasks` | Create task: `{"prompt": "...", "harness": "mock", "workspace": ".", "instructions": "", "title": "", "priority": 0, "max_attempts": 1, "skills": [], "mcp_servers": []}`; `skills` entries may be paths or `{name, description, instructions}` |
 | `GET` | `/api/tasks/{id}` | Task detail with `events` and `approvals` |
 | `POST` | `/api/tasks/{id}/resume` | Resume from checkpoint: `{"prompt": "optional continuation"}` |
 | `POST` | `/api/tasks/{id}/cancel` | Cancel a queued, running, or waiting-approval task |
@@ -215,6 +224,7 @@ Runnable scripts live in [`examples/`](examples/README.md):
 - `checkpoint_resume.py` — save a checkpoint, resume with a new prompt
 - `approvals.py` — two concurrent approval-gated tasks, allow staging / deny production
 - `automations.py` — create a schedule and a webhook, trigger both, print their tasks
+- `skills_mcp.py` — submit a task with an inline skill and a portable MCP server
 - `dashboard_demo.py` — seed demo tasks and serve the dashboard
 - `http_client.py` — submit and poll a task over HTTP (with optional bearer token)
 
@@ -222,7 +232,7 @@ Runnable scripts live in [`examples/`](examples/README.md):
 
 | Module | Responsibility |
 |---|---|
-| `domain/` | `Task`, `TaskRequest`, `TaskResult`, `TaskStatus`, `ApprovalRecord`, `ApprovalStatus`, `EventRecord`, `Schedule`, `ScheduleRequest`, `Webhook`, `WebhookRequest`, errors |
+| `domain/` | `Task`, `TaskRequest`, `TaskResult`, `TaskStatus`, `ApprovalRecord`, `ApprovalStatus`, `EventRecord`, `Schedule`, `ScheduleRequest`, `Webhook`, `WebhookRequest`, task skills/MCP normalization helpers, errors |
 | `executor/` | `TaskExecutor` over Core's public `Runtime` API; turns tool events into callbacks, exports checkpoints |
 | `store/` | `SQLiteStore`: tasks, approvals, checkpoints, events, schedules, webhooks + crash recovery |
 | `service.py` | `ControlService`: validation, worker pool, scheduler loop, approval bridge, checkpoint/resume, events, usage totals, webhooks |
@@ -247,7 +257,7 @@ wheel, installs it, then tests Control against it.
 - Webhook signature verification, rate limits, or auth independent of the server bearer token
 - WebSocket push or multi-client fan-out tuning (SSE with keepalives and automatic
   browser reconnect is implemented; the dashboard also polls every 15 s as a fallback)
-- Pluggable host tools, per-task MCP servers, skills, or model configuration
+- Pluggable host tools or per-task model/adapter configuration (per-task skills and portable MCP servers are supported)
 - Cost pricing tables or multi-currency aggregation (only harness-reported
   `cost_micros`/`currency` is stored)
 - Credential management in the UI (only the optional OpenCode DeepSeek import

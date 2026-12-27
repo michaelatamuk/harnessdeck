@@ -135,6 +135,9 @@ h2 { margin: 0; font-size: 15px; }
 .stack { display: flex; flex-direction: column; gap: 8px; }
 
 .task-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.advanced-options { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.advanced-options summary { cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 700; }
+.advanced-options textarea { margin-top: 8px; }
 .form-row { display: flex; gap: 8px; }
 .form-row > * { min-width: 0; flex: 1; }
 

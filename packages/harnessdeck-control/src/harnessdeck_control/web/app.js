@@ -27,6 +27,8 @@ const els = {
   instructions: document.getElementById("instructions"),
   priority: document.getElementById("priority"),
   attempts: document.getElementById("attempts"),
+  taskSkills: document.getElementById("task-skills"),
+  taskMcp: document.getElementById("task-mcp"),
   runEmpty: document.getElementById("run-empty"),
   run: document.getElementById("run"),
   runTitle: document.getElementById("run-title"),
@@ -194,6 +196,8 @@ function renderTasks() {
     meta.appendChild(el("span", `status ${task.status}`, STATUS_LABELS[task.status] || task.status));
     if (task.priority) meta.appendChild(el("span", "", task.priority > 0 ? "high priority" : "low priority"));
     if (task.max_attempts > 1 || task.attempt > 1) meta.appendChild(el("span", "", `attempt ${task.attempt}/${task.max_attempts}`));
+    if (task.skills && task.skills.length) meta.appendChild(el("span", "", `${task.skills.length} skill${task.skills.length === 1 ? "" : "s"}`));
+    if (task.mcp_servers && task.mcp_servers.length) meta.appendChild(el("span", "", `${task.mcp_servers.length} MCP`));
     if (task.checkpoint_saved) meta.appendChild(el("span", "", "checkpoint saved"));
     if (task.total_tokens) meta.appendChild(el("span", "", `${task.total_tokens} tokens`));
     const cost = formatCost(task);
@@ -516,21 +520,38 @@ els.taskForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const prompt = els.prompt.value.trim();
   if (!prompt) return;
+  const skills = els.taskSkills.value.split("\n").map((line) => line.trim()).filter(Boolean);
+  let mcpServers = [];
+  const mcpText = els.taskMcp.value.trim();
+  if (mcpText) {
+    try {
+      mcpServers = JSON.parse(mcpText);
+      if (!Array.isArray(mcpServers)) throw new Error("MCP servers must be a JSON array");
+    } catch (err) {
+      setConnection(false, err.message);
+      return;
+    }
+  }
+  const payload = {
+    prompt,
+    harness: els.harness.value,
+    instructions: els.instructions.value.trim(),
+    priority: Number(els.priority.value),
+    max_attempts: Number(els.attempts.value) || 1,
+  };
+  if (skills.length) payload.skills = skills;
+  if (mcpServers.length) payload.mcp_servers = mcpServers;
   const button = els.taskForm.querySelector("button[type=submit]");
   button.disabled = true;
   try {
     const task = await api("/api/tasks", {
       method: "POST",
-      body: JSON.stringify({
-        prompt,
-        harness: els.harness.value,
-        instructions: els.instructions.value.trim(),
-        priority: Number(els.priority.value),
-        max_attempts: Number(els.attempts.value) || 1,
-      }),
+      body: JSON.stringify(payload),
     });
     els.prompt.value = "";
     els.attempts.value = "1";
+    els.taskSkills.value = "";
+    els.taskMcp.value = "";
     state.selectedId = task.id;
     await refreshAll();
   } catch (err) {

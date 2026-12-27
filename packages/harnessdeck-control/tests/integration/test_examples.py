@@ -54,6 +54,14 @@ def test_automations_example(tmp_path: Path) -> None:
     assert "TCK-1042" in result.stdout
 
 
+def test_skills_mcp_example(tmp_path: Path) -> None:
+    result = _run_example("skills_mcp.py", "--db", str(tmp_path / "options.db"))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Echo: hello with options" in result.stdout
+    assert "skills: ['brief-answers']" in result.stdout
+    assert "mcp:    ['local-add']" in result.stdout
+
+
 def test_dashboard_demo_seed_only(tmp_path: Path) -> None:
     result = _run_example(
         "dashboard_demo.py",

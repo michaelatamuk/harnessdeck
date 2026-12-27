@@ -283,6 +283,8 @@ class ControlService:
             priority=request.priority,
             attempt=1,
             max_attempts=request.max_attempts,
+            skills=request.skills,
+            mcp_servers=request.mcp_servers,
         )
         self.store.create_task(task)
         data: dict[str, Any] = {"harness": task.harness, "source": source}
@@ -775,6 +777,8 @@ class ControlService:
             request,
             approvals=approvals,
             tools=tools,
+            skills=task.skills,
+            mcp_servers=task.mcp_servers,
             checkpoint=checkpoint,
             on_tool_event=on_tool_event,
             config=config,

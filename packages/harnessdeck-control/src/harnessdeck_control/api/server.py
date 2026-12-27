@@ -29,6 +29,8 @@ from ..domain import (
     ValidationError,
     Webhook,
     WebhookRequest,
+    mcp_servers_to_dicts,
+    skills_to_dicts,
 )
 from ..service import ControlService
 
@@ -57,6 +59,8 @@ def _task_dict(task: Task) -> dict[str, Any]:
         "priority": task.priority,
         "attempt": task.attempt,
         "max_attempts": task.max_attempts,
+        "skills": skills_to_dicts(task.skills),
+        "mcp_servers": mcp_servers_to_dicts(task.mcp_servers),
         "total_tokens": task.total_tokens,
         "cost_micros": task.cost_micros,
         "currency": task.currency,
@@ -522,6 +526,8 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 "title",
                 "priority",
                 "max_attempts",
+                "skills",
+                "mcp_servers",
             }
             unknown = sorted(set(payload) - allowed)
             if unknown:
@@ -534,6 +540,8 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 title=_optional_string(payload, "title", ""),
                 priority=_optional_int(payload, "priority", 0, minimum=-1000, maximum=1000),
                 max_attempts=_optional_int(payload, "max_attempts", 1, minimum=1, maximum=10),
+                skills=payload.get("skills", ()),
+                mcp_servers=payload.get("mcp_servers", ()),
             )
             task = self.control.call(self.control.service.submit(request))
             self._send_json(201, _task_dict(task))

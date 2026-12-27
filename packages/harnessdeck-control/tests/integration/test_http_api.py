@@ -233,6 +233,52 @@ def test_http_api_bearer_auth_and_non_loopback_guard(tmp_path: Path) -> None:
         assert detail["status"] == "completed"
 
 
+def test_http_api_task_with_skills_and_mcp(tmp_path: Path) -> None:
+    with ControlServer(db_path=tmp_path / "options.db", port=0) as server:
+        base = server.base_url
+        status, created = _request(
+            f"{base}/api/tasks",
+            method="POST",
+            payload={
+                "prompt": "hello options",
+                "harness": "mock",
+                "workspace": str(tmp_path),
+                "skills": [
+                    {
+                        "name": "greeter",
+                        "description": "Greet briefly.",
+                        "instructions": "Say hello.",
+                    }
+                ],
+                "mcp_servers": [
+                    {"name": "local-add", "command": "python", "args": ["-m", "server"]}
+                ],
+            },
+        )
+        assert status == 201
+        assert [skill["name"] for skill in created["skills"]] == ["greeter"]
+        assert created["skills"][0]["instructions"] == "Say hello."
+        assert [server_item["name"] for server_item in created["mcp_servers"]] == ["local-add"]
+        assert created["mcp_servers"][0]["transport"] == "stdio"
+
+        detail = _wait_for_task(base, created["id"])
+        assert detail["status"] == "completed"
+        assert detail["result_text"] == "Echo: hello options"
+
+        status, invalid = _request(
+            f"{base}/api/tasks",
+            method="POST",
+            payload={
+                "prompt": "bad options",
+                "harness": "mock",
+                "workspace": str(tmp_path),
+                "skills": [{"name": "x"}],
+            },
+        )
+        assert status == 400
+        assert "skill" in invalid["error"].lower()
+
+
 def test_http_api_schedules_and_webhooks(tmp_path: Path) -> None:
     with ControlServer(db_path=tmp_path / "automations.db", port=0) as server:
         base = server.base_url
