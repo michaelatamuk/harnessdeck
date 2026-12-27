@@ -213,7 +213,7 @@ You can also pass inline `Skill(name=..., description=..., instructions=...)` ob
 HarnessDeck Control turns the runtime into a local control room. It runs on the same Core package and uses one SQLite database.
 
 <p align="center">
-  <img src="docs/assets/control-dashboard.png" alt="HarnessDeck Control dashboard with Board and Automations tabs, a task queue with priorities and retries, a live run showing Queued, Running, Tool started and Approval needed events, and a Needs you approval card allowing or denying deploy(staging)." width="100%">
+  <img src="packages/harnessdeck-control/docs/assets/control-dashboard.png" alt="HarnessDeck Control dashboard with Board and Automations tabs, a task queue with priorities and retries, a live run showing Queued, Running, Tool started and Approval needed events, and a Needs you approval card allowing or denying deploy(staging)." width="100%">
 </p>
 
 - **Board tab:** shared task queue (priority, max attempts, optional skills and MCP), live run events pushed over SSE, approval inbox, cancel/allow/deny, checkpoint resume.
@@ -286,7 +286,7 @@ See [Core examples README](packages/harnessdeck/examples/README.md) for every sc
 
 Neither package is published to PyPI yet; install from a checkout. APIs may change before 1.0.
 
-**Repository layout:** `packages/harnessdeck` (Core), `packages/harnessdeck-control` (Control), `docs/` (shared docs and assets), `scripts/` (repo checks), `.github/workflows/` (`core-ci.yml`, `control-ci.yml`).
+**Repository layout:** `packages/harnessdeck` (Core), `packages/harnessdeck-control` (Control), `docs/` (shared architecture doc), `scripts/` (repo checks), `.github/workflows/` (`core-ci.yml`, `control-ci.yml`).
 
 ## License
 
