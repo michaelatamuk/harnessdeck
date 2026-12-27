@@ -106,7 +106,7 @@ async function loadHarnesses() {
       option.value = name;
       els.harness.appendChild(option);
     }
-    if (data.harnesses.includes("mock")) els.harness.value = "mock";
+    if (data.harnesses.length) els.harness.value = data.harnesses[0];
   } catch (err) {
     // The health polling will surface connection issues.
   }
