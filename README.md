@@ -76,7 +76,7 @@ hd-control serve --host 127.0.0.1 --port 8765 --db .harnessdeck/control.db
 # open http://127.0.0.1:8765
 ```
 
-For shared-token auth, add `--token "..."` (or `HARNESSDECK_CONTROL_TOKEN`). Binding to a non-loopback host without a token is refused, but TLS and multi-user accounts/RBAC are not implemented yet. See the [Control README](packages/harnessdeck-control/README.md) for task recipes, API endpoints, and current limits.
+For shared-token auth, add `--token "..."` (or `HARNESSDECK_CONTROL_TOKEN`). Binding to a non-loopback host without a token is refused, but TLS and multi-user accounts/RBAC are not implemented yet. To reuse DeepSeek credentials from an existing OpenCode config for openJiuwen/DeepSeek, add `--opencode-config path\to\opencode.jsonc` (read at startup; never printed or stored). See the [Control README](packages/harnessdeck-control/README.md) for task recipes, API endpoints, and current limits.
 
 ## Repository layout
 

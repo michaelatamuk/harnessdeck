@@ -48,6 +48,29 @@ the token in browser `localStorage`. Binding to a non-loopback host without a
 token is refused. This is single shared-token auth only — no TLS, users, or
 RBAC yet.
 
+### Reuse DeepSeek credentials from OpenCode
+
+If you already have DeepSeek providers in an OpenCode JSONC config, Control can
+read one provider's API key, base URL, and model at startup and configure both
+`openjiuwen` and `deepseek` for that server process:
+
+```bash
+hd-control serve --opencode-config "C:\Users\you\Documents\opencode.jsonc"
+# Optional when several DeepSeek providers exist:
+hd-control serve --opencode-config "...\opencode.jsonc" --opencode-provider deepseek-site-toga
+```
+
+- The provider is selected explicitly or as the first provider whose name,
+  base URL, or models mention `deepseek`.
+- The preferred model is the first with `flash` in its name, otherwise the
+  first listed model.
+- Sets `OPENJIUWEN_MODEL_NAME`, `OPENJIUWEN_API_KEY`, `OPENJIUWEN_API_BASE`,
+  `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL` (using `/anthropic` for
+  `api.deepseek.com`), and a default `DSH_HOME` if unset.
+- Values are read into the server process environment only. They are not
+  printed, logged, stored in SQLite, or written to repo files. Existing
+  environment variables win over the file.
+
 On startup, queued tasks resume in the worker; any task that was running or
 waiting for approval when the previous process stopped is marked failed with
 `control_interrupted`, and its pending approvals are expired. You can resume it
@@ -80,6 +103,9 @@ again from its saved checkpoint if one exists.
   `TurnResult`. Cost is zero when a harness does not report it.
 - **Optional bearer auth:** `--token` / `HARNESSDECK_CONTROL_TOKEN` protects all
   `/api/*` routes; static dashboard files remain public.
+- **Optional OpenCode credential import:** `--opencode-config` reads one
+  DeepSeek provider at startup and configures openJiuwen and DeepSeek adapters
+  through environment variables; no credentials are written or printed.
 - **HTTP API:** documented below; the dashboard is a static page served by the
   same process and polls the API.
 
@@ -179,6 +205,8 @@ wheel, installs it, then tests Control against it.
 - Pluggable host tools, per-task MCP servers, skills, or model configuration
 - Cost pricing tables or multi-currency aggregation (only harness-reported
   `cost_micros`/`currency` is stored)
+- Credential management in the UI (only the optional OpenCode DeepSeek import
+  and normal harness environment/config fallbacks exist)
 - Screenshot/timeline UI for large event histories
 
 ## Tests

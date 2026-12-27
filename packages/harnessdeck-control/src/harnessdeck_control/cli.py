@@ -31,6 +31,14 @@ def _build_parser() -> argparse.ArgumentParser:
         default=os.getenv("HARNESSDECK_CONTROL_TOKEN") or None,
         help="require Authorization: Bearer <token> on API requests (or set HARNESSDECK_CONTROL_TOKEN)",
     )
+    serve.add_argument(
+        "--opencode-config",
+        help="OpenCode JSONC config file to read DeepSeek credentials from at startup",
+    )
+    serve.add_argument(
+        "--opencode-provider",
+        help="provider name inside the OpenCode config (default: first DeepSeek provider)",
+    )
     return parser
 
 
@@ -43,6 +51,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return 0
     from .api import ControlServer
+    from .credentials import apply_provider_env, load_opencode_provider
+    from .domain import ControlError
+
+    if args.opencode_config:
+        try:
+            provider = load_opencode_provider(args.opencode_config, args.opencode_provider)
+        except ControlError as exc:
+            parser.error(str(exc))
+        apply_provider_env(provider)
+        print(
+            "Using OpenCode provider "
+            f"{provider.provider} (model {provider.model}, base {provider.base_url}); "
+            "credentials were read from the file and are not printed.",
+            flush=True,
+        )
+    elif args.opencode_provider:
+        parser.error("--opencode-provider requires --opencode-config")
 
     server = ControlServer(
         db_path=args.db,
