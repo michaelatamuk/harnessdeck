@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     total_tokens INTEGER NOT NULL DEFAULT 0,
     cost_micros INTEGER NOT NULL DEFAULT 0,
     currency TEXT,
-    duration_ms INTEGER NOT NULL DEFAULT 0
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    owner TEXT NOT NULL DEFAULT 'local'
 );
 CREATE TABLE IF NOT EXISTS approvals (
     id TEXT PRIMARY KEY,
@@ -92,7 +93,8 @@ CREATE TABLE IF NOT EXISTS schedules (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     last_run_at TEXT,
-    last_task_id TEXT
+    last_task_id TEXT,
+    owner TEXT NOT NULL DEFAULT 'local'
 );
 CREATE TABLE IF NOT EXISTS webhooks (
     id TEXT PRIMARY KEY,
@@ -105,7 +107,8 @@ CREATE TABLE IF NOT EXISTS webhooks (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     last_triggered_at TEXT,
-    last_task_id TEXT
+    last_task_id TEXT,
+    owner TEXT NOT NULL DEFAULT 'local'
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_approvals_task ON approvals(task_id);
@@ -150,6 +153,7 @@ def _task_from_row(row: sqlite3.Row) -> Task:
         currency=row["currency"],
         duration_ms=int(row["duration_ms"]),
         checkpoint_fingerprint=row["checkpoint_fingerprint"],
+        owner=str(row["owner"]),
     )
 
 
@@ -196,6 +200,7 @@ def _schedule_from_row(row: sqlite3.Row) -> Schedule:
         updated_at=str(row["updated_at"]),
         last_run_at=row["last_run_at"],
         last_task_id=row["last_task_id"],
+        owner=str(row["owner"]),
     )
 
 
@@ -212,6 +217,7 @@ def _webhook_from_row(row: sqlite3.Row) -> Webhook:
         updated_at=str(row["updated_at"]),
         last_triggered_at=row["last_triggered_at"],
         last_task_id=row["last_task_id"],
+        owner=str(row["owner"]),
     )
 
 
@@ -226,10 +232,18 @@ def _migrate_task_columns(connection: sqlite3.Connection) -> None:
         "cost_micros": "INTEGER NOT NULL DEFAULT 0",
         "currency": "TEXT",
         "checkpoint_fingerprint": "TEXT",
+        "owner": "TEXT NOT NULL DEFAULT 'local'",
     }
     for name, ddl in additions.items():
         if name not in existing:
             connection.execute(f"ALTER TABLE tasks ADD COLUMN {name} {ddl}")
+
+
+def _migrate_automation_columns(connection: sqlite3.Connection) -> None:
+    for table in ("schedules", "webhooks"):
+        existing = {str(row["name"]) for row in connection.execute(f"PRAGMA table_info({table})")}
+        if "owner" not in existing:
+            connection.execute(f"ALTER TABLE {table} ADD COLUMN owner TEXT NOT NULL DEFAULT 'local'")
 
 
 def _migrate_approval_columns(connection: sqlite3.Connection) -> None:
@@ -251,9 +265,9 @@ def _insert_task(connection: sqlite3.Connection, task: Task) -> None:
             created_at, updated_at, result_text, error_code, error_message,
             native_session_id, checkpoint_json, priority, attempt, max_attempts,
             skills_json, mcp_servers_json, total_tokens, cost_micros, currency,
-            duration_ms
+            duration_ms, owner
         ) VALUES (
-            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         )
         """,
         (
@@ -279,6 +293,7 @@ def _insert_task(connection: sqlite3.Connection, task: Task) -> None:
             task.cost_micros,
             task.currency,
             task.duration_ms,
+            task.owner,
         ),
     )
 
@@ -293,6 +308,7 @@ class SQLiteStore:
             connection.executescript(_SCHEMA)
             _migrate_task_columns(connection)
             _migrate_approval_columns(connection)
+            _migrate_automation_columns(connection)
             connection.commit()
 
     def _connect(self) -> sqlite3.Connection:
@@ -346,12 +362,21 @@ class SQLiteStore:
             row = connection.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
         return _task_from_row(row) if row is not None else None
 
-    def list_tasks(self, limit: int = 200) -> list[Task]:
+    def list_tasks(self, limit: int = 200, *, owner: str | None = None) -> list[Task]:
         with closing(self._connect()) as connection:
-            rows = connection.execute(
-                "SELECT * FROM tasks ORDER BY created_at DESC, id DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
+            if owner is None:
+                rows = connection.execute(
+                    "SELECT * FROM tasks ORDER BY created_at DESC, id DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    """
+                    SELECT * FROM tasks WHERE owner = ?
+                    ORDER BY created_at DESC, id DESC LIMIT ?
+                    """,
+                    (owner, limit),
+                ).fetchall()
         return [_task_from_row(row) for row in rows]
 
     def next_queued_task(self) -> Task | None:
@@ -411,7 +436,7 @@ class SQLiteStore:
                     error_code = ?, error_message = ?, native_session_id = ?,
                     priority = ?, attempt = ?, max_attempts = ?, skills_json = ?,
                     mcp_servers_json = ?, total_tokens = ?, cost_micros = ?, currency = ?,
-                    duration_ms = ?
+                    duration_ms = ?, owner = ?
                 WHERE id = ?
                 """,
                 (
@@ -436,6 +461,7 @@ class SQLiteStore:
                     task.cost_micros,
                     task.currency,
                     task.duration_ms,
+                    task.owner,
                     task.id,
                 ),
             )
@@ -622,19 +648,26 @@ class SQLiteStore:
         *,
         status: ApprovalStatus | None = None,
         task_id: str | None = None,
+        owner: str | None = None,
     ) -> list[ApprovalRecord]:
         clauses: list[str] = []
         values: list[Any] = []
+        join = ""
+        if owner is not None:
+            join = " JOIN tasks t ON t.id = a.task_id"
+            clauses.append("t.owner = ?")
+            values.append(owner)
         if status is not None:
-            clauses.append("status = ?")
+            clauses.append("a.status = ?")
             values.append(status.value)
         if task_id is not None:
-            clauses.append("task_id = ?")
+            clauses.append("a.task_id = ?")
             values.append(task_id)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         with closing(self._connect()) as connection:
             rows = connection.execute(
-                f"SELECT * FROM approvals{where} ORDER BY created_at ASC, id ASC", values
+                f"SELECT a.* FROM approvals a{join}{where} ORDER BY a.created_at ASC, a.id ASC",
+                values,
             ).fetchall()
         return [_approval_from_row(row) for row in rows]
 
@@ -709,16 +742,23 @@ class SQLiteStore:
         task_id: str | None = None,
         after_id: int = 0,
         limit: int = 500,
+        owner: str | None = None,
     ) -> list[EventRecord]:
-        clauses = ["id > ?"]
+        clauses = ["e.id > ?"]
         values: list[Any] = [after_id]
+        join = ""
+        if owner is not None:
+            join = " JOIN tasks t ON t.id = e.task_id"
+            clauses.append("t.owner = ?")
+            values.append(owner)
         if task_id is not None:
-            clauses.append("task_id = ?")
+            clauses.append("e.task_id = ?")
             values.append(task_id)
         values.append(limit)
         with closing(self._connect()) as connection:
             rows = connection.execute(
-                f"SELECT * FROM events WHERE {' AND '.join(clauses)} ORDER BY id ASC LIMIT ?",
+                f"SELECT e.* FROM events e{join} WHERE {' AND '.join(clauses)} "
+                "ORDER BY e.id ASC LIMIT ?",
                 values,
             ).fetchall()
         return [_event_from_row(row) for row in rows]
@@ -733,8 +773,9 @@ class SQLiteStore:
                 """
                 INSERT INTO schedules (
                     id, name, prompt, harness, workspace, instructions, interval_seconds,
-                    enabled, next_run_at, created_at, updated_at, last_run_at, last_task_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    enabled, next_run_at, created_at, updated_at, last_run_at, last_task_id,
+                    owner
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     schedule.id,
@@ -750,6 +791,7 @@ class SQLiteStore:
                     schedule.updated_at,
                     schedule.last_run_at,
                     schedule.last_task_id,
+                    schedule.owner,
                 ),
             )
             connection.commit()
@@ -762,12 +804,18 @@ class SQLiteStore:
             ).fetchone()
         return _schedule_from_row(row) if row is not None else None
 
-    def list_schedules(self, *, enabled: bool | None = None) -> list[Schedule]:
+    def list_schedules(
+        self, *, enabled: bool | None = None, owner: str | None = None
+    ) -> list[Schedule]:
+        clauses: list[str] = []
         values: list[Any] = []
-        where = ""
         if enabled is not None:
-            where = " WHERE enabled = ?"
+            clauses.append("enabled = ?")
             values.append(int(enabled))
+        if owner is not None:
+            clauses.append("owner = ?")
+            values.append(owner)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         with closing(self._connect()) as connection:
             rows = connection.execute(
                 f"SELECT * FROM schedules{where} ORDER BY created_at DESC, id DESC", values
@@ -830,8 +878,8 @@ class SQLiteStore:
                 """
                 INSERT INTO webhooks (
                     id, name, prompt, harness, workspace, instructions, enabled,
-                    created_at, updated_at, last_triggered_at, last_task_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    created_at, updated_at, last_triggered_at, last_task_id, owner
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     webhook.id,
@@ -845,6 +893,7 @@ class SQLiteStore:
                     webhook.updated_at,
                     webhook.last_triggered_at,
                     webhook.last_task_id,
+                    webhook.owner,
                 ),
             )
             connection.commit()
@@ -857,11 +906,20 @@ class SQLiteStore:
             ).fetchone()
         return _webhook_from_row(row) if row is not None else None
 
-    def list_webhooks(self) -> list[Webhook]:
+    def list_webhooks(self, *, owner: str | None = None) -> list[Webhook]:
         with closing(self._connect()) as connection:
-            rows = connection.execute(
-                "SELECT * FROM webhooks ORDER BY created_at DESC, id DESC"
-            ).fetchall()
+            if owner is None:
+                rows = connection.execute(
+                    "SELECT * FROM webhooks ORDER BY created_at DESC, id DESC"
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    """
+                    SELECT * FROM webhooks WHERE owner = ?
+                    ORDER BY created_at DESC, id DESC
+                    """,
+                    (owner,),
+                ).fetchall()
         return [_webhook_from_row(row) for row in rows]
 
     def update_webhook(self, webhook: Webhook) -> None:

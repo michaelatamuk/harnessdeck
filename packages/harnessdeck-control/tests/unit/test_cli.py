@@ -19,3 +19,12 @@ def test_cli_without_args_prints_help(capsys: pytest.CaptureFixture[str]) -> Non
     out = capsys.readouterr().out
     assert "hd-control" in out
     assert __version__
+
+
+def test_cli_rejects_invalid_token_owner_configuration() -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        main(["serve", "--token-owner", "missing-equals"])
+    assert excinfo.value.code == 2
+    with pytest.raises(SystemExit) as excinfo:
+        main(["serve", "--token", "shared", "--token-owner", "alice=token-a"])
+    assert excinfo.value.code == 2

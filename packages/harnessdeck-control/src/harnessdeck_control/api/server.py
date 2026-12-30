@@ -7,7 +7,7 @@ import hmac
 import json
 import queue
 import threading
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Mapping
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -65,6 +65,7 @@ def _task_dict(task: Task) -> dict[str, Any]:
         "cost_micros": task.cost_micros,
         "currency": task.currency,
         "duration_ms": task.duration_ms,
+        "owner": task.owner,
     }
 
 
@@ -111,6 +112,7 @@ def _schedule_dict(schedule: Schedule) -> dict[str, Any]:
         "updated_at": schedule.updated_at,
         "last_run_at": schedule.last_run_at,
         "last_task_id": schedule.last_task_id,
+        "owner": schedule.owner,
     }
 
 
@@ -128,6 +130,7 @@ def _webhook_dict(webhook: Webhook) -> dict[str, Any]:
         "last_triggered_at": webhook.last_triggered_at,
         "last_task_id": webhook.last_task_id,
         "hook_path": f"/api/hooks/{webhook.id}",
+        "owner": webhook.owner,
     }
 
 
@@ -142,13 +145,38 @@ class ControlServer:
         host: str = "127.0.0.1",
         port: int = 8765,
         token: str | None = None,
+        tokens: Mapping[str, str] | None = None,
         workers: int = 2,
     ) -> None:
         token_value = token.strip() if isinstance(token, str) and token.strip() else None
-        if host.strip().lower() not in _LOOPBACK_HOSTS and token_value is None:
+        tokens_value: dict[str, str] = {}
+        if tokens is not None:
+            if not isinstance(tokens, Mapping):
+                raise ValidationError("tokens must be a mapping of owner to bearer token")
+            seen_tokens: set[str] = set()
+            for raw_owner, raw_token in tokens.items():
+                if not isinstance(raw_owner, str) or not raw_owner.strip():
+                    raise ValidationError("token owner must be a non-empty string")
+                if not isinstance(raw_token, str) or not raw_token.strip():
+                    raise ValidationError("token must be a non-empty string")
+                owner = raw_owner.strip()
+                token_text = raw_token.strip()
+                if owner in tokens_value:
+                    raise ValidationError(f"duplicate token owner: {owner!r}")
+                if token_text in seen_tokens:
+                    raise ValidationError("duplicate token value for different owners")
+                seen_tokens.add(token_text)
+                tokens_value[owner] = token_text
+        if token_value is not None and tokens_value:
+            raise ValidationError("pass either token or tokens, not both")
+        if (
+            host.strip().lower() not in _LOOPBACK_HOSTS
+            and token_value is None
+            and not tokens_value
+        ):
             raise ValidationError(
                 "binding Control to a non-loopback host requires --token "
-                "(or HARNESSDECK_CONTROL_TOKEN)"
+                "(or --token-owner / HARNESSDECK_CONTROL_TOKEN)"
             )
         self.service = (
             service if service is not None else ControlService(db_path, workers=workers)
@@ -157,6 +185,7 @@ class ControlServer:
         self._requested_port = port
         self.port: int = port
         self._token = token_value
+        self._tokens = tokens_value
         self._loop: asyncio.AbstractEventLoop | None = None
         self._loop_thread: threading.Thread | None = None
         self._httpd: _ControlHTTPServer | None = None
@@ -171,7 +200,7 @@ class ControlServer:
 
     @property
     def auth_required(self) -> bool:
-        return self._token is not None
+        return self._token is not None or bool(self._tokens)
 
     @property
     def running(self) -> bool:
@@ -195,16 +224,31 @@ class ControlServer:
             with suppress(queue.Full):
                 subscriber.put_nowait(payload)
 
-    def is_authorized(self, authorization: str | None) -> bool:
-        """Check an Authorization header against the configured bearer token."""
+    def principal_for(self, authorization: str | None) -> str | None:
+        """Return the owner principal for an Authorization header, or None."""
 
-        token = self._token
-        if token is None:
-            return True
+        if self._token is None and not self._tokens:
+            return "local"
         if not authorization:
-            return False
+            return None
         scheme, _, value = authorization.partition(" ")
-        return scheme.lower() == "bearer" and hmac.compare_digest(value.strip(), token)
+        if scheme.lower() != "bearer":
+            return None
+        candidate = value.strip()
+        if not candidate:
+            return None
+        if self._token is not None:
+            return "local" if hmac.compare_digest(candidate, self._token) else None
+        matched: str | None = None
+        for owner, expected in self._tokens.items():
+            if hmac.compare_digest(candidate, expected):
+                matched = owner
+        return matched
+
+    def is_authorized(self, authorization: str | None) -> bool:
+        """Check an Authorization header against the configured bearer token(s)."""
+
+        return self.principal_for(authorization) is not None
 
     def start(self) -> ControlServer:
         """Start the async service, HTTP API, and dashboard."""
@@ -297,17 +341,22 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
     def control(self) -> ControlServer:
         return self.server.control_server
 
+    def _authorize(self, path: str) -> bool:
+        principal = self.control.principal_for(self.headers.get("Authorization"))
+        self._owner = principal or "local"
+        if path.startswith("/api/") and principal is None:
+            self._send_json(
+                401,
+                {"error": "API token required"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+            return False
+        return True
+
     def do_GET(self) -> None:
         try:
             path = urlsplit(self.path).path
-            if path.startswith("/api/") and not self.control.is_authorized(
-                self.headers.get("Authorization")
-            ):
-                self._send_json(
-                    401,
-                    {"error": "API token required"},
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
+            if not self._authorize(path):
                 return
             self._handle_get()
         except NotFoundError as exc:
@@ -324,14 +373,7 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         try:
             path = urlsplit(self.path).path
-            if path.startswith("/api/") and not self.control.is_authorized(
-                self.headers.get("Authorization")
-            ):
-                self._send_json(
-                    401,
-                    {"error": "API token required"},
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
+            if not self._authorize(path):
                 return
             self._handle_post()
         except NotFoundError as exc:
@@ -348,14 +390,7 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
     def do_DELETE(self) -> None:
         try:
             path = urlsplit(self.path).path
-            if path.startswith("/api/") and not self.control.is_authorized(
-                self.headers.get("Authorization")
-            ):
-                self._send_json(
-                    401,
-                    {"error": "API token required"},
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
+            if not self._authorize(path):
                 return
             self._handle_delete()
         except NotFoundError as exc:
@@ -400,22 +435,30 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/harnesses":
             self._send_json(200, {"harnesses": list(self.control.service.harnesses())})
             return
+        owner = self._owner
         if path == "/api/tasks":
             limit = _query_int(query, "limit", default=200, minimum=1, maximum=1000)
-            tasks = [_task_dict(task) for task in self.control.service.list_tasks(limit=limit)]
+            tasks = [
+                _task_dict(task)
+                for task in self.control.service.list_tasks(limit=limit, owner=owner)
+            ]
             self._send_json(200, {"tasks": tasks})
             return
         if path.startswith("/api/tasks/"):
             parts = _path_parts(path)
             if len(parts) == 3:
-                task = self.control.service.get_task(parts[2])
+                task = self.control.service.get_task(parts[2], owner=owner)
                 events = [
                     _event_dict(event)
-                    for event in self.control.service.list_events(task_id=task.id, limit=500)
+                    for event in self.control.service.list_events(
+                        task_id=task.id, limit=500, owner=owner
+                    )
                 ]
                 approvals = [
                     _approval_dict(approval)
-                    for approval in self.control.service.list_approvals(task_id=task.id)
+                    for approval in self.control.service.list_approvals(
+                        task_id=task.id, owner=owner
+                    )
                 ]
                 self._send_json(
                     200,
@@ -428,7 +471,9 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             task_id = _query_one(query, "task_id")
             approvals = [
                 _approval_dict(approval)
-                for approval in self.control.service.list_approvals(status=status, task_id=task_id)
+                for approval in self.control.service.list_approvals(
+                    status=status, task_id=task_id, owner=owner
+                )
             ]
             self._send_json(200, {"approvals": approvals})
             return
@@ -439,7 +484,7 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             events = [
                 _event_dict(event)
                 for event in self.control.service.list_events(
-                    task_id=task_id, after_id=after_id, limit=limit
+                    task_id=task_id, after_id=after_id, limit=limit, owner=owner
                 )
             ]
             self._send_json(200, {"events": events})
@@ -448,29 +493,36 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             self._handle_event_stream(query)
             return
         if path == "/api/schedules":
-            schedules = [_schedule_dict(item) for item in self.control.service.list_schedules()]
+            schedules = [
+                _schedule_dict(item)
+                for item in self.control.service.list_schedules(owner=owner)
+            ]
             self._send_json(200, {"schedules": schedules})
             return
         if path.startswith("/api/schedules/"):
             parts = _path_parts(path)
             if len(parts) == 3:
-                schedule = self.control.service.get_schedule(parts[2])
+                schedule = self.control.service.get_schedule(parts[2], owner=owner)
                 self._send_json(200, _schedule_dict(schedule))
                 return
         if path == "/api/webhooks":
-            webhooks = [_webhook_dict(item) for item in self.control.service.list_webhooks()]
+            webhooks = [
+                _webhook_dict(item)
+                for item in self.control.service.list_webhooks(owner=owner)
+            ]
             self._send_json(200, {"webhooks": webhooks})
             return
         if path.startswith("/api/webhooks/"):
             parts = _path_parts(path)
             if len(parts) == 3:
-                webhook = self.control.service.get_webhook(parts[2])
+                webhook = self.control.service.get_webhook(parts[2], owner=owner)
                 self._send_json(200, _webhook_dict(webhook))
                 return
         raise NotFoundError(f"not found: {path}")
 
     def _handle_event_stream(self, query: dict[str, list[str]]) -> None:
         task_id = _query_one(query, "task_id")
+        owner = self._owner
         after_id = _query_int(query, "after_id", default=0, minimum=0, maximum=10**12)
         if after_id == 0:
             header = self.headers.get("Last-Event-ID")
@@ -498,6 +550,8 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                     return True
                 if task_id is not None and payload.get("task_id") != task_id:
                     return True
+                if control.service.task_owner(str(payload.get("task_id"))) != owner:
+                    return True
                 last_id = event_id
                 data = json.dumps(payload, default=str)
                 self.wfile.write(f"id: {event_id}\ndata: {data}\n\n".encode())
@@ -506,7 +560,7 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
 
             while True:
                 batch = control.service.list_events(
-                    task_id=task_id, after_id=last_id, limit=1000
+                    task_id=task_id, after_id=last_id, limit=1000, owner=owner
                 )
                 for event in batch:
                     write_event(_event_dict(event))
@@ -531,6 +585,7 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
 
     def _handle_post(self) -> None:
         path = urlsplit(self.path).path
+        owner = self._owner
         if path == "/api/tasks":
             payload = self._read_json_object()
             allowed = {
@@ -571,7 +626,9 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 mcp_servers=payload.get("mcp_servers", ()),
             )
             task = self.control.call(
-                self.control.service.submit(request, idempotency_key=idempotency_key)
+                self.control.service.submit(
+                    request, idempotency_key=idempotency_key, owner=owner
+                )
             )
             self._send_json(201, _task_dict(task))
             return
@@ -585,7 +642,9 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             prompt = payload.get("prompt")
             if prompt is not None and not isinstance(prompt, str):
                 raise ValidationError("prompt must be a string")
-            task = self.control.call(self.control.service.resume_task(parts[2], prompt))
+            task = self.control.call(
+                self.control.service.resume_task(parts[2], prompt, owner=owner)
+            )
             self._send_json(200, _task_dict(task))
             return
         if len(parts) == 4 and parts[:2] == ["api", "tasks"] and parts[3] == "cancel":
@@ -603,7 +662,7 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 raise ValidationError("expected_attempt must be a positive integer")
             task = self.control.call(
                 self.control.service.cancel_task(
-                    parts[2], expected_attempt=expected_attempt
+                    parts[2], expected_attempt=expected_attempt, owner=owner
                 )
             )
             self._send_json(200, _task_dict(task))
@@ -635,17 +694,21 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 enabled=_optional_bool(payload, "enabled", True),
             )
             schedule = self.control.call(
-                self.control.service.create_schedule(schedule_request)
+                self.control.service.create_schedule(schedule_request, owner=owner)
             )
             self._send_json(201, _schedule_dict(schedule))
             return
         if len(parts) == 4 and parts[:2] == ["api", "schedules"] and parts[3] == "run":
-            task = self.control.call(self.control.service.run_schedule_now(parts[2]))
+            task = self.control.call(
+                self.control.service.run_schedule_now(parts[2], owner=owner)
+            )
             self._send_json(201, _task_dict(task))
             return
         if len(parts) == 4 and parts[:2] == ["api", "schedules"] and parts[3] in {"pause", "resume"}:
             schedule = self.control.call(
-                self.control.service.set_schedule_enabled(parts[2], parts[3] == "resume")
+                self.control.service.set_schedule_enabled(
+                    parts[2], parts[3] == "resume", owner=owner
+                )
             )
             self._send_json(200, _schedule_dict(schedule))
             return
@@ -664,19 +727,23 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 enabled=_optional_bool(payload, "enabled", True),
             )
             webhook = self.control.call(
-                self.control.service.create_webhook(webhook_request)
+                self.control.service.create_webhook(webhook_request, owner=owner)
             )
             self._send_json(201, _webhook_dict(webhook))
             return
         if len(parts) == 4 and parts[:2] == ["api", "webhooks"] and parts[3] in {"pause", "resume"}:
             webhook = self.control.call(
-                self.control.service.set_webhook_enabled(parts[2], parts[3] == "resume")
+                self.control.service.set_webhook_enabled(
+                    parts[2], parts[3] == "resume", owner=owner
+                )
             )
             self._send_json(200, _webhook_dict(webhook))
             return
         if len(parts) == 3 and parts[:2] == ["api", "hooks"]:
             payload = self._read_json_value()
-            task = self.control.call(self.control.service.trigger_webhook(parts[2], payload))
+            task = self.control.call(
+                self.control.service.trigger_webhook(parts[2], payload, owner=owner)
+            )
             self._send_json(201, _task_dict(task))
             return
         if len(parts) == 4 and parts[:2] == ["api", "approvals"] and parts[3] == "resolve":
@@ -692,7 +759,9 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             if reason is not None and not isinstance(reason, str):
                 raise ValidationError("reason must be a string")
             approval = self.control.call(
-                self.control.service.resolve_approval(parts[2], approved=approved, reason=reason)
+                self.control.service.resolve_approval(
+                    parts[2], approved=approved, reason=reason, owner=owner
+                )
             )
             self._send_json(200, _approval_dict(approval))
             return
@@ -700,13 +769,18 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
 
     def _handle_delete(self) -> None:
         path = urlsplit(self.path).path
+        owner = self._owner
         parts = _path_parts(path)
         if len(parts) == 3 and parts[:2] == ["api", "schedules"]:
-            self.control.call(self.control.service.delete_schedule(parts[2]))
+            self.control.call(
+                self.control.service.delete_schedule(parts[2], owner=owner)
+            )
             self._send_json(200, {"deleted": parts[2]})
             return
         if len(parts) == 3 and parts[:2] == ["api", "webhooks"]:
-            self.control.call(self.control.service.delete_webhook(parts[2]))
+            self.control.call(
+                self.control.service.delete_webhook(parts[2], owner=owner)
+            )
             self._send_json(200, {"deleted": parts[2]})
             return
         raise NotFoundError(f"not found: {path}")

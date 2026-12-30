@@ -111,6 +111,7 @@ class Task:
     currency: str | None = None
     duration_ms: int = 0
     checkpoint_fingerprint: str | None = None
+    owner: str = "local"
 
 
 @dataclass(frozen=True, slots=True)

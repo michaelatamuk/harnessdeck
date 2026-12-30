@@ -38,6 +38,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="require Authorization: Bearer <token> on API requests (or set HARNESSDECK_CONTROL_TOKEN)",
     )
     serve.add_argument(
+        "--token-owner",
+        action="append",
+        default=None,
+        metavar="OWNER=TOKEN",
+        help="add a named bearer token (repeatable); tasks and automations are scoped to OWNER",
+    )
+    serve.add_argument(
         "--opencode-config",
         help="OpenCode JSONC config file to read DeepSeek credentials from at startup",
     )
@@ -75,11 +82,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     elif args.opencode_provider:
         parser.error("--opencode-provider requires --opencode-config")
 
+    tokens: dict[str, str] | None = None
+    if args.token_owner:
+        if args.token:
+            parser.error("--token and --token-owner cannot be combined")
+        tokens = {}
+        seen_tokens: set[str] = set()
+        for entry in args.token_owner:
+            owner, sep, token_text = entry.partition("=")
+            owner = owner.strip()
+            token_text = token_text.strip()
+            if not sep or not owner or not token_text:
+                parser.error("--token-owner must be formatted as OWNER=TOKEN")
+            if owner in tokens or token_text in seen_tokens:
+                parser.error("--token-owner values must have unique owners and tokens")
+            tokens[owner] = token_text
+            seen_tokens.add(token_text)
+
     server = ControlServer(
         db_path=args.db,
         host=args.host,
         port=args.port,
         token=args.token,
+        tokens=tokens,
         workers=args.workers,
     )
     server.start()

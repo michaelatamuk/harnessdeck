@@ -77,6 +77,7 @@ class Schedule:
     updated_at: str
     last_run_at: str | None = None
     last_task_id: str | None = None
+    owner: str = "local"
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +117,7 @@ class Webhook:
     updated_at: str
     last_triggered_at: str | None = None
     last_task_id: str | None = None
+    owner: str = "local"
 
 
 __all__ = ["Schedule", "ScheduleRequest", "Webhook", "WebhookRequest"]

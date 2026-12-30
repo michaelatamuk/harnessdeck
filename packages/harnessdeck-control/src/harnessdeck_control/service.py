@@ -201,14 +201,18 @@ class ControlService:
             sorted(self._runtime.harnesses(), key=lambda name: (rank.get(name, fallback), name))
         )
 
-    def list_tasks(self, limit: int = 200) -> list[Task]:
-        return self.store.list_tasks(limit=limit)
+    def list_tasks(self, limit: int = 200, *, owner: str | None = None) -> list[Task]:
+        return self.store.list_tasks(limit=limit, owner=owner)
 
-    def get_task(self, task_id: str) -> Task:
+    def get_task(self, task_id: str, *, owner: str | None = None) -> Task:
         task = self.store.get_task(task_id)
-        if task is None:
+        if task is None or (owner is not None and task.owner != owner):
             raise NotFoundError(f"task not found: {task_id}")
         return task
+
+    def task_owner(self, task_id: str) -> str | None:
+        task = self.store.get_task(task_id)
+        return task.owner if task is not None else None
 
     def list_events(
         self,
@@ -216,16 +220,20 @@ class ControlService:
         task_id: str | None = None,
         after_id: int = 0,
         limit: int = 500,
+        owner: str | None = None,
     ) -> list[EventRecord]:
-        return self.store.list_events(task_id=task_id, after_id=after_id, limit=limit)
+        return self.store.list_events(
+            task_id=task_id, after_id=after_id, limit=limit, owner=owner
+        )
 
     def list_approvals(
         self,
         *,
         status: ApprovalStatus | None = None,
         task_id: str | None = None,
+        owner: str | None = None,
     ) -> list[ApprovalRecord]:
-        return self.store.list_approvals(status=status, task_id=task_id)
+        return self.store.list_approvals(status=status, task_id=task_id, owner=owner)
 
     async def wait_for_task(self, task_id: str, timeout: float = 30.0) -> Task:
         """Wait until a task reaches a terminal status."""
@@ -292,6 +300,7 @@ class ControlService:
         source: str = "manual",
         extra: Mapping[str, Any] | None = None,
         idempotency_key: str | None = None,
+        owner: str = "local",
     ) -> Task:
         workspace = self._validate_target(request.harness, request.workspace)
         key: str | None = None
@@ -317,19 +326,21 @@ class ControlService:
             max_attempts=request.max_attempts,
             skills=request.skills,
             mcp_servers=request.mcp_servers,
+            owner=owner,
         )
         if key is not None:
             fingerprint = request_fingerprint(request, workspace)
+            store_key = json.dumps([owner, key], separators=(",", ":"))
             task_id, created, stored_fingerprint = self.store.create_task_idempotent(
                 task,
-                idempotency_key=key,
+                idempotency_key=store_key,
                 request_fingerprint=fingerprint,
             )
             if not created:
                 if stored_fingerprint != fingerprint:
                     raise ConflictError("idempotency key already used with a different request")
                 existing = self.store.get_task(task_id)
-                if existing is None:
+                if existing is None or existing.owner != owner:
                     raise ControlError("idempotent task record is missing")
                 return existing
         else:
@@ -341,25 +352,35 @@ class ControlService:
         self._notify()
         return task
 
-    async def submit(self, request: TaskRequest, *, idempotency_key: str | None = None) -> Task:
+    async def submit(
+        self,
+        request: TaskRequest,
+        *,
+        idempotency_key: str | None = None,
+        owner: str = "local",
+    ) -> Task:
         """Create and enqueue a new task; an idempotency key replays the same task."""
 
-        return self._enqueue_task(request, source="manual", idempotency_key=idempotency_key)
+        return self._enqueue_task(
+            request, source="manual", idempotency_key=idempotency_key, owner=owner
+        )
 
     # ------------------------------------------------------------------
     # Schedules
     # ------------------------------------------------------------------
 
-    def list_schedules(self) -> list[Schedule]:
-        return self.store.list_schedules()
+    def list_schedules(self, *, owner: str | None = None) -> list[Schedule]:
+        return self.store.list_schedules(owner=owner)
 
-    def get_schedule(self, schedule_id: str) -> Schedule:
+    def get_schedule(self, schedule_id: str, *, owner: str | None = None) -> Schedule:
         schedule = self.store.get_schedule(schedule_id)
-        if schedule is None:
+        if schedule is None or (owner is not None and schedule.owner != owner):
             raise NotFoundError(f"schedule not found: {schedule_id}")
         return schedule
 
-    async def create_schedule(self, request: ScheduleRequest) -> Schedule:
+    async def create_schedule(
+        self, request: ScheduleRequest, *, owner: str = "local"
+    ) -> Schedule:
         """Create a fixed-interval schedule (first run after one interval)."""
 
         workspace = self._validate_target(request.harness, request.workspace)
@@ -380,14 +401,15 @@ class ControlService:
             next_run_at=next_run,
             created_at=now,
             updated_at=now,
+            owner=owner,
         )
         self.store.create_schedule(schedule)
         return schedule
 
-    async def run_schedule_now(self, schedule_id: str) -> Task:
+    async def run_schedule_now(self, schedule_id: str, *, owner: str | None = None) -> Task:
         """Enqueue one task from a schedule immediately."""
 
-        schedule = self.get_schedule(schedule_id)
+        schedule = self.get_schedule(schedule_id, owner=owner)
         task = self._enqueue_task(
             TaskRequest(
                 prompt=schedule.prompt,
@@ -398,6 +420,7 @@ class ControlService:
             ),
             source="schedule",
             extra={"schedule_id": schedule.id},
+            owner=schedule.owner,
         )
         now = _utc_now()
         self.store.update_schedule(
@@ -405,8 +428,10 @@ class ControlService:
         )
         return task
 
-    async def set_schedule_enabled(self, schedule_id: str, enabled: bool) -> Schedule:
-        schedule = self.get_schedule(schedule_id)
+    async def set_schedule_enabled(
+        self, schedule_id: str, enabled: bool, *, owner: str | None = None
+    ) -> Schedule:
+        schedule = self.get_schedule(schedule_id, owner=owner)
         now_dt = dt.datetime.now(dt.UTC)
         now = now_dt.isoformat(timespec="seconds")
         next_run = (
@@ -418,7 +443,8 @@ class ControlService:
         self.store.update_schedule(updated)
         return updated
 
-    async def delete_schedule(self, schedule_id: str) -> None:
+    async def delete_schedule(self, schedule_id: str, *, owner: str | None = None) -> None:
+        self.get_schedule(schedule_id, owner=owner)
         if not self.store.delete_schedule(schedule_id):
             raise NotFoundError(f"schedule not found: {schedule_id}")
 
@@ -426,16 +452,18 @@ class ControlService:
     # Webhooks
     # ------------------------------------------------------------------
 
-    def list_webhooks(self) -> list[Webhook]:
-        return self.store.list_webhooks()
+    def list_webhooks(self, *, owner: str | None = None) -> list[Webhook]:
+        return self.store.list_webhooks(owner=owner)
 
-    def get_webhook(self, webhook_id: str) -> Webhook:
+    def get_webhook(self, webhook_id: str, *, owner: str | None = None) -> Webhook:
         webhook = self.store.get_webhook(webhook_id)
-        if webhook is None:
+        if webhook is None or (owner is not None and webhook.owner != owner):
             raise NotFoundError(f"webhook not found: {webhook_id}")
         return webhook
 
-    async def create_webhook(self, request: WebhookRequest) -> Webhook:
+    async def create_webhook(
+        self, request: WebhookRequest, *, owner: str = "local"
+    ) -> Webhook:
         workspace = self._validate_target(request.harness, request.workspace)
         now = _utc_now()
         webhook = Webhook(
@@ -448,20 +476,25 @@ class ControlService:
             enabled=request.enabled,
             created_at=now,
             updated_at=now,
+            owner=owner,
         )
         self.store.create_webhook(webhook)
         return webhook
 
-    async def set_webhook_enabled(self, webhook_id: str, enabled: bool) -> Webhook:
-        webhook = self.get_webhook(webhook_id)
+    async def set_webhook_enabled(
+        self, webhook_id: str, enabled: bool, *, owner: str | None = None
+    ) -> Webhook:
+        webhook = self.get_webhook(webhook_id, owner=owner)
         updated = replace(webhook, enabled=enabled, updated_at=_utc_now())
         self.store.update_webhook(updated)
         return updated
 
-    async def trigger_webhook(self, webhook_id: str, payload: Any = None) -> Task:
+    async def trigger_webhook(
+        self, webhook_id: str, payload: Any = None, *, owner: str | None = None
+    ) -> Task:
         """Create a task from a webhook template, appending any trigger payload."""
 
-        webhook = self.get_webhook(webhook_id)
+        webhook = self.get_webhook(webhook_id, owner=owner)
         if not webhook.enabled:
             raise ConflictError("webhook is disabled")
         prompt = webhook.prompt
@@ -478,6 +511,7 @@ class ControlService:
             ),
             source="webhook",
             extra={"webhook_id": webhook.id},
+            owner=webhook.owner,
         )
         now = _utc_now()
         self.store.update_webhook(
@@ -485,14 +519,17 @@ class ControlService:
         )
         return task
 
-    async def delete_webhook(self, webhook_id: str) -> None:
+    async def delete_webhook(self, webhook_id: str, *, owner: str | None = None) -> None:
+        self.get_webhook(webhook_id, owner=owner)
         if not self.store.delete_webhook(webhook_id):
             raise NotFoundError(f"webhook not found: {webhook_id}")
 
-    async def resume_task(self, task_id: str, prompt: str | None = None) -> Task:
+    async def resume_task(
+        self, task_id: str, prompt: str | None = None, *, owner: str | None = None
+    ) -> Task:
         """Re-queue a task from its saved checkpoint, optionally with a new prompt."""
 
-        task = self.get_task(task_id)
+        task = self.get_task(task_id, owner=owner)
         checkpoint_json, checkpoint_fingerprint = self.store.get_checkpoint_record(task_id)
         _, checkpoint_error = self._validate_checkpoint(
             task, checkpoint_json, checkpoint_fingerprint
@@ -531,7 +568,13 @@ class ControlService:
         self._notify()
         return updated
 
-    async def cancel_task(self, task_id: str, *, expected_attempt: int | None = None) -> Task:
+    async def cancel_task(
+        self,
+        task_id: str,
+        *,
+        expected_attempt: int | None = None,
+        owner: str | None = None,
+    ) -> Task:
         """Cancel a queued, running, or approval-waiting task.
 
         When ``expected_attempt`` is supplied, cancellation applies only if the
@@ -544,7 +587,7 @@ class ControlService:
             or expected_attempt < 1
         ):
             raise ValidationError("expected_attempt must be a positive integer")
-        task = self.get_task(task_id)
+        task = self.get_task(task_id, owner=owner)
         if expected_attempt is not None and task.attempt != expected_attempt:
             raise ConflictError(
                 f"attempt mismatch: task is on attempt {task.attempt}, not {expected_attempt}"
@@ -601,16 +644,19 @@ class ControlService:
         *,
         approved: bool,
         reason: str | None = None,
+        owner: str | None = None,
     ) -> ApprovalRecord:
         """Approve or deny one pending approval record."""
 
         record = self.store.get_approval(approval_id)
         if record is None:
             raise NotFoundError(f"approval not found: {approval_id}")
+        task = self.store.get_task(record.task_id)
+        if owner is not None and (task is None or task.owner != owner):
+            raise NotFoundError(f"approval not found: {approval_id}")
         if record.status is not ApprovalStatus.PENDING:
             raise ConflictError(f"approval is already {record.status.value}")
         now = _utc_now()
-        task = self.store.get_task(record.task_id)
         valid = (
             task is not None
             and task.status is TaskStatus.WAITING_APPROVAL
@@ -691,6 +737,7 @@ class ControlService:
             )
         return resolved
 
+
     # ------------------------------------------------------------------
     # Worker loop
     # ------------------------------------------------------------------
@@ -724,6 +771,7 @@ class ControlService:
                     ),
                     source="schedule",
                     extra={"schedule_id": schedule.id},
+                    owner=schedule.owner,
                 )
             except ValidationError:
                 # The target disappeared (workspace/harness); pause loudly instead of spinning.

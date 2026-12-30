@@ -16,7 +16,8 @@ hd-control serve [--host HOST] [--port PORT] [--db DB] [--workers WORKERS]
 | `--port` | `8765` | Bind port. |
 | `--db` | `~/.harnessdeck/control.db` | SQLite database path. |
 | `--workers` | `2` | Concurrent task workers (1–32). |
-| `--token` | off | Require `Authorization: Bearer <token>` on `/api/*`; falls back to `HARNESSDECK_CONTROL_TOKEN`. |
+| `--token` | off | Require one shared `Authorization: Bearer <token>` on `/api/*`; falls back to `HARNESSDECK_CONTROL_TOKEN`. |
+| `--token-owner` | off | Repeatable `OWNER=TOKEN`; each token gets its own owner scope for tasks, events, approvals, schedules, and webhooks. Cannot be combined with `--token`. |
 | `--opencode-config` | off | Read DeepSeek provider credentials from an OpenCode JSONC config at startup. |
 | `--opencode-provider` | first DeepSeek provider | Provider name inside the OpenCode config; requires `--opencode-config`. |
 
@@ -78,6 +79,7 @@ curl -N http://127.0.0.1:8765/api/events/stream
 - **Checkpoint validation.** Checkpoints store a fingerprint of the task’s harness, workspace, instructions, skills, and MCP servers. Resume rejects a corrupt checkpoint or one saved under a different configuration with `continuation_unavailable`; the stored harness must also match.
 - **Unknown tool outcomes.** Tool events include `tool_call_id`. If a task fails, is interrupted, or is recovered after restart while a tool call has started but not completed, Control records `tool.outcome_unknown` and marks the task `tool_outcome_unknown` instead of retrying a possible side effect. Verify the external outcome before resuming.
 - **Resumable event streams.** Events are persisted in SQLite with monotonic IDs. SSE clients can reconnect with `?after_id=` or the standard `Last-Event-ID` header; replay pages through the full backlog before switching to live delivery.
+- **Owner scoping.** Named bearer tokens (`--token-owner owner=token` or `ControlServer(tokens={...})`) bind each request to an owner. Tasks, events, approvals, checkpoints, schedules, webhooks, idempotency keys, and SSE streams are isolated by owner. The legacy single `--token` and no-token local modes use the `local` owner.
 
 ## The dashboard
 
@@ -93,7 +95,7 @@ The dashboard is the included local console and one client of the same HTTP API.
 
 ## Auth boundary
 
-By default the server binds to loopback only and needs no token. Binding to a non-loopback host without a token is refused. With `--token` (or `HARNESSDECK_CONTROL_TOKEN`), all `/api/*` routes require a bearer token while static dashboard files stay public. This is a single shared token — no TLS, users, roles, or per-user permissions yet.
+By default the server binds to loopback only and needs no token. Binding to a non-loopback host without a token is refused. With `--token` (or `HARNESSDECK_CONTROL_TOKEN`), all `/api/*` routes require one shared bearer token while static dashboard files stay public. For light multi-user separation, repeat `--token-owner OWNER=TOKEN` (or pass `tokens={owner: token}` to `ControlServer`): each token becomes a separate owner, and tasks, events, approvals, checkpoints, schedules, webhooks, and SSE streams are visible and actionable only within that owner scope. There is still no TLS, account lifecycle, roles, or fine-grained permissions.
 
 ## Reuse DeepSeek credentials from OpenCode
 
@@ -170,7 +172,7 @@ Control depends on **HarnessDeck Core's public top-level API only**. It must not
 
 ## Not yet included
 
-- TLS, multi-user accounts, roles, or per-user permissions; the shared bearer token is the only auth option — prefer `127.0.0.1`, and use a tunnel/VPN if you expose it
+- TLS, account lifecycle, roles, or fine-grained permissions; auth is either one shared bearer token or named owner tokens with per-owner resource isolation — prefer `127.0.0.1`, and use a tunnel/VPN if you expose it
 - Distributed or multi-host workers, retry backoff/delays, or dead-letter queues
 - Cron expressions, timezone-aware schedules, or catch-up runs for missed schedules
 - Webhook signature verification, rate limits, or auth independent of the server bearer token
