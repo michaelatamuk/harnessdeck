@@ -13,6 +13,8 @@ from typing import Any
 from ..domain import (
     ApprovalRecord,
     ApprovalStatus,
+    DeliveryRecord,
+    DeliveryStatus,
     EventRecord,
     Schedule,
     Task,
@@ -72,6 +74,18 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
     request_fingerprint TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS deliveries (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    attempt INTEGER NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    delivered_at TEXT,
+    receipt TEXT,
+    failure_reason TEXT
+);
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id TEXT NOT NULL,
@@ -116,6 +130,8 @@ CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status);
 CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(enabled, next_run_at);
 CREATE INDEX IF NOT EXISTS idx_idempotency_task ON idempotency_keys(task_id);
+CREATE INDEX IF NOT EXISTS idx_deliveries_task ON deliveries(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_deliveries_status ON deliveries(status);
 """
 
 
@@ -201,6 +217,21 @@ def _schedule_from_row(row: sqlite3.Row) -> Schedule:
         last_run_at=row["last_run_at"],
         last_task_id=row["last_task_id"],
         owner=str(row["owner"]),
+    )
+
+
+def _delivery_from_row(row: sqlite3.Row) -> DeliveryRecord:
+    return DeliveryRecord(
+        id=str(row["id"]),
+        task_id=str(row["task_id"]),
+        kind=str(row["kind"]),
+        status=DeliveryStatus(str(row["status"])),
+        attempt=int(row["attempt"]),
+        payload=_decode_json_object(str(row["payload_json"])),
+        created_at=str(row["created_at"]),
+        delivered_at=row["delivered_at"],
+        receipt=row["receipt"],
+        failure_reason=row["failure_reason"],
     )
 
 
@@ -953,6 +984,138 @@ class SQLiteStore:
             cursor = connection.execute("DELETE FROM webhooks WHERE id = ?", (webhook_id,))
             connection.commit()
         return cursor.rowcount == 1
+
+    # ------------------------------------------------------------------
+    # Deliveries (result / future artifact outbox)
+    # ------------------------------------------------------------------
+
+    def create_delivery(self, delivery: DeliveryRecord) -> DeliveryRecord:
+        with closing(self._connect()) as connection:
+            connection.execute(
+                """
+                INSERT INTO deliveries (
+                    id, task_id, kind, status, attempt, payload_json, created_at,
+                    delivered_at, receipt, failure_reason
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    delivery.id,
+                    delivery.task_id,
+                    delivery.kind,
+                    delivery.status.value,
+                    delivery.attempt,
+                    json.dumps(dict(delivery.payload), sort_keys=True, default=str),
+                    delivery.created_at,
+                    delivery.delivered_at,
+                    delivery.receipt,
+                    delivery.failure_reason,
+                ),
+            )
+            connection.commit()
+        return delivery
+
+    def get_delivery(self, delivery_id: str) -> DeliveryRecord | None:
+        with closing(self._connect()) as connection:
+            row = connection.execute(
+                "SELECT * FROM deliveries WHERE id = ?", (delivery_id,)
+            ).fetchone()
+        return _delivery_from_row(row) if row is not None else None
+
+    def list_deliveries(
+        self,
+        *,
+        status: DeliveryStatus | None = None,
+        task_id: str | None = None,
+        owner: str | None = None,
+    ) -> list[DeliveryRecord]:
+        clauses: list[str] = []
+        values: list[Any] = []
+        join = ""
+        if owner is not None:
+            join = " JOIN tasks t ON t.id = d.task_id"
+            clauses.append("t.owner = ?")
+            values.append(owner)
+        if status is not None:
+            clauses.append("d.status = ?")
+            values.append(status.value)
+        if task_id is not None:
+            clauses.append("d.task_id = ?")
+            values.append(task_id)
+        where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                f"SELECT d.* FROM deliveries d{join}{where} "
+                "ORDER BY d.created_at ASC, d.id ASC",
+                values,
+            ).fetchall()
+        return [_delivery_from_row(row) for row in rows]
+
+    def update_delivery(self, delivery: DeliveryRecord) -> None:
+        with closing(self._connect()) as connection:
+            connection.execute(
+                """
+                UPDATE deliveries SET
+                    status = ?, delivered_at = ?, receipt = ?, failure_reason = ?
+                WHERE id = ?
+                """,
+                (
+                    delivery.status.value,
+                    delivery.delivered_at,
+                    delivery.receipt,
+                    delivery.failure_reason,
+                    delivery.id,
+                ),
+            )
+            connection.commit()
+
+    # ------------------------------------------------------------------
+    # Metrics
+    # ------------------------------------------------------------------
+
+    def metrics(self, *, owner: str | None = None) -> dict[str, Any]:
+        with closing(self._connect()) as connection:
+            task_where = " WHERE owner = ?" if owner is not None else ""
+            task_values: tuple[Any, ...] = (owner,) if owner is not None else ()
+            task_rows = connection.execute(
+                f"""
+                SELECT status, COUNT(*) AS count, COALESCE(SUM(total_tokens), 0) AS tokens,
+                    COALESCE(SUM(cost_micros), 0) AS cost, COALESCE(SUM(duration_ms), 0) AS duration
+                FROM tasks{task_where} GROUP BY status
+                """,
+                task_values,
+            ).fetchall()
+            harness_rows = connection.execute(
+                f"SELECT harness, COUNT(*) AS count FROM tasks{task_where} GROUP BY harness",
+                task_values,
+            ).fetchall()
+            approval_join = " JOIN tasks t ON t.id = a.task_id" if owner is not None else ""
+            approval_where = " WHERE t.owner = ?" if owner is not None else ""
+            approval_rows = connection.execute(
+                f"SELECT a.status, COUNT(*) AS count FROM approvals a{approval_join}"
+                f"{approval_where} GROUP BY a.status",
+                task_values,
+            ).fetchall()
+            delivery_join = " JOIN tasks t ON t.id = d.task_id" if owner is not None else ""
+            delivery_where = " WHERE t.owner = ?" if owner is not None else ""
+            delivery_rows = connection.execute(
+                f"SELECT d.status, COUNT(*) AS count FROM deliveries d{delivery_join}"
+                f"{delivery_where} GROUP BY d.status",
+                task_values,
+            ).fetchall()
+        tasks_by_status = {str(row["status"]): int(row["count"]) for row in task_rows}
+        return {
+            "owner": owner,
+            "tasks": {
+                "total": sum(tasks_by_status.values()),
+                "by_status": tasks_by_status,
+                "by_harness": {str(row["harness"]): int(row["count"]) for row in harness_rows},
+                "total_tokens": sum(int(row["tokens"]) for row in task_rows),
+                "cost_micros": sum(int(row["cost"]) for row in task_rows),
+                "duration_ms": sum(int(row["duration"]) for row in task_rows),
+            },
+            "approvals": {str(row["status"]): int(row["count"]) for row in approval_rows},
+            "deliveries": {str(row["status"]): int(row["count"]) for row in delivery_rows},
+        }
 
 
 __all__ = ["SQLiteStore"]

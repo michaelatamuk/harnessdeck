@@ -8,6 +8,8 @@ from .domain import (
     ApprovalStatus,
     ConflictError,
     ControlError,
+    DeliveryRecord,
+    DeliveryStatus,
     EventRecord,
     NotFoundError,
     Schedule,
@@ -21,16 +23,29 @@ from .domain import (
     WebhookRequest,
 )
 from .executor import ExecutionOutcome, TaskExecutor
+from .plugins import (
+    BaseControlPlugin,
+    ControlPlugin,
+    ControlProfile,
+    load_entry_point_plugins,
+    load_plugin,
+    load_plugins,
+)
 from .service import ControlService
 from .store import SQLiteStore
 
 __all__ = [
     "ApprovalRecord",
     "ApprovalStatus",
+    "BaseControlPlugin",
     "ConflictError",
     "ControlError",
+    "ControlPlugin",
+    "ControlProfile",
     "ControlServer",
     "ControlService",
+    "DeliveryRecord",
+    "DeliveryStatus",
     "EventRecord",
     "ExecutionOutcome",
     "NotFoundError",
@@ -46,4 +61,7 @@ __all__ = [
     "Webhook",
     "WebhookRequest",
     "__version__",
+    "load_entry_point_plugins",
+    "load_plugin",
+    "load_plugins",
 ]

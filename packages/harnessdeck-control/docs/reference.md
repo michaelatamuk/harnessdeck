@@ -20,6 +20,7 @@ hd-control serve [--host HOST] [--port PORT] [--db DB] [--workers WORKERS]
 | `--token-owner` | off | Repeatable `OWNER=TOKEN`; each token gets its own owner scope for tasks, events, approvals, schedules, and webhooks. Cannot be combined with `--token`. |
 | `--opencode-config` | off | Read DeepSeek provider credentials from an OpenCode JSONC config at startup. |
 | `--opencode-provider` | first DeepSeek provider | Provider name inside the OpenCode config; requires `--opencode-config`. |
+| `--plugin` | off | Repeatable `module:attribute` plugin class or zero-argument factory loaded at startup. |
 
 `hd-control --version` prints the package version.
 
@@ -41,6 +42,12 @@ All endpoints return JSON except the dashboard assets. When auth is enabled, eve
 | `POST` | `/api/approvals/{id}/resolve` | Resolve approval: `{"approved": true, "reason": "..."}`. Fails closed with `continuation_unavailable` if the task attempt, config, or action changed. |
 | `GET` | `/api/events` | Events (optional `?task_id=&after_id=&limit=`) |
 | `GET` | `/api/events/stream` | Server-Sent Events stream (optional `?task_id=&after_id=`; `Last-Event-ID` is accepted as a cursor) |
+| `GET` | `/api/metrics` | Owner-scoped outcome metrics: task status/harness counts, tokens, cost, duration, approvals, deliveries |
+| `GET` | `/api/deliveries` | List delivery receipts (optional `?status=&task_id=`) |
+| `GET` | `/api/deliveries/{id}` | Read one delivery receipt |
+| `POST` | `/api/deliveries/{id}/ack` | Acknowledge delivery: `{"receipt": "..."}`; does not re-run the task |
+| `POST` | `/api/deliveries/{id}/fail` | Mark pending delivery failed: `{"reason": "..."}` |
+| `POST` | `/api/deliveries/{id}/retry` | Re-queue a failed delivery for another attempt |
 | `GET` / `POST` | `/api/schedules` | List or create schedules: `{"name", "prompt", "interval_seconds", "harness", "workspace", "instructions", "enabled"}` |
 | `GET` / `DELETE` | `/api/schedules/{id}` | Read or delete one schedule |
 | `POST` | `/api/schedules/{id}/run` | Enqueue one task immediately |
@@ -70,6 +77,41 @@ curl -N http://127.0.0.1:8765/api/events/stream
 - **MCP servers:** `mcp_servers` entries are portable `McpServerSpec` mappings (stdio or Streamable HTTP).
 - Both are validated at submit, stored with the task, returned by the API, and passed to Core for execution. Mock ignores MCP processes and prompt text.
 - **Local-only caution:** skill text and MCP `env`/`headers` are stored in the local SQLite database because they belong to the task. Do not put long-lived secrets there — inherit them from the Control server environment instead.
+
+## Plugins and profiles
+
+Control is embeddable without HTTP/UI: use `ControlService` directly, and add optional capabilities through typed plugins.
+
+```python
+from harnessdeck_control import BaseControlPlugin, ControlProfile, ControlService
+
+class AuditPlugin(BaseControlPlugin):
+    name = "audit"
+    def on_start(self, service):
+        service.add_event_listener(self._on_event)
+    def on_stop(self, service):
+        service.remove_event_listener(self._on_event)
+    def _on_event(self, event):
+        ...
+
+profile = ControlProfile(name="team", plugins=(AuditPlugin(),))
+service = ControlService(".harnessdeck/control.db", profile=profile)
+```
+
+- A plugin exposes `name`, `on_start(service)`, and `on_stop(service)`. Plugins start in order on `ControlService.start()` and stop in reverse on `stop()`; if a plugin fails to start, already-started plugins are stopped and the error is raised.
+- Plugins can be passed to `ControlService(plugins=[...])`, bundled in `ControlProfile`, passed to `ControlServer(profile=..., plugins=...)`, or loaded from the CLI with repeatable `--plugin module:attribute` (class or zero-argument factory).
+- Installed packages can publish entry points in the `harnessdeck_control.plugins` group and be loaded with `load_entry_point_plugins()`.
+- The HTTP adapter, SQLite store, dashboard, and scheduler are optional layers around the same service; the core runtime has no HTTP or UI dependency.
+
+## Deliveries and metrics
+
+Task execution is separate from result delivery:
+
+- When a task completes, Control creates a pending `result` delivery receipt in SQLite (attempt and payload included) and emits `delivery.created`.
+- Consumers read `/api/deliveries` (or the Python API), then acknowledge with a receipt via `/api/deliveries/{id}/ack`. Acknowledging, failing, or retrying a delivery never re-runs the agent task. Failed deliveries can be retried with `/api/deliveries/{id}/retry`.
+- Delivery events are appended to the task audit trail (`delivery.created`, `delivery.delivered`, `delivery.failed`, `delivery.retried`).
+- Artifact deliveries are reserved for a future portable artifact model; the record already carries a `kind` field.
+- `GET /api/metrics` returns owner-scoped aggregate outcomes: task counts by status and harness, token/cost/duration totals, approval counts by status, and delivery counts by status.
 
 ## Durability and safety
 

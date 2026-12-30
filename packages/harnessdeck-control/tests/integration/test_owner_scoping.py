@@ -266,6 +266,66 @@ def test_sse_stream_is_owner_scoped(tmp_path: Path) -> None:
         assert not any(payload["task_id"] == alice_task["id"] for payload in seen)
 
 
+def test_deliveries_and_metrics_are_owner_scoped(tmp_path: Path) -> None:
+    with ControlServer(
+        db_path=tmp_path / "delivery-scope.db",
+        port=0,
+        tokens={"alice": "token-a", "bob": "token-b"},
+    ) as server:
+        base = server.base_url
+        alice = {"Authorization": "Bearer token-a"}
+        bob = {"Authorization": "Bearer token-b"}
+        status, task = _request(
+            f"{base}/api/tasks",
+            method="POST",
+            headers=alice,
+            payload={"prompt": "hello alice delivery", "harness": "mock", "workspace": str(tmp_path)},
+        )
+        assert status == 201
+        _wait_for_task(base, task["id"], alice)
+
+        status, alice_metrics = _request(f"{base}/api/metrics", headers=alice)
+        assert status == 200
+        assert alice_metrics["owner"] == "alice"
+        assert alice_metrics["tasks"]["total"] == 1
+        assert alice_metrics["deliveries"] == {"pending": 1}
+        status, bob_metrics = _request(f"{base}/api/metrics", headers=bob)
+        assert status == 200
+        assert bob_metrics["owner"] == "bob"
+        assert bob_metrics["tasks"]["total"] == 0
+        assert bob_metrics["deliveries"] == {}
+
+        status, alice_deliveries = _request(f"{base}/api/deliveries", headers=alice)
+        assert status == 200
+        assert len(alice_deliveries["deliveries"]) == 1
+        delivery = alice_deliveries["deliveries"][0]
+        assert delivery["payload"]["text"] == "Echo: hello alice delivery"
+        status, bob_deliveries = _request(f"{base}/api/deliveries", headers=bob)
+        assert status == 200
+        assert bob_deliveries["deliveries"] == []
+        status, _ = _request(f"{base}/api/deliveries/{delivery['id']}", headers=bob)
+        assert status == 404
+        status, _ = _request(
+            f"{base}/api/deliveries/{delivery['id']}/ack",
+            method="POST",
+            headers=bob,
+            payload={"receipt": "bob"},
+        )
+        assert status == 404
+        status, acked = _request(
+            f"{base}/api/deliveries/{delivery['id']}/ack",
+            method="POST",
+            headers=alice,
+            payload={"receipt": "alice-receipt"},
+        )
+        assert status == 200
+        assert acked["status"] == "delivered"
+        assert acked["receipt"] == "alice-receipt"
+        status, after = _request(f"{base}/api/metrics", headers=alice)
+        assert status == 200
+        assert after["deliveries"] == {"delivered": 1}
+
+
 def test_token_configuration_validation(tmp_path: Path) -> None:
     with pytest.raises(ValidationError, match="duplicate token value"):
         ControlServer(

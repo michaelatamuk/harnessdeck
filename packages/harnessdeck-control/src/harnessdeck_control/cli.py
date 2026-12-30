@@ -45,6 +45,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="add a named bearer token (repeatable); tasks and automations are scoped to OWNER",
     )
     serve.add_argument(
+        "--plugin",
+        action="append",
+        default=None,
+        metavar="MODULE:ATTR",
+        help="load a Control plugin class or zero-argument factory (repeatable)",
+    )
+    serve.add_argument(
         "--opencode-config",
         help="OpenCode JSONC config file to read DeepSeek credentials from at startup",
     )
@@ -66,6 +73,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     from .api import ControlServer
     from .credentials import apply_provider_env, load_opencode_provider
     from .domain import ControlError
+    from .plugins import load_plugins
+
+    try:
+        plugins = load_plugins(args.plugin)
+    except ControlError as exc:
+        parser.error(str(exc))
 
     if args.opencode_config:
         try:
@@ -106,6 +119,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         token=args.token,
         tokens=tokens,
         workers=args.workers,
+        plugins=plugins,
     )
     server.start()
     print(f"HarnessDeck Control running at {server.base_url}", flush=True)

@@ -10,6 +10,8 @@ environment active. Mock examples need no model credentials.
 | [`approvals.py`](approvals.py) | Run two approval-gated tasks concurrently; allow staging and deny production by host policy. |
 | [`automations.py`](automations.py) | Create a schedule and a webhook, trigger both, and print their tasks. |
 | [`skills_mcp.py`](skills_mcp.py) | Submit a task with an inline skill and a portable MCP server declaration. |
+| [`durability.py`](durability.py) | Idempotent submit, acknowledge a result delivery receipt, print outcome metrics. |
+| [`owner_scoping.py`](owner_scoping.py) | Two named tokens see only their own tasks through the HTTP API. |
 | [`dashboard_demo.py`](dashboard_demo.py) | Seed a demo database and serve the dashboard at `http://127.0.0.1:8787`. |
 | [`http_client.py`](http_client.py) | Submit and poll a task against a running server over HTTP (supports `--token`). |
 
@@ -19,6 +21,8 @@ python examples/checkpoint_resume.py
 python examples/approvals.py
 python examples/automations.py
 python examples/skills_mcp.py
+python examples/durability.py
+python examples/owner_scoping.py
 python examples/dashboard_demo.py --reset
 # in another terminal:
 python examples/http_client.py --url http://127.0.0.1:8787

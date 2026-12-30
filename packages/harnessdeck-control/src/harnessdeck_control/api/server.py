@@ -7,7 +7,7 @@ import hmac
 import json
 import queue
 import threading
-from collections.abc import Coroutine, Mapping
+from collections.abc import Coroutine, Mapping, Sequence
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,6 +20,8 @@ from ..domain import (
     ApprovalStatus,
     ConflictError,
     ControlError,
+    DeliveryRecord,
+    DeliveryStatus,
     EventRecord,
     NotFoundError,
     Schedule,
@@ -32,6 +34,7 @@ from ..domain import (
     mcp_servers_to_dicts,
     skills_to_dicts,
 )
+from ..plugins import ControlPlugin, ControlProfile
 from ..service import ControlService
 
 T = TypeVar("T")
@@ -83,6 +86,21 @@ def _approval_dict(record: ApprovalRecord) -> dict[str, Any]:
         "resolution_reason": record.resolution_reason,
         "attempt": record.attempt,
         "action_fingerprint": record.action_fingerprint,
+    }
+
+
+def _delivery_dict(record: DeliveryRecord) -> dict[str, Any]:
+    return {
+        "id": record.id,
+        "task_id": record.task_id,
+        "kind": record.kind,
+        "status": record.status.value,
+        "attempt": record.attempt,
+        "payload": dict(record.payload),
+        "created_at": record.created_at,
+        "delivered_at": record.delivered_at,
+        "receipt": record.receipt,
+        "failure_reason": record.failure_reason,
     }
 
 
@@ -147,6 +165,8 @@ class ControlServer:
         token: str | None = None,
         tokens: Mapping[str, str] | None = None,
         workers: int = 2,
+        profile: ControlProfile | None = None,
+        plugins: Sequence[ControlPlugin] = (),
     ) -> None:
         token_value = token.strip() if isinstance(token, str) and token.strip() else None
         tokens_value: dict[str, str] = {}
@@ -179,7 +199,14 @@ class ControlServer:
                 "(or --token-owner / HARNESSDECK_CONTROL_TOKEN)"
             )
         self.service = (
-            service if service is not None else ControlService(db_path, workers=workers)
+            service
+            if service is not None
+            else ControlService(
+                db_path,
+                workers=workers,
+                profile=profile,
+                plugins=plugins,
+            )
         )
         self.host = host
         self._requested_port = port
@@ -492,6 +519,33 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/events/stream":
             self._handle_event_stream(query)
             return
+        if path == "/api/metrics":
+            self._send_json(200, self.control.service.metrics(owner=owner))
+            return
+        if path == "/api/deliveries":
+            status_raw = _query_one(query, "status")
+            if status_raw is not None:
+                try:
+                    delivery_status = DeliveryStatus(status_raw)
+                except ValueError:
+                    raise ValidationError(f"unknown delivery status: {status_raw!r}") from None
+            else:
+                delivery_status = None
+            task_id = _query_one(query, "task_id")
+            deliveries = [
+                _delivery_dict(record)
+                for record in self.control.service.list_deliveries(
+                    status=delivery_status, task_id=task_id, owner=owner
+                )
+            ]
+            self._send_json(200, {"deliveries": deliveries})
+            return
+        if path.startswith("/api/deliveries/"):
+            parts = _path_parts(path)
+            if len(parts) == 3:
+                delivery = self.control.service.get_delivery(parts[2], owner=owner)
+                self._send_json(200, _delivery_dict(delivery))
+                return
         if path == "/api/schedules":
             schedules = [
                 _schedule_dict(item)
@@ -764,6 +818,44 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 )
             )
             self._send_json(200, _approval_dict(approval))
+            return
+        if len(parts) == 4 and parts[:2] == ["api", "deliveries"] and parts[3] == "ack":
+            payload = self._read_json_object()
+            allowed = {"receipt"}
+            unknown = sorted(set(payload) - allowed)
+            if unknown:
+                raise ValidationError(f"unknown delivery ack fields: {', '.join(unknown)}")
+            receipt = payload.get("receipt")
+            if receipt is not None and not isinstance(receipt, str):
+                raise ValidationError("receipt must be a string")
+            delivery = self.control.call(
+                self.control.service.ack_delivery(parts[2], receipt=receipt, owner=owner)
+            )
+            self._send_json(200, _delivery_dict(delivery))
+            return
+        if len(parts) == 4 and parts[:2] == ["api", "deliveries"] and parts[3] == "fail":
+            payload = self._read_json_object()
+            allowed = {"reason"}
+            unknown = sorted(set(payload) - allowed)
+            if unknown:
+                raise ValidationError(f"unknown delivery fail fields: {', '.join(unknown)}")
+            reason = payload.get("reason")
+            if reason is not None and not isinstance(reason, str):
+                raise ValidationError("reason must be a string")
+            delivery = self.control.call(
+                self.control.service.fail_delivery(parts[2], reason=reason, owner=owner)
+            )
+            self._send_json(200, _delivery_dict(delivery))
+            return
+        if len(parts) == 4 and parts[:2] == ["api", "deliveries"] and parts[3] == "retry":
+            payload = self._read_json_object()
+            unknown = sorted(set(payload))
+            if unknown:
+                raise ValidationError(f"unknown delivery retry fields: {', '.join(unknown)}")
+            delivery = self.control.call(
+                self.control.service.retry_delivery(parts[2], owner=owner)
+            )
+            self._send_json(200, _delivery_dict(delivery))
             return
         raise NotFoundError(f"not found: {path}")
 

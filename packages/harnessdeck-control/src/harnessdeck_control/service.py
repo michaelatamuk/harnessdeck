@@ -8,7 +8,7 @@ import json
 import math
 import secrets
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -32,6 +32,8 @@ from .domain import (
     ApprovalStatus,
     ConflictError,
     ControlError,
+    DeliveryRecord,
+    DeliveryStatus,
     EventRecord,
     NotFoundError,
     Schedule,
@@ -47,6 +49,7 @@ from .domain import (
     task_config_fingerprint,
 )
 from .executor import ExecutionOutcome, TaskExecutor
+from .plugins import ControlPlugin, ControlProfile, validate_plugin
 from .store import SQLiteStore
 
 _HARNESS_PRIORITY = ("claude", "codex", "deepseek", "openjiuwen", "acp", "mock")
@@ -97,6 +100,8 @@ class ControlService:
         runtime: Runtime | None = None,
         workers: int = 2,
         scheduler_poll_seconds: float = 0.5,
+        profile: ControlProfile | None = None,
+        plugins: Sequence[ControlPlugin] = (),
     ) -> None:
         if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1 or workers > 32:
             raise ValidationError("workers must be an integer between 1 and 32")
@@ -112,6 +117,18 @@ class ControlService:
         self._executor = TaskExecutor(self._runtime)
         self.workers = workers
         self.scheduler_poll_seconds = float(scheduler_poll_seconds)
+        self.profile = profile
+        combined_plugins = [*(profile.plugins if profile is not None else ()), *plugins]
+        plugin_names: set[str] = set()
+        validated_plugins: list[ControlPlugin] = []
+        for plugin in combined_plugins:
+            validate_plugin(plugin)
+            if plugin.name in plugin_names:
+                raise ValidationError(f"duplicate plugin name: {plugin.name!r}")
+            plugin_names.add(plugin.name)
+            validated_plugins.append(plugin)
+        self._plugins: tuple[ControlPlugin, ...] = tuple(validated_plugins)
+        self._plugins_started = False
         self._wake: asyncio.Event | None = None
         self._worker_tasks: list[asyncio.Task[None]] = []
         self._scheduler_task: asyncio.Task[None] | None = None
@@ -142,6 +159,17 @@ class ControlService:
 
         if self._worker_tasks:
             return
+        started_plugins: list[ControlPlugin] = []
+        try:
+            for plugin in self._plugins:
+                plugin.on_start(self)
+                started_plugins.append(plugin)
+        except Exception:
+            for plugin in reversed(started_plugins):
+                with suppress(Exception):
+                    plugin.on_stop(self)
+            raise
+        self._plugins_started = True
         self._stopping = False
         self._wake = asyncio.Event()
         self._worker_tasks = [
@@ -186,6 +214,11 @@ class ControlService:
         self._active_runs.clear()
         self._cancel_requested.clear()
         self._open_tool_calls.clear()
+        if self._plugins_started:
+            for plugin in reversed(self._plugins):
+                with suppress(Exception):
+                    plugin.on_stop(self)
+            self._plugins_started = False
         self.store.recover_interrupted(_utc_now())
 
     # ------------------------------------------------------------------
@@ -739,6 +772,113 @@ class ControlService:
 
 
     # ------------------------------------------------------------------
+    # Deliveries and metrics
+    # ------------------------------------------------------------------
+
+    def list_deliveries(
+        self,
+        *,
+        status: DeliveryStatus | None = None,
+        task_id: str | None = None,
+        owner: str | None = None,
+    ) -> list[DeliveryRecord]:
+        return self.store.list_deliveries(status=status, task_id=task_id, owner=owner)
+
+    def _owned_delivery(self, delivery_id: str, owner: str | None) -> DeliveryRecord:
+        record = self.store.get_delivery(delivery_id)
+        if record is None:
+            raise NotFoundError(f"delivery not found: {delivery_id}")
+        if owner is not None and self.task_owner(record.task_id) != owner:
+            raise NotFoundError(f"delivery not found: {delivery_id}")
+        return record
+
+    def get_delivery(self, delivery_id: str, *, owner: str | None = None) -> DeliveryRecord:
+        return self._owned_delivery(delivery_id, owner)
+
+    async def ack_delivery(
+        self, delivery_id: str, *, receipt: str | None = None, owner: str | None = None
+    ) -> DeliveryRecord:
+        """Acknowledge delivery without re-running the task."""
+
+        if receipt is not None and not isinstance(receipt, str):
+            raise ValidationError("receipt must be a string")
+        record = self._owned_delivery(delivery_id, owner)
+        if record.status is DeliveryStatus.DELIVERED:
+            raise ConflictError("delivery is already delivered")
+        if record.status is DeliveryStatus.FAILED:
+            raise ConflictError("delivery is failed; retry it before acknowledging")
+        now = _utc_now()
+        updated = replace(
+            record,
+            status=DeliveryStatus.DELIVERED,
+            delivered_at=now,
+            receipt=receipt,
+            failure_reason=None,
+        )
+        self.store.update_delivery(updated)
+        self._emit(
+            record.task_id,
+            "delivery.delivered",
+            "Delivery acknowledged",
+            {"delivery_id": record.id, "kind": record.kind, "receipt": receipt},
+            attempt=record.attempt,
+        )
+        return updated
+
+    async def fail_delivery(
+        self, delivery_id: str, *, reason: str | None = None, owner: str | None = None
+    ) -> DeliveryRecord:
+        """Mark a pending delivery as failed without changing the task."""
+
+        if reason is not None and not isinstance(reason, str):
+            raise ValidationError("reason must be a string")
+        record = self._owned_delivery(delivery_id, owner)
+        if record.status is not DeliveryStatus.PENDING:
+            raise ConflictError(f"delivery is already {record.status.value}")
+        updated = replace(
+            record,
+            status=DeliveryStatus.FAILED,
+            failure_reason=reason or "delivery failed",
+        )
+        self.store.update_delivery(updated)
+        self._emit(
+            record.task_id,
+            "delivery.failed",
+            "Delivery failed",
+            {"delivery_id": record.id, "kind": record.kind, "reason": updated.failure_reason},
+            attempt=record.attempt,
+        )
+        return updated
+
+    async def retry_delivery(
+        self, delivery_id: str, *, owner: str | None = None
+    ) -> DeliveryRecord:
+        """Re-queue a failed delivery without re-executing the agent task."""
+
+        record = self._owned_delivery(delivery_id, owner)
+        if record.status is not DeliveryStatus.FAILED:
+            raise ConflictError(f"delivery is not failed: {record.status.value}")
+        updated = replace(
+            record,
+            status=DeliveryStatus.PENDING,
+            delivered_at=None,
+            receipt=None,
+            failure_reason=None,
+        )
+        self.store.update_delivery(updated)
+        self._emit(
+            record.task_id,
+            "delivery.retried",
+            "Delivery re-queued",
+            {"delivery_id": record.id, "kind": record.kind},
+            attempt=record.attempt,
+        )
+        return updated
+
+    def metrics(self, *, owner: str | None = None) -> dict[str, Any]:
+        return self.store.metrics(owner=owner)
+
+    # ------------------------------------------------------------------
     # Worker loop
     # ------------------------------------------------------------------
 
@@ -974,6 +1114,23 @@ class ControlService:
                 attempt=task.attempt,
             )
             self.store.update_task(updated)
+            delivery = DeliveryRecord(
+                id=uuid.uuid4().hex[:12],
+                task_id=task.id,
+                kind="result",
+                status=DeliveryStatus.PENDING,
+                attempt=task.attempt,
+                payload={"text": outcome.result.text},
+                created_at=now,
+            )
+            self.store.create_delivery(delivery)
+            self._emit(
+                task.id,
+                "delivery.created",
+                "Result delivery queued",
+                {"delivery_id": delivery.id, "kind": "result"},
+                attempt=task.attempt,
+            )
         else:
             error_code = outcome.error_code or outcome.result.status
             error_message = outcome.error_message or "turn did not complete"

@@ -1,6 +1,7 @@
 """Control domain models and errors."""
 
 from .automations import Schedule, ScheduleRequest, Webhook, WebhookRequest
+from .deliveries import DeliveryRecord, DeliveryStatus
 from .errors import ConflictError, ControlError, NotFoundError, ValidationError
 from .fingerprints import action_fingerprint, request_fingerprint, task_config_fingerprint
 from .task_options import (
@@ -30,6 +31,8 @@ __all__ = [
     "ApprovalStatus",
     "ConflictError",
     "ControlError",
+    "DeliveryRecord",
+    "DeliveryStatus",
     "EventRecord",
     "NotFoundError",
     "Schedule",

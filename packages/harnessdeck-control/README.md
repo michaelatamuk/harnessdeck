@@ -49,7 +49,8 @@ HarnessDeck Control is the optional task layer above [HarnessDeck Core](../harne
 - **Skills + MCP per task** — attach portable skills and stdio/HTTP MCP servers to individual tasks.
 - **Live events + usage** — SSE stream and persisted audit history; tokens, harness-reported cost, and duration per task.
 - **Auth + credentials** - optional shared bearer token or repeatable named owner tokens (`--token-owner alice=...`) that isolate tasks, events, approvals, and automations per owner; harness accounts stay native; optional OpenCode DeepSeek import stays in the process environment only.
-- **Durable by design** — idempotency keys, attempt-bound approvals, validated checkpoints, resumable SSE cursors, and `tool_outcome_unknown` instead of blind retries. [Details](docs/reference.md#durability-and-safety).
+- **Durable by design** - idempotency keys, attempt-bound approvals, validated checkpoints, resumable SSE cursors, and `tool_outcome_unknown` instead of blind retries. [Details](docs/reference.md#durability-and-safety).
+- **Composable & observable** - typed plugins/profiles (`--plugin module:attr`), separate result delivery receipts (`/api/deliveries`), and owner-scoped outcome metrics (`/api/metrics`). [Details](docs/reference.md#plugins-and-profiles).
 
 ## Quick start
 
@@ -117,7 +118,7 @@ Control owns the work: tasks, queue, workers, approvals, schedules, and their hi
 
 ## Examples
 
-Runnable scripts in [`examples/`](examples/README.md): [`quickstart`](examples/quickstart.py) · [`checkpoints`](examples/checkpoint_resume.py) · [`approvals`](examples/approvals.py) · [`automations`](examples/automations.py) · [`skills + MCP`](examples/skills_mcp.py) · [`dashboard demo`](examples/dashboard_demo.py) · [`HTTP client`](examples/http_client.py).
+Runnable scripts in [`examples/`](examples/README.md): [`quickstart`](examples/quickstart.py) · [`checkpoints`](examples/checkpoint_resume.py) · [`approvals`](examples/approvals.py) · [`automations`](examples/automations.py) · [`skills + MCP`](examples/skills_mcp.py) · [`durability`](examples/durability.py) · [`owner scoping`](examples/owner_scoping.py) · [`dashboard demo`](examples/dashboard_demo.py) · [`HTTP client`](examples/http_client.py).
 
 ## Reference
 

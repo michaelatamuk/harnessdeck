@@ -62,6 +62,22 @@ def test_skills_mcp_example(tmp_path: Path) -> None:
     assert "mcp:    ['local-add']" in result.stdout
 
 
+def test_durability_example(tmp_path: Path) -> None:
+    result = _run_example("durability.py", "--db", str(tmp_path / "durability.db"))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "idempotent replay: True" in result.stdout
+    assert "delivery acknowledged: delivered" in result.stdout
+    assert "metrics: tasks=1" in result.stdout
+
+
+def test_owner_scoping_example(tmp_path: Path) -> None:
+    result = _run_example("owner_scoping.py", "--db", str(tmp_path / "owner.db"))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "alice sees: ['hello alice']" in result.stdout
+    assert "bob sees:   ['hello bob']" in result.stdout
+    assert "isolated: True" in result.stdout
+
+
 def test_dashboard_demo_seed_only(tmp_path: Path) -> None:
     result = _run_example(
         "dashboard_demo.py",

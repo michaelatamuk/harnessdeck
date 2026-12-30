@@ -1,5 +1,7 @@
 # openJiuwen harness adapter
 
+> Related design: [DeepAgent and PersistentAgent harness variants](../plan-openjiuwen-harness-variants.md) (planned, not implemented yet).
+
 The `openjiuwen` harness adapter wraps one openJiuwen `ReActAgent` per HarnessDeck
 harness cycle. It uses the public Python SDK and imports it lazily, so
 HarnessDeck itself remains dependency-free.
