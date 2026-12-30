@@ -85,6 +85,9 @@ class OpenJiuwenHarness(BaseHarness):
 
         return self._model_name
 
+    def _load_sdk(self) -> dict[str, Any]:
+        return load_openjiuwen_sdk()
+
     # ------------------------------------------------------------------
     # Lifecycle hooks
     # ------------------------------------------------------------------
@@ -116,7 +119,7 @@ class OpenJiuwenHarness(BaseHarness):
         )
         self._lease_held = True
         try:
-            sdk = load_openjiuwen_sdk()
+            sdk = self._load_sdk()
             self._sdk = sdk
             self._model_name = self._resume_model(resume_checkpoint) or self._config.model_name
             self._effort = self._resume_effort(resume_checkpoint) or self._configured_effort()
@@ -259,14 +262,10 @@ class OpenJiuwenHarness(BaseHarness):
             data["reasoning_effort"] = self._effort
         return data
 
-    def _build_agent(self, context: HarnessContext, sdk: dict[str, Any], *, model_name: str) -> Any:
+    def _build_react_config(
+        self, context: HarnessContext, sdk: dict[str, Any], *, model_name: str
+    ) -> tuple[Any, str]:
         config = self._config
-        card = sdk["AgentCard"](
-            id=context.agent_id,
-            name=context.agent_name or "harnessdeck-agent",
-            description="Agent run by HarnessDeck through openJiuwen",
-        )
-        agent = sdk["ReActAgent"](card=card)
         system_prompt = (
             context.instructions.strip()
             or (config.system_prompt or "").strip()
@@ -308,6 +307,16 @@ class OpenJiuwenHarness(BaseHarness):
         react_config.configure_max_iterations(config.max_iterations)
         if self._skills is not None and self._skills.sys_operation_id is not None:
             react_config.sys_operation_id = self._skills.sys_operation_id
+        return react_config, system_prompt
+
+    def _build_agent(self, context: HarnessContext, sdk: dict[str, Any], *, model_name: str) -> Any:
+        card = sdk["AgentCard"](
+            id=context.agent_id,
+            name=context.agent_name or "harnessdeck-agent",
+            description="Agent run by HarnessDeck through openJiuwen",
+        )
+        react_config, _ = self._build_react_config(context, sdk, model_name=model_name)
+        agent = sdk["ReActAgent"](card=card)
         agent.configure(react_config)
         return agent
 
@@ -350,6 +359,9 @@ class OpenJiuwenHarness(BaseHarness):
             raise StateError("openjiuwen harness is not open")
         try:
             context_engine = getattr(agent, "context_engine", None)
+            if context_engine is None:
+                react_agent = getattr(agent, "react_agent", None)
+                context_engine = getattr(react_agent, "context_engine", None)
             clear_context = getattr(context_engine, "clear_context", None)
             if callable(clear_context):
                 await clear_context(session_id=session_id)
@@ -409,6 +421,7 @@ class OpenJiuwenHarness(BaseHarness):
             approve=self.request_approval,
             ask_user=self.request_user_input,
             structured_capture=self._structured_capture,
+            harness_name=self.info.name,
         )
         return await runner.run(turn, emit)
 

@@ -89,3 +89,32 @@ def load_openjiuwen_sdk() -> dict[str, Any]:
         "GitHubTree": GitHubTree,
     }
     return _SDK
+
+
+_DEEP_SDK: dict[str, Any] | None = None
+
+
+def load_openjiuwen_deep_sdk() -> dict[str, Any]:
+    """Load DeepAgent extensions on top of the base openJiuwen SDK."""
+
+    global _DEEP_SDK
+    if _DEEP_SDK is not None:
+        return _DEEP_SDK
+    sdk = dict(load_openjiuwen_sdk())
+    try:
+        from openjiuwen.harness.deep_agent import DeepAgent
+        from openjiuwen.harness.factory import create_deep_agent
+    except ImportError:
+        raise HarnessTurnError(
+            "this openjiuwen version does not expose DeepAgent; upgrade the "
+            "openjiuwen package for the openjiuwen-deep harness",
+            code="openjiuwen_deep_unavailable",
+            category="configuration",
+        ) from None
+    sdk["DeepAgent"] = DeepAgent
+    sdk["create_deep_agent"] = create_deep_agent
+    _DEEP_SDK = sdk
+    return sdk
+
+
+__all__ = ["load_openjiuwen_deep_sdk", "load_openjiuwen_sdk"]

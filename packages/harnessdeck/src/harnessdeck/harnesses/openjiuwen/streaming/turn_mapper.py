@@ -35,9 +35,12 @@ from .turn_state import OpenJiuwenTurnState
 class OpenJiuwenTurnMapper:
     """Translate openJiuwen stream frames into HarnessDeck events and results."""
 
-    def __init__(self, *, model_name: str, effort: str | None = None) -> None:
+    def __init__(
+        self, *, model_name: str, effort: str | None = None, harness_name: str = "openjiuwen"
+    ) -> None:
         self._model_name = model_name
         self._effort = effort
+        self._harness_name = harness_name
 
     async def handle_chunk(self, chunk: Any, state: OpenJiuwenTurnState, emit: Emit) -> None:
         chunk_type = getattr(chunk, "type", None)
@@ -148,7 +151,7 @@ class OpenJiuwenTurnMapper:
 
         await emit(
             RawEvent(
-                harness="openjiuwen",
+                harness=self._harness_name,
                 name=chunk_type,
                 data=json_safe(payload_raw if payload_raw is not None else payload),
             )
@@ -171,7 +174,7 @@ class OpenJiuwenTurnMapper:
             return
         await emit(
             RawEvent(
-                harness="openjiuwen",
+                harness=self._harness_name,
                 name=INTERACTION_FRAME,
                 data=json_safe(payload_raw if payload_raw is not None else payload),
             )
@@ -266,7 +269,7 @@ class OpenJiuwenTurnMapper:
                 )
             )
         metadata: dict[str, Any] = {
-            "harness": "openjiuwen",
+            "harness": self._harness_name,
             "model": self._model_name,
             "result_type": result_type,
         }

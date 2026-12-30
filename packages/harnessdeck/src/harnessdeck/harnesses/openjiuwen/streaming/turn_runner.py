@@ -42,8 +42,10 @@ class OpenJiuwenTurnRunner:
         approve: ApproveCallback,
         ask_user: UserInputCallback,
         structured_capture: OpenJiuwenStructuredOutputCapture | None = None,
+        harness_name: str = "openjiuwen",
     ) -> None:
         self._sdk = sdk
+        self._harness_name = harness_name
         self._agent = agent
         self._session_id = session_id
         self._steering_queue = steering_queue
@@ -58,7 +60,11 @@ class OpenJiuwenTurnRunner:
         """Run the first stream round and resume until a terminal answer is reached."""
 
         state = OpenJiuwenTurnState()
-        mapper = OpenJiuwenTurnMapper(model_name=self._model_name, effort=self._effort)
+        mapper = OpenJiuwenTurnMapper(
+            model_name=self._model_name,
+            effort=self._effort,
+            harness_name=self._harness_name,
+        )
         if self._structured_capture is not None:
             self._structured_capture.reset()
         inputs = self._inputs(self._turn_query(turn.content.text()))

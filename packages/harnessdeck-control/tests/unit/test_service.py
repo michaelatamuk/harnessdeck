@@ -30,7 +30,15 @@ def _service(tmp_path: Path) -> ControlService:
 
 def test_service_orders_harnesses_by_importance(tmp_path: Path) -> None:
     service = _service(tmp_path)
-    assert service.harnesses() == ("claude", "codex", "deepseek", "openjiuwen", "acp", "mock")
+    assert service.harnesses() == (
+        "claude",
+        "codex",
+        "deepseek",
+        "openjiuwen",
+        "openjiuwen-deep",
+        "acp",
+        "mock",
+    )
 
 
 def test_service_rejects_invalid_worker_count(tmp_path: Path) -> None:

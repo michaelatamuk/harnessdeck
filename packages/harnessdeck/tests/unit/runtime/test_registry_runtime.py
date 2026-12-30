@@ -132,7 +132,15 @@ def test_default_registry_contains_mock() -> None:
 
 async def test_runtime_run_and_checkpoint_resume() -> None:
     runtime = Runtime(default_registry(load_entry_points=False))
-    assert runtime.harnesses() == ("acp", "claude", "codex", "deepseek", "mock", "openjiuwen")
+    assert runtime.harnesses() == (
+        "acp",
+        "claude",
+        "codex",
+        "deepseek",
+        "mock",
+        "openjiuwen",
+        "openjiuwen-deep",
+    )
     assert runtime.info("mock").supports(Capability.CHECKPOINT)
 
     async with await runtime.open("mock", agent_name="demo") as session:

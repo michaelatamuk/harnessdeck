@@ -52,7 +52,15 @@ from .executor import ExecutionOutcome, TaskExecutor
 from .plugins import ControlPlugin, ControlProfile, validate_plugin
 from .store import SQLiteStore
 
-_HARNESS_PRIORITY = ("claude", "codex", "deepseek", "openjiuwen", "acp", "mock")
+_HARNESS_PRIORITY = (
+    "claude",
+    "codex",
+    "deepseek",
+    "openjiuwen",
+    "openjiuwen-deep",
+    "acp",
+    "mock",
+)
 
 
 def _utc_now() -> str:

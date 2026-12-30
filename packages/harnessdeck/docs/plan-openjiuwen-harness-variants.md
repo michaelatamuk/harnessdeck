@@ -1,15 +1,18 @@
 # Design plan: openJiuwen DeepAgent and PersistentAgent harness variants
 
-Status: **design plan — not implemented yet.** The existing `openjiuwen` adapter wraps
-one `ReActAgent` per HarnessDeck cycle. This note describes how to expose two additional
-openJiuwen runtime profiles without weakening the Core contract.
+Status: **`openjiuwen-deep` implemented (deterministic integration tests; live
+validation pending). `openjiuwen-persistent` is design-only.** The existing
+`openjiuwen` adapter wraps one `ReActAgent` per HarnessDeck cycle. This note describes
+how to expose two additional openJiuwen runtime profiles without weakening the Core
+contract. See [openjiuwen-deep.md](harnesses/openjiuwen-deep.md) for the implemented
+variant's capability card.
 
 ## Proposed harness matrix
 
 | Harness name | Runtime | Best for | First-release capability posture |
 |---|---|---|---|
 | `openjiuwen` (existing) | `ReActAgent` | Single run, simple tools, batch tasks, mid-turn steering | Keep current capabilities unchanged |
-| `openjiuwen-deep` | `DeepAgent` | One autonomous multi-step run: task loop, workspace, subagents, rails, steer/follow-up/abort | Conformance subset + native features documented as adapter extensions |
+| `openjiuwen-deep` | `DeepAgent` | One autonomous multi-step run: workspace, native tools, subagents/rails when configured | Implemented first release: abort, checkpoint/resume, delete, host tools, MCP, structured output, approvals/user input; no steer/model switching yet |
 | `openjiuwen-persistent` | `PersistentAgent` | Long-lived sessions across requests/restarts/channels; window rollover; confirmation pause/resume; isolation | Host-backed session adapter; single-turn execution scope; explicit unsupported operations |
 
 Product harness order remains:
@@ -19,8 +22,8 @@ Product harness order remains:
 Mock stays last. Control labels/hints:
 
 - `openjiuwen` — single run
-- `openjiuwen-deep` — autonomous multi-step run
-- `openjiuwen-persistent` — persistent session
+- `openjiuwen-deep` — DeepAgent run (implemented)
+- `openjiuwen-persistent` — persistent session (planned)
 
 ## `openjiuwen-deep` (DeepAgent)
 

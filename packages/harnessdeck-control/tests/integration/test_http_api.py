@@ -72,6 +72,7 @@ def test_http_api_runs_task_and_serves_dashboard(tmp_path: Path) -> None:
             "codex",
             "deepseek",
             "openjiuwen",
+            "openjiuwen-deep",
             "acp",
             "mock",
         ]

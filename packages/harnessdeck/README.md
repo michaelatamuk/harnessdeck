@@ -105,6 +105,7 @@ Add `--json` to `hd run` for newline-delimited JSON events. `hdeck` and `python 
 | [`codex`](docs/harnesses/codex.md) | Codex CLI via `codex app-server` JSON-RPC | Codex CLI 0.180.0+ | Steering, dynamic host tools, MCP, structured output |
 | [`deepseek`](docs/harnesses/deepseek.md) | DeepSeek's DSH runtime via pinned SDK preview | `.[deepseek]` + `DSH_HOME` | Native DSH sessions, MCP, approvals, user questions |
 | [`openjiuwen`](docs/harnesses/openjiuwen.md) | openJiuwen `ReActAgent` via Python SDK | `.[openjiuwen]` | Steering, Agent Skills, host tools, MCP, structured output, SQLite checkpoints |
+| [`openjiuwen-deep`](docs/harnesses/openjiuwen-deep.md) | openJiuwen `DeepAgent` via Python SDK | `.[openjiuwen]` | Autonomous DeepAgent runtime, workspace, host tools, MCP, structured output, checkpoints |
 | [`acp`](docs/harnesses/acp.md) | Any ACP v1 agent over stdio JSON-RPC | An ACP agent command | OpenCode and Goose live-validated; ACP v2 is rejected loudly |
 
 Install an extra with `pip install -e ".[name]"`. Codex and ACP use their own CLI/agent installation and native authentication. The `deepseek` adapter wraps DeepSeek's DSH runtime using the pinned `deepseek-harness-sdk==0.3.0rc2` and requires an explicit DSH home.
@@ -213,7 +214,7 @@ See [examples/README.md](examples/README.md) for every script, prerequisites, an
 | [Live validation](docs/live-validation.md) | Step-by-step Claude and Codex live tests and result-bundle collection |
 | [Minimal ACP agent](examples/acp/README.md) | A runnable ACP v1 server template and its extension points |
 
-**Harness guides:** [`claude`](docs/harnesses/claude.md) · [`codex`](docs/harnesses/codex.md) · [`deepseek`](docs/harnesses/deepseek.md) · [`openjiuwen`](docs/harnesses/openjiuwen.md) · [`acp`](docs/harnesses/acp.md)
+**Harness guides:** [`claude`](docs/harnesses/claude.md) · [`codex`](docs/harnesses/codex.md) · [`deepseek`](docs/harnesses/deepseek.md) · [`openjiuwen`](docs/harnesses/openjiuwen.md) · [`openjiuwen-deep`](docs/harnesses/openjiuwen-deep.md) · [`acp`](docs/harnesses/acp.md)
 
 ## Project status
 
@@ -222,12 +223,12 @@ See [examples/README.md](examples/README.md) for every script, prerequisites, an
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License: MIT"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+"></a>
   <a href="#why-harnessdeck"><img src="https://img.shields.io/badge/core_dependencies-0-22C55E?style=flat-square" alt="Core dependencies: none"></a>
-  <a href="#supported-harnesses"><img src="https://img.shields.io/badge/adapters-5-4F46E5?style=flat-square" alt="Adapters: 5"></a>
+  <a href="#supported-harnesses"><img src="https://img.shields.io/badge/harnesses-6-4F46E5?style=flat-square" alt="Harnesses: 6"></a>
   <a href="#why-harnessdeck"><img src="https://img.shields.io/badge/conformance-28_checks-0891B2?style=flat-square" alt="Conformance checks: 28"></a>
   <a href="#project-status"><img src="https://img.shields.io/badge/status-alpha-F59E0B?style=flat-square" alt="Status: alpha"></a>
 </p>
 
-HarnessDeck Core is **v0.1.0 pre-release** (alpha) and not yet published to PyPI. Every adapter is covered by the deterministic offline suite and contract checks, and all five adapters have passed opt-in live tests: **Claude**, **Codex**, **DeepSeek**, **openJiuwen**, and **ACP with OpenCode 2.1.4 and Goose ACP 1.64.0**. Live runs use each harness's native authentication. APIs may change before 1.0.
+HarnessDeck Core is **v0.1.0 pre-release** (alpha) and not yet published to PyPI. Every adapter is covered by the deterministic offline suite and contract checks. The five core adapters have passed opt-in live tests: **Claude**, **Codex**, **DeepSeek**, **openJiuwen**, and **ACP with OpenCode 2.1.4 and Goose ACP 1.64.0**; the `openjiuwen-deep` variant is covered by deterministic integration tests against a fake OpenAI-compatible server (live validation pending). Live runs use each harness's native authentication. APIs may change before 1.0.
 
 ## License
 
