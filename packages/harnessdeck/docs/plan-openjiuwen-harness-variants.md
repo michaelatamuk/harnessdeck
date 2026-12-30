@@ -86,6 +86,20 @@ adapter capabilities/configuration, not silently promoted to portable Core featu
 
 ## `openjiuwen-persistent` (PersistentAgent)
 
+> **Readiness finding (2026-12-30): not ready for a thin HarnessDeck adapter.**
+> In the inspected openJiuwen agent-core tree, PersistentAgent is exercised only
+> through its own unit-test host doubles. The public entry requires
+> `PersistentAgentSpec`, `PersistentBuildContext`, `PersistentPorts` (mandatory
+> `CommitPort` and `BudgetPort`, plus a `BaseKVStore` window backend), and also relies
+> on host seams that the package's own tests monkeypatch (`session_state_store`,
+> `window_assembler`, `native_reply_adapter`) and on host config/session/execution
+> setup. No production host implementation is shipped in `agent-core` itself. A
+> HarnessDeck adapter should wait for a stable public host entry/host package, or be
+> built together with a dedicated host runtime (SQLite window store, commit log,
+> budget accounting, reply adapter, session-state store) and a full recovery test
+> suite. Implementing it now would be a brittle test-double integration rather than
+> a trustworthy durable harness.
+
 `PersistentAgent` is a host-oriented execution shell, not a simple agent session class.
 The adapter must implement the host side of its ports rather than keeping a live agent
 in-process for the whole HarnessDeck session.
