@@ -10,3 +10,4 @@ class ApprovalResponse:
     request_id: str
     approved: bool
     reason: str | None = None
+    remember: bool = False

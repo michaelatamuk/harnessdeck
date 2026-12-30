@@ -38,6 +38,9 @@ class OpenJiuwenConfig:
     models: tuple[ModelOption, ...] = ()
     checkpoint_db_path: str | None = None
     persistent_db_path: str | None = None
+    persistent_window_management: bool = False
+    persistent_workspace_read: bool = False
+    persistent_workspace_write: bool = False
     session_id: str | None = None
     event_buffer_capacity: int = 1024
     log_dir: str | None = None

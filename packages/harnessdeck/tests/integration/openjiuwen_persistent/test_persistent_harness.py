@@ -9,16 +9,26 @@ import pytest
 
 pytest.importorskip("openjiuwen")
 
+import asyncio
+import sys
+
 from harnessdeck.core import (
+    AbortMode,
     ApprovalRequest,
     ApprovalResponse,
     ConfigurationError,
     HarnessContext,
     HarnessInput,
+    HarnessState,
     LifecyclePhase,
+    OutputChannel,
+    OutputEvent,
+    OutputOperation,
     ResumePolicy,
     ToolEvent,
     TurnPhase,
+    UserInputRequest,
+    UserInputResponse,
 )
 from harnessdeck.harnesses.openjiuwen_persistent import OpenJiuwenPersistentAdapter
 from harnessdeck.testing import assert_turn_invariants, collect_turn, terminal_of
@@ -225,6 +235,115 @@ async def test_persistent_approval_denial_continues_without_tool(
         await harness.stop()
 
 
+async def test_persistent_approval_remember_skips_later_prompts(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    seen: list[ApprovalRequest] = []
+
+    async def approve_for_session(request: ApprovalRequest) -> ApprovalResponse:
+        seen.append(request)
+        return ApprovalResponse(
+            request_id=request.request_id,
+            approved=True,
+            reason="remember",
+            remember=True,
+        )
+
+    harness = OpenJiuwenPersistentAdapter().create(
+        _config(
+            fake_openai,
+            tmp_path,
+            tools=[_make_add_tool()],
+            require_tool_approval=True,
+        )
+    )
+    await harness.start(_context(approvals=approve_for_session))
+    try:
+        first = await harness.send(HarnessInput("Please use the tool to add 4 and 5."))
+        assert terminal_of(await collect_turn(harness, first.turn_id, timeout=20)).phase is (
+            TurnPhase.FINISHED
+        )
+        assert len(seen) == 1
+        second = await harness.send(HarnessInput("Please use the tool to add 4 and 5."))
+        second_terminal = terminal_of(
+            await collect_turn(harness, second.turn_id, timeout=20)
+        )
+        assert second_terminal.phase is TurnPhase.FINISHED
+        assert second_terminal.result is not None
+        assert "9" in second_terminal.result.final_text
+        assert len(seen) == 1
+    finally:
+        await harness.stop()
+
+
+async def test_persistent_ask_user_pause_and_resume(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    seen: list[UserInputRequest] = []
+
+    async def answer(request: UserInputRequest) -> UserInputResponse:
+        seen.append(request)
+        return UserInputResponse(
+            request_id=request.request_id,
+            answers={"What color do you prefer?": "Blue"},
+        )
+
+    harness = OpenJiuwenPersistentAdapter().create(_config(fake_openai, tmp_path))
+    await harness.start(_context(user_inputs=answer))
+    try:
+        receipt = await harness.send(HarnessInput("ask-user which color"))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        assert_turn_invariants(events, receipt.turn_id)
+        assert len(seen) == 1
+        assert [q["question"] for q in seen[0].questions] == ["What color do you prefer?"]
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.final_text == "User input received."
+        tool_messages = [
+            str(message.get("content", ""))
+            for message in fake_openai.state.requests[-1]["messages"]
+            if isinstance(message, dict) and message.get("role") == "tool"
+        ]
+        assert any("Blue" in message for message in tool_messages)
+    finally:
+        await harness.stop()
+
+
+async def test_persistent_graceful_abort(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    harness = OpenJiuwenPersistentAdapter().create(_config(fake_openai, tmp_path))
+    await harness.start(_context())
+    try:
+        fake_openai.state.release_slow.clear()
+        receipt = await harness.send(HarnessInput("slow working request"))
+        first_chunk = asyncio.Event()
+
+        async def collect_with_signal() -> list[Any]:
+            chunks: list[Any] = []
+            async for envelope in harness.turn_events(receipt.turn_id):
+                chunks.append(envelope)
+                payload = envelope.payload
+                if (
+                    isinstance(payload, OutputEvent)
+                    and payload.channel is OutputChannel.ANSWER
+                    and payload.operation is OutputOperation.DELTA
+                ):
+                    first_chunk.set()
+            return chunks
+
+        collecting = asyncio.create_task(collect_with_signal())
+        await asyncio.wait_for(first_chunk.wait(), timeout=20)
+        await harness.abort(mode=AbortMode.GRACEFUL)
+        events = await asyncio.wait_for(collecting, timeout=20)
+        assert terminal_of(events).phase is TurnPhase.ABORTED
+        assert harness.state is HarnessState.IDLE
+    finally:
+        fake_openai.state.release_slow.set()
+        await harness.stop()
+
+
 async def test_persistent_allowed_tools_denies_unlisted_tool(
     fake_openai: FakeOpenAIServer, tmp_path: Path
 ) -> None:
@@ -251,11 +370,208 @@ async def test_persistent_allowed_tools_denies_unlisted_tool(
         await harness.stop()
 
 
-async def test_persistent_rejects_unsupported_tool_configuration(
+async def test_persistent_window_management_spec(
     fake_openai: FakeOpenAIServer, tmp_path: Path
 ) -> None:
     harness = OpenJiuwenPersistentAdapter().create(
-        _config(fake_openai, tmp_path, output_schema={"type": "object"})
+        _config(fake_openai, tmp_path, persistent_window_management=True)
+    )
+    await harness.start(_context())
+    try:
+        receipt = await harness.send(HarnessInput("hello window"))
+        terminal = terminal_of(await collect_turn(harness, receipt.turn_id, timeout=20))
+        assert terminal.phase is TurnPhase.FINISHED
+        assert "window_management" in harness._pa_spec.enabled_features
+        all_tool_names = {
+            str((tool.get("function") or {}).get("name", ""))
+            for request in fake_openai.state.requests
+            for tool in request.get("tools", [])
+            if isinstance(tool, dict)
+        }
+        assert "search_session_history" in all_tool_names
+    finally:
+        await harness.stop()
+
+
+async def test_persistent_workspace_read(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    (tmp_path / "hello.txt").write_text("workspace secret", encoding="utf-8")
+    harness = OpenJiuwenPersistentAdapter().create(
+        _config(fake_openai, tmp_path, persistent_workspace_read=True)
+    )
+    await harness.start(_context(workspace=str(tmp_path)))
+    try:
+        read_receipt = await harness.send(HarnessInput("workspace-read please"))
+        read_events = await collect_turn(harness, read_receipt.turn_id, timeout=20)
+        read_terminal = terminal_of(read_events)
+        assert read_terminal.phase is TurnPhase.FINISHED, read_terminal.result
+        tool_names = {
+            str((tool.get("function") or {}).get("name", ""))
+            for tool in fake_openai.state.requests[-1].get("tools", [])
+            if isinstance(tool, dict)
+        }
+        assert {"read_file", "list_files"} <= tool_names
+        tool_messages = [
+            str(message.get("content", ""))
+            for message in fake_openai.state.requests[-1]["messages"]
+            if isinstance(message, dict) and message.get("role") == "tool"
+        ]
+        assert any("workspace secret" in message for message in tool_messages)
+    finally:
+        await harness.stop()
+
+
+async def test_persistent_workspace_write(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    harness = OpenJiuwenPersistentAdapter().create(
+        _config(
+            fake_openai,
+            tmp_path,
+            persistent_workspace_read=True,
+            persistent_workspace_write=True,
+        )
+    )
+    await harness.start(_context(workspace=str(tmp_path)))
+    try:
+        write_receipt = await harness.send(HarnessInput("workspace-write please"))
+        write_events = await collect_turn(harness, write_receipt.turn_id, timeout=20)
+        write_terminal = terminal_of(write_events)
+        assert write_terminal.phase is TurnPhase.FINISHED, write_terminal.result
+        assert (tmp_path / "written.txt").read_text(encoding="utf-8") == (
+            "hello from persistent agent"
+        )
+    finally:
+        await harness.stop()
+
+
+async def test_persistent_structured_output_capture_and_missing(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    schema = {
+        "type": "object",
+        "properties": {"answer": {"type": "integer"}},
+        "required": ["answer"],
+        "additionalProperties": False,
+    }
+    harness = OpenJiuwenPersistentAdapter().create(
+        _config(fake_openai, tmp_path, output_schema=schema)
+    )
+    try:
+        await harness.start(_context())
+        receipt = await harness.send(HarnessInput("structured answer please"))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED, terminal.result
+        assert terminal.result is not None
+        assert terminal.result.structured_output == {"answer": 42}
+        assert terminal.result.final_text == '{"answer": 42}'
+        tools = [
+            envelope.payload
+            for envelope in events
+            if isinstance(envelope.payload, ToolEvent)
+        ]
+        assert any(
+            tool.name == "structured_output" and tool.phase is LifecyclePhase.COMPLETED
+            for tool in tools
+        )
+    finally:
+        await harness.stop()
+
+    missing = OpenJiuwenPersistentAdapter().create(
+        _config(fake_openai, tmp_path, output_schema=schema)
+    )
+    await missing.start(_context())
+    try:
+        receipt = await missing.send(
+            HarnessInput("please answer normally, no-structured-please")
+        )
+        events = await collect_turn(missing, receipt.turn_id, timeout=20)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FAILED
+        assert terminal.result is not None and terminal.result.error is not None
+        assert terminal.result.error.code == "openjiuwen_structured_output_missing"
+    finally:
+        await missing.stop()
+
+
+async def test_persistent_mcp_tool_turn(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "mcp_fixture_server.py"
+    pid_file = tmp_path / "mcp.pid"
+    server = {
+        "name": "fixture",
+        "transport": "stdio",
+        "command": [sys.executable, str(fixture)],
+        "env": {"HARNESSDECK_MCP_PID_FILE": str(pid_file)},
+        "timeout_s": 20,
+    }
+    harness = OpenJiuwenPersistentAdapter().create(
+        _config(fake_openai, tmp_path, mcp_servers=[server])
+    )
+    await harness.start(_context())
+    try:
+        receipt = await harness.send(
+            HarnessInput("Use the mcp fixture tool to add 10 and 20. Reply with just the number.")
+        )
+        events = await collect_turn(harness, receipt.turn_id, timeout=30)
+        assert_turn_invariants(events, receipt.turn_id)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED, terminal.result
+        assert terminal.result is not None
+        assert "30" in (terminal.result.final_text or "")
+        assert pid_file.is_file()
+    finally:
+        await harness.stop()
+
+
+async def test_persistent_skill_directory_is_prompted(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    skill_dir = tmp_path / "skills" / "domain-guide"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\n"
+        "name: domain-guide\n"
+        "description: Use this skill for the release checklist.\n"
+        "---\n"
+        "\n"
+        "# Domain guide\n"
+        "\n"
+        "Follow the release checklist and answer with COBALT-SKILL.\n",
+        encoding="utf-8",
+    )
+    harness = OpenJiuwenPersistentAdapter().create(
+        _config(fake_openai, tmp_path, skills=[str(skill_dir)])
+    )
+    await harness.start(_context())
+    try:
+        receipt = await harness.send(HarnessInput("hello skill"))
+        terminal = terminal_of(await collect_turn(harness, receipt.turn_id, timeout=20))
+        assert terminal.phase is TurnPhase.FINISHED, terminal.result
+        all_text = " ".join(
+            str(message.get("content", ""))
+            for request in fake_openai.state.requests
+            for message in request.get("messages", [])
+            if isinstance(message, dict)
+        )
+        assert "domain-guide" in all_text
+        assert "release checklist" in all_text
+    finally:
+        await harness.stop()
+
+
+async def test_persistent_rejects_unsupported_tool_configuration(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    class _Rail:
+        def get_callbacks(self) -> dict[str, Any]:
+            return {}
+
+    harness = OpenJiuwenPersistentAdapter().create(
+        _config(fake_openai, tmp_path, rails=[_Rail()])
     )
     with pytest.raises(ConfigurationError, match="does not support"):
         await harness.start(_context())

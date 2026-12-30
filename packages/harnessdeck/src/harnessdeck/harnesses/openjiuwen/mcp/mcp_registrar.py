@@ -27,7 +27,7 @@ class McpServerRegistrar:
         for entry in entries:
             timeout_s: float | None = None
             if isinstance(entry, OpenJiuwenMcpServer):
-                server_config = self._to_native_config(entry)
+                server_config = self.to_native_config(entry)
                 timeout_s = entry.timeout_s
             else:
                 server_config = entry
@@ -66,6 +66,12 @@ class McpServerRegistrar:
                     code="openjiuwen_mcp_register_failed",
                     category="configuration",
                 )
+
+    def to_native_config(self, entry: Any) -> Any:
+        """Convert a portable MCP server declaration into a native SDK config."""
+        if not isinstance(entry, OpenJiuwenMcpServer):
+            return entry
+        return self._to_native_config(entry)
 
     def _to_native_config(self, entry: OpenJiuwenMcpServer) -> Any:
         server_id = f"hd-{uuid.uuid4().hex[:10]}-{entry.name}"

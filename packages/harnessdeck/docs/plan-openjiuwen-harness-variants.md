@@ -15,7 +15,7 @@ capability cards and remaining work.
 |---|---|---|---|
 | `openjiuwen` (existing) | `ReActAgent` | Single run, simple tools, batch tasks, mid-turn steering | Keep current capabilities unchanged |
 | `openjiuwen-deep` | `DeepAgent` | One autonomous multi-step run: workspace, native tools, subagents/rails when configured | Implemented first release: abort, checkpoint/resume, delete, host tools, MCP, structured output, approvals/user input; no steer/model switching yet |
-| `openjiuwen-persistent` | `PersistentAgent` | Long-lived sessions across requests/restarts | First release implemented: SQLite host state/event/budget store, checkpoint/resume, delete session, host/configured tools, tool approval pause/resume, `allowed_tools`; MCP/skills/structured output/continuation/user-input pending |
+| `openjiuwen-persistent` | `PersistentAgent` | Long-lived sessions across requests/restarts | Implemented: SQLite host state/event/budget store, checkpoint/resume, delete session, host/configured tools, approvals (incl. remember/session), ask_user pause/resume, `allowed_tools`, graceful abort, MCP, local skills, structured output, workspace read/write, window-management flag; `recovery_ref` continuation/steering blocked upstream |
 
 Product harness order remains:
 
@@ -95,11 +95,12 @@ adapter capabilities/configuration, not silently promoted to portable Core featu
 > SQLite-backed host implementing those ports and window/session state persistence,
 > with deterministic tests for plain turns, multi-turn context carryover,
 > checkpoint resume in a new adapter instance, session deletion, host/configured
-> tools, approval pause/resume allow/deny, and `allowed_tools` denial. It deliberately
-> supports single-round mode: explicit `recovery_ref` continuation, MCP/skills/
-> structured output, group/workspace ports, user-input questions, and steering/abort
-> are still follow-up work. See
-> [openjiuwen-persistent.md](harnesses/openjiuwen-persistent.md).
+> tools, approval pause/resume allow/deny/remember, `allowed_tools` denial,
+> `ask_user` pause/resume, graceful abort, MCP, local skills, structured output,
+> workspace read/write, and window-management configuration. Single-round mode
+> remains: explicit `recovery_ref` continuation (upstream PA-12 seam still rejects),
+> steering/pause_resume, remote skills, and model selection are still follow-up work.
+> See [openjiuwen-persistent.md](harnesses/openjiuwen-persistent.md).
 
 `PersistentAgent` is a host-oriented execution shell, not a simple agent session class.
 The adapter must implement the host side of its ports rather than keeping a live agent
@@ -135,12 +136,14 @@ The adapter (or a reusable host package) must provide:
 
 ### Capability card (proposed)
 
-- implemented: `checkpoint` / `persistent_session`, `delete_session`, `host_tools`
-- implemented: optional `tool_approval` via PA confirmation pause/resume, and
-  `allowed_tools` via PA permission deny policy
-- not yet: `mcp_tools`, `structured_output`, `user_input`, `model_selection`
-- **not advertised:** `steer`, `pause_resume`, task-loop, subagents, `force_abort`
-  until implemented and verified against the host contract
+- implemented: `checkpoint` / `persistent_session`, `delete_session`, `host_tools`,
+  `mcp_tools`, `structured_output`, `graceful_abort`, local skills, workspace
+  read/write, window-management flag
+- implemented optional host capabilities: `tool_approval` (including
+  `approve_for_session` via `ApprovalResponse.remember`) and `user_input` (`ask_user`)
+- not yet: `model_selection`, `model_discovery`, remote skills
+- **not advertised:** `steer`, `pause_resume`, task-loop, subagents, `force_abort`;
+  explicit `recovery_ref` continuation blocked by upstream PA-12 seam
 
 ### Host storage
 
@@ -168,8 +171,9 @@ Any mismatch fails loudly with a checkpoint/continuation error.
 3. **Implement PA host storage + adapter** in slices:
    - open/send/stream/delete + checkpoint validation (done)
    - host/configured tools and confirmation pause/resume + `allowed_tools` (done)
-   - MCP/skills/structured output/user-input mappings (pending)
-   - window/session continuation and recovery
+   - MCP/local skills/structured output/ask_user/approve_for_session/abort (done)
+   - workspace read/write and window-management flag (done)
+   - remote skills and explicit `recovery_ref` continuation (blocked upstream)
    - optional group/budget ports
 4. **Update Control labels/hints** and docs; do not auto-switch harnesses mid-task.
 5. **Live validation** with openJiuwen versions that expose the required APIs; record

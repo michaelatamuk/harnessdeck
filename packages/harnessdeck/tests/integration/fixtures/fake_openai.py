@@ -124,7 +124,13 @@ class _Handler(BaseHTTPRequestHandler):
         wants_mcp = "mcp" in lowered
         wants_structured = "structured" in lowered and "no-structured-please" not in lowered
         structured_retry = "structured-retry" in lowered
-        if has_steering:
+        if "workspace-read" in lowered:
+            kind = "tool_result" if has_tool_result else "workspace_read_tool"
+        elif "workspace-write" in lowered:
+            kind = "tool_result" if has_tool_result else "workspace_write_tool"
+        elif "ask-user" in lowered:
+            kind = "ask_user_result" if has_tool_result else "ask_user_tool"
+        elif has_steering:
             kind = "steered"
         elif "no-structured-please" in lowered:
             kind = "text"
@@ -154,6 +160,30 @@ class _Handler(BaseHTTPRequestHandler):
         tool_name = self._pick_tool_name(body, default="add", prompt=lowered)
         add_args = self._add_args(last_user)
         structured_args: str | None = None
+        if kind == "ask_user_tool":
+            tool_name = self._pick_tool_name(body, default="ask_user", prompt="ask_user")
+            structured_args = json.dumps(
+                {
+                    "questions": [
+                        {
+                            "header": "Color",
+                            "question": "What color do you prefer?",
+                            "options": [
+                                {"label": "Blue", "description": "Blue option"},
+                                {"label": "Green", "description": "Green option"},
+                            ],
+                        }
+                    ]
+                }
+            )
+        elif kind == "workspace_read_tool":
+            tool_name = self._pick_tool_name(body, default="read_file", prompt="read_file")
+            structured_args = json.dumps({"file_path": "hello.txt"})
+        elif kind == "workspace_write_tool":
+            tool_name = self._pick_tool_name(body, default="write_file", prompt="write_file")
+            structured_args = json.dumps(
+                {"file_path": "written.txt", "content": "hello from persistent agent"}
+            )
         if kind == "structured_tool":
             if structured_retry and tool_result_count == 0:
                 structured_args = json.dumps({"answer": "not-an-integer"})
@@ -280,7 +310,12 @@ class _Handler(BaseHTTPRequestHandler):
         elif kind == "structured_result":
             message = {"role": "assistant", "content": '{"answer": 42}'}
             finish_reason = "stop"
-        elif kind == "tool":
+        elif kind in {
+            "tool",
+            "ask_user_tool",
+            "workspace_read_tool",
+            "workspace_write_tool",
+        }:
             message: dict[str, Any] = {
                 "role": "assistant",
                 "content": None,
@@ -311,6 +346,9 @@ class _Handler(BaseHTTPRequestHandler):
             finish_reason = "stop"
         elif kind == "tool_result":
             message = {"role": "assistant", "content": f"The answer is {total}."}
+            finish_reason = "stop"
+        elif kind == "ask_user_result":
+            message = {"role": "assistant", "content": "User input received."}
             finish_reason = "stop"
         elif kind == "tool_denied":
             message = {"role": "assistant", "content": "The tool call was denied."}
@@ -382,7 +420,12 @@ class _Handler(BaseHTTPRequestHandler):
                     self._chunk({"role": "assistant", "content": '{"answer": 42}'})
                 )
                 self._write_sse(self._chunk({}, "stop", self._usage()))
-            elif kind == "tool":
+            elif kind in {
+                "tool",
+                "ask_user_tool",
+                "workspace_read_tool",
+                "workspace_write_tool",
+            }:
                 self._write_sse(
                     self._chunk(
                         {
@@ -435,6 +478,11 @@ class _Handler(BaseHTTPRequestHandler):
                 self._write_sse(self._chunk({}, "stop", self._usage()))
             elif kind == "tool_result":
                 self._write_sse(self._chunk({"role": "assistant", "content": f"The answer is {total}."}))
+                self._write_sse(self._chunk({}, "stop", self._usage()))
+            elif kind == "ask_user_result":
+                self._write_sse(
+                    self._chunk({"role": "assistant", "content": "User input received."})
+                )
                 self._write_sse(self._chunk({}, "stop", self._usage()))
             elif kind == "tool_denied":
                 self._write_sse(

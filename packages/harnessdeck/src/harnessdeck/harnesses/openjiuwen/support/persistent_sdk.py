@@ -32,6 +32,8 @@ def load_openjiuwen_persistent_sdk() -> dict[str, Any]:
             BuiltinToolSpec,
             ModelClientConfig,
             ModelSpec,
+            RailSpec,
+            WorkspaceSpec,
             register_tool_provider,
         )
         from openjiuwen.harness.schema.deep_agent_spec import (
@@ -58,6 +60,8 @@ def load_openjiuwen_persistent_sdk() -> dict[str, Any]:
             "DeepModelRequestConfig": DeepModelRequestConfig,
             "ModelSpec": ModelSpec,
             "BuiltinToolSpec": BuiltinToolSpec,
+            "RailSpec": RailSpec,
+            "WorkspaceSpec": WorkspaceSpec,
             "register_tool_provider": register_tool_provider,
         }
     )

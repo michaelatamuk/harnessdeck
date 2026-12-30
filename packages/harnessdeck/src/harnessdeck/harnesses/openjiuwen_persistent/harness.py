@@ -30,8 +30,18 @@ from ...runtime.supervision.emitter import Emit
 from ..openjiuwen.checkpoint.paths import checkpoint_db_fingerprint, normalize_checkpoint_db_path
 from ..openjiuwen.config import OpenJiuwenConfig
 from ..openjiuwen.harness import OpenJiuwenHarness
+from ..openjiuwen.mcp.mcp_registrar import McpServerRegistrar
+from ..openjiuwen.skills import OpenJiuwenSkillRegistrar
 from ..openjiuwen.streaming.error_classifier import classify_openjiuwen_error
-from ..openjiuwen.support.constants import DEFAULT_SYSTEM_PROMPT, MAX_INTERACTION_ROUNDS
+from ..openjiuwen.structured_output import (
+    OpenJiuwenStructuredOutputCapture,
+    make_structured_output_tool,
+)
+from ..openjiuwen.support.constants import (
+    DEFAULT_SYSTEM_PROMPT,
+    MAX_INTERACTION_ROUNDS,
+    STRUCTURED_OUTPUT_TOOL_NAME,
+)
 from ..openjiuwen.support.host_tools import to_native_tool
 from ..openjiuwen.support.persistent_sdk import (
     load_openjiuwen_persistent_sdk,
@@ -45,8 +55,7 @@ from .metadata import OPENJIUWEN_PERSISTENT_HARNESS_INFO
 PERSISTENT_STATE_STORE_KIND = "harnessdeck.openjiuwen.persistent.sqlite"
 DEFAULT_PERSISTENT_DB = Path.home() / ".harnessdeck" / "openjiuwen" / "persistent.db"
 _UNSUPPORTED_CONFIG = (
-    "openjiuwen-persistent does not support MCP servers, rails, skills, "
-    "or structured output yet"
+    "openjiuwen-persistent does not support custom rails or remote skills yet"
 )
 
 
@@ -62,18 +71,51 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
         self._pa_agent_id: str | None = None
         self._pa_db_fingerprint: str | None = None
         self._pa_tool_providers: list[str] = []
+        self._pa_mcp_servers: list[Any] = []
+        self._pa_mcp_server_ids: list[str] = []
+        self._pa_skill_paths: list[str] = []
+        self._pa_workspace_root: str | None = None
 
     def _validate_config(self, context: HarnessContext) -> None:
         config = self._config
-        if (
-            config.mcp_servers
-            or config.rails
-            or config.skills
-            or config.remote_skills
-            or config.output_schema is not None
-            or context.mcp_servers
-        ):
+        if config.rails or config.remote_skills:
             raise ConfigurationError(_UNSUPPORTED_CONFIG)
+        entries = [*config.mcp_servers, *context.mcp_servers]
+        names: set[str] = set()
+        for entry in entries:
+            name = getattr(entry, "name", None) or getattr(entry, "server_name", None)
+            if not isinstance(name, str) or not name.strip():
+                raise ConfigurationError("each openjiuwen MCP server must have a non-empty name")
+            normalized = name.strip().lower()
+            if normalized in names:
+                raise ConfigurationError(f"duplicate openjiuwen MCP server name: {name!r}")
+            names.add(normalized)
+            if not hasattr(entry, "name"):
+                server_id = getattr(entry, "server_id", None)
+                if not isinstance(server_id, str) or not server_id.strip():
+                    raise ConfigurationError("each openjiuwen MCP server must expose a server_id")
+                if not hasattr(entry, "client_type"):
+                    raise ConfigurationError("each openjiuwen MCP server must expose client_type")
+        if config.persistent_workspace_write and not config.persistent_workspace_read:
+            raise ConfigurationError(
+                "openjiuwen-persistent persistent_workspace_write requires persistent_workspace_read"
+            )
+
+    def _resolve_workspace_root(self, context: HarnessContext) -> str | None:
+        config = self._config
+        if not (config.persistent_workspace_read or config.persistent_workspace_write):
+            return None
+        raw = (context.workspace or "").strip()
+        if not raw:
+            raise ConfigurationError(
+                "openjiuwen-persistent workspace features require a context.workspace directory"
+            )
+        workspace = Path(raw).expanduser().resolve()
+        if not workspace.is_dir():
+            raise ConfigurationError(
+                f"openjiuwen-persistent workspace directory does not exist: {raw}"
+            )
+        return str(workspace)
 
     async def _open(self, context: HarnessContext) -> str:
         self._validate_config(context)
@@ -123,7 +165,34 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
             sdk = load_openjiuwen_persistent_sdk()
             self._sdk = sdk
             self._model_name = self._config.model_name
-            host = create_persistent_host(db_path)
+            self._structured_capture = (
+                OpenJiuwenStructuredOutputCapture(self._config.output_schema)
+                if self._config.output_schema is not None
+                else None
+            )
+            self._pa_workspace_root = self._resolve_workspace_root(context)
+            if self._config.skills:
+                skill_registrar = OpenJiuwenSkillRegistrar(
+                    sdk,
+                    local_skills=self._config.skills,
+                    remote_skills=(),
+                )
+                self._pa_skill_paths = list(skill_registrar.resolve_local_paths())
+            else:
+                self._pa_skill_paths = []
+            registrar = McpServerRegistrar(sdk, None)
+            self._pa_mcp_servers = [
+                registrar.to_native_config(entry)
+                for entry in [*self._config.mcp_servers, *context.mcp_servers]
+            ]
+            self._pa_mcp_server_ids = [
+                str(server.server_id) for server in self._pa_mcp_servers
+            ]
+            host = create_persistent_host(
+                db_path,
+                workspace_root=self._pa_workspace_root,
+                workspace_writable=self._config.persistent_workspace_write,
+            )
             spec = self._build_spec(context, sdk)
             self._pa_host = host
             self._pa_spec = spec
@@ -133,6 +202,10 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
             return session_id
         except Exception:
             self._drop_tool_providers()
+            await self._drop_mcp_servers()
+            self._structured_capture = None
+            self._pa_workspace_root = None
+            self._pa_skill_paths = []
             with suppress(Exception):
                 await OpenJiuwenRunnerLease.release()
             self._lease_held = False
@@ -146,6 +219,20 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
         for name in self._pa_tool_providers:
             unregister_openjiuwen_tool_provider(name)
         self._pa_tool_providers = []
+
+    async def _drop_mcp_servers(self) -> None:
+        server_ids = list(self._pa_mcp_server_ids)
+        self._pa_mcp_server_ids = []
+        self._pa_mcp_servers = []
+        sdk = self._sdk
+        if not server_ids or sdk is None:
+            return
+        resource_mgr = sdk["Runner"].resource_mgr
+        for server_id in server_ids:
+            with suppress(Exception):
+                await resource_mgr.remove_mcp_server(
+                    server_id=server_id, ignore_exception=True
+                )
 
     def _build_spec(self, context: HarnessContext, sdk: dict[str, Any]) -> Any:
         config = self._config
@@ -199,6 +286,32 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
             names.add(normalized)
             tool_names.append(tool_name)
 
+        structured_capture = self._structured_capture
+        if structured_capture is not None and STRUCTURED_OUTPUT_TOOL_NAME in names:
+            raise ConfigurationError(
+                f"duplicate openjiuwen tool name: {STRUCTURED_OUTPUT_TOOL_NAME!r}"
+            )
+
+        features = {"construction"}
+        internal_tools = ["ask_user", "share_file"]
+        if config.persistent_window_management:
+            features.add("window_management")
+            internal_tools.append("new_context")
+        if config.persistent_workspace_read:
+            features.add("workspace_read")
+            internal_tools.extend(["read_file", "list_files"])
+        if config.persistent_workspace_write:
+            features.add("workspace_write")
+            internal_tools.extend(["write_file", "edit_file"])
+        if structured_capture is not None:
+            internal_tools.append(STRUCTURED_OUTPUT_TOOL_NAME)
+        always_allowed = {
+            "ask_user",
+            "new_context",
+            "share_file",
+            STRUCTURED_OUTPUT_TOOL_NAME,
+        }
+
         permissions: dict[str, Any] | None = None
         if config.require_tool_approval or config.allowed_tools is not None:
             allowed = (
@@ -207,14 +320,33 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
                 else None
             )
             tool_policy: dict[str, str] = {}
-            for tool_name in tool_names:
-                if allowed is not None and tool_name.strip().lower() not in allowed:
+            policy_names: list[str] = []
+            seen_policy: set[str] = set()
+            for tool_name in [*tool_names, *internal_tools]:
+                normalized = tool_name.strip().lower()
+                if normalized in seen_policy:
+                    continue
+                seen_policy.add(normalized)
+                policy_names.append(tool_name)
+            for tool_name in policy_names:
+                normalized = tool_name.strip().lower()
+                if normalized in always_allowed:
+                    tool_policy[tool_name] = "allow"
+                elif allowed is not None and normalized not in allowed:
                     tool_policy[tool_name] = "deny"
                 elif config.require_tool_approval:
                     tool_policy[tool_name] = "ask"
                 else:
                     tool_policy[tool_name] = "allow"
-            permissions = {"enabled": True, "tools": tool_policy}
+            permissions = {
+                "enabled": True,
+                "tools": tool_policy,
+                "defaults": {"*": "deny" if allowed is not None else "ask"},
+            }
+
+        workspace_spec: Any = None
+        if self._pa_workspace_root is not None:
+            workspace_spec = sdk["WorkspaceSpec"](root_path=self._pa_workspace_root)
 
         BuiltinToolSpec = sdk["BuiltinToolSpec"]
         register_tool_provider = sdk["register_tool_provider"]
@@ -235,6 +367,27 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
             )
             self._pa_tool_providers.append(provider_name)
             tool_specs.append(BuiltinToolSpec(type=provider_name))
+        rails: list[Any] = [sdk["RailSpec"](type="core.ask_user")]
+        if self._pa_skill_paths:
+            rails.append(
+                sdk["RailSpec"](
+                    type="core.skill_use",
+                    params={
+                        "skills_dir": list(self._pa_skill_paths),
+                        "skill_mode": "all",
+                    },
+                )
+            )
+        if structured_capture is not None:
+            structured_tool_provider = f"harnessdeck.structured.tool.{uuid.uuid4().hex}"
+            register_tool_provider(
+                structured_tool_provider,
+                lambda _params, _context: make_structured_output_tool(
+                    sdk, structured_capture
+                ),
+            )
+            self._pa_tool_providers.append(structured_tool_provider)
+            tool_specs.append(BuiltinToolSpec(type=structured_tool_provider))
         return sdk["PersistentAgentSpec"](
             card=card,
             model=sdk["ModelSpec"](
@@ -242,14 +395,18 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
                 model_request_config=model_request,
             ),
             system_prompt=system_prompt,
-            enable_sys_operation=False,
+            enable_sys_operation=workspace_spec is not None or bool(self._pa_skill_paths),
             enable_task_loop=False,
             enable_security_rail=False,
             enable_tool_resilience_rail=False,
             auto_create_workspace=False,
             max_iterations=config.max_iterations,
             tools=tool_specs,
+            mcps=self._pa_mcp_servers or None,
             permissions=permissions,
+            rails=rails,
+            workspace=workspace_spec,
+            enabled_features=frozenset(features),
         )
 
     def _checkpoint_data(self) -> dict[str, Any]:
@@ -314,10 +471,19 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
         session = sdk["create_agent_session"](
             session_id=session_id, card=spec.card, checkpointer=sdk["NoopCheckpointer"]()
         )
+        port_kwargs: dict[str, Any] = {
+            "commit": host,
+            "budget": host,
+            "window_backend": host,
+        }
+        if self._config.persistent_workspace_read:
+            port_kwargs["workspace_access"] = host
+        if self._config.persistent_workspace_write:
+            port_kwargs["workspace_write_access"] = host
         return sdk["PersistentBuildContext"](
             execution=execution,
             session=session,
-            ports=sdk["PersistentPorts"](commit=host, budget=host, window_backend=host),
+            ports=sdk["PersistentPorts"](**port_kwargs),
         )
 
     async def _approval_responses(self, intercepted: Any) -> list[dict[str, Any]]:
@@ -333,6 +499,48 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
                     arguments = parsed if isinstance(parsed, dict) else {"value": parsed}
                 except ValueError:
                     arguments = {"value": raw_arguments}
+            if tool_name == "ask_user":
+                raw_questions = arguments.get("questions")
+                questions = (
+                    [dict(item) for item in raw_questions if isinstance(item, dict)]
+                    if isinstance(raw_questions, list)
+                    else []
+                )
+                user_reply = await self.request_user_input(
+                    prompt="openjiuwen PersistentAgent requested user input",
+                    questions=questions,
+                    metadata={
+                        "tool_call_id": tool_call_id,
+                        "tool_name": tool_name,
+                    },
+                )
+                answers: dict[str, str] = {}
+                for question in questions:
+                    text = str(question.get("question", ""))
+                    if not text:
+                        continue
+                    if text in user_reply.answers:
+                        answers[text] = str(user_reply.answers[text])
+                    elif user_reply.text is not None:
+                        answers[text] = str(user_reply.text)
+                if answers and any(value != "" for value in answers.values()):
+                    responses.append(
+                        {
+                            "kind": "answer",
+                            "tool_call_id": tool_call_id,
+                            "outcome": "answered",
+                            "answers": answers,
+                        }
+                    )
+                else:
+                    responses.append(
+                        {
+                            "kind": "answer",
+                            "tool_call_id": tool_call_id,
+                            "outcome": "timed_out",
+                        }
+                    )
+                continue
             reply = await self.request_approval(
                 tool_call_id=tool_call_id or "persistent-tool",
                 tool_name=tool_name,
@@ -345,7 +553,11 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
                     {
                         "kind": "permission",
                         "tool_call_id": tool_call_id,
-                        "choice": "approve",
+                        "choice": (
+                            "approve_for_session"
+                            if getattr(reply, "remember", False)
+                            else "approve"
+                        ),
                     }
                 )
             else:
@@ -372,6 +584,9 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
         if sdk is None or spec is None or host is None or session_id is None or agent_id is None:
             raise HarnessTurnError("openjiuwen-persistent harness is not open", code="not_started")
 
+        capture = self._structured_capture
+        if capture is not None:
+            capture.reset()
         request_id = f"req-{uuid.uuid4().hex[:12]}"
         execution_id = f"exec-{uuid.uuid4().hex[:12]}"
         input_tokens = 0
@@ -413,22 +628,40 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
             intercepted: Any = ()
             try:
                 iterator = stream.__aiter__()
+                abort_sent = False
                 while True:
                     next_task: asyncio.Task[Any] = asyncio.create_task(iterator.__anext__())
-                    abort_task: asyncio.Task[bool] = asyncio.create_task(turn.abort_event.wait())
-                    done, _ = await asyncio.wait(
-                        {next_task, abort_task}, return_when=asyncio.FIRST_COMPLETED
-                    )
-                    if abort_task in done:
-                        next_task.cancel()
-                        with suppress(BaseException):
-                            await next_task
-                        raise TurnAborted("aborted")
-                    abort_task.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await abort_task
+                    if not abort_sent and not turn.abort_event.is_set():
+                        abort_task: asyncio.Task[bool] = asyncio.create_task(
+                            turn.abort_event.wait()
+                        )
+                        done, _ = await asyncio.wait(
+                            {next_task, abort_task}, return_when=asyncio.FIRST_COMPLETED
+                        )
+                        abort_task.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await abort_task
+                        if abort_task in done:
+                            abort_sent = True
+                            aborted = False
+                            try:
+                                await sdk["abort_persistent_request"](context, reason="cancel")
+                                aborted = True
+                            except Exception:
+                                aborted = False
+                            # If the native abort could not be recorded, fall back to closing
+                            # the stream task and settling the turn immediately.
+                            if not aborted:
+                                next_task.cancel()
+                                with suppress(BaseException):
+                                    await next_task
+                                raise TurnAborted("aborted")
+                    elif turn.abort_event.is_set() and not abort_sent:
+                        abort_sent = True
+                        with suppress(Exception):
+                            await sdk["abort_persistent_request"](context, reason="cancel")
                     try:
-                        event = next_task.result()
+                        event = await next_task
                     except StopAsyncIteration:
                         break
                     event_type = getattr(event.event_type, "value", str(event.event_type))
@@ -549,6 +782,18 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
             "execution_id": execution_id,
         }
         if final_status == "completed":
+            structured_output: dict[str, Any] | None = None
+            if capture is not None:
+                if capture.captured is None:
+                    raise HarnessTurnError(
+                        "openjiuwen PersistentAgent finished without submitting a valid result "
+                        "through the structured_output tool",
+                        code="openjiuwen_structured_output_missing",
+                        category="harness",
+                        retryable=False,
+                    )
+                structured_output = dict(capture.captured)
+                final_text = json.dumps(structured_output, ensure_ascii=False, sort_keys=True)
             if final_text:
                 await emit(
                     OutputEvent(
@@ -562,6 +807,7 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
             return TurnResult(
                 status=TurnStatus.COMPLETED,
                 final_text=final_text or "",
+                structured_output=structured_output,
                 usage=usage,
                 finish_reason="end_turn",
                 messages=(
@@ -606,9 +852,13 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
 
     async def _close(self) -> None:
         self._drop_tool_providers()
+        await self._drop_mcp_servers()
+        self._structured_capture = None
         self._pa_host = None
         self._pa_spec = None
         self._pa_agent_id = None
+        self._pa_workspace_root = None
+        self._pa_skill_paths = []
         self._sdk = None
         self._session_id = None
         if self._lease_held:

@@ -88,6 +88,10 @@ class OpenJiuwenSkillRegistrar:
             with suppress(Exception):
                 self._sdk["Runner"].resource_mgr.remove_sys_operation(op_id)
 
+    def resolve_local_paths(self) -> tuple[str, ...]:
+        """Resolve and validate configured local skill paths without touching the SDK."""
+        return self._resolve_local_paths()
+
     def _resolve_local_paths(self) -> tuple[str, ...]:
         resolved: list[str] = []
         for raw in self._local_skills:

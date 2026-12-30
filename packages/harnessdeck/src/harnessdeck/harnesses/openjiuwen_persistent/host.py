@@ -36,18 +36,28 @@ class _UnusedPipeline:
         return results
 
 
-def create_persistent_host(db_path: str) -> Any:
-    """Create a SQLite host implementing PersistentAgent KV, commit, and budget ports."""
+def create_persistent_host(
+    db_path: str, *, workspace_root: str | None = None, workspace_writable: bool = False
+) -> Any:
+    """Create a SQLite host implementing PersistentAgent KV, commit, budget, and workspace ports."""
 
     from openjiuwen.core.foundation.store.base_kv_store import BaseKVStore
     from openjiuwen.harness.persistent_agent.execution.session_state import session_key_prefix
     from openjiuwen.harness.persistent_agent.schema.events import AgentEvent
     from openjiuwen.harness.persistent_agent.schema.port_results import BudgetAdmission, BudgetReport
     from openjiuwen.harness.persistent_agent.schema.protocol import InvocationRef
+    from openjiuwen.harness.persistent_agent.workspace.access import (
+        WorkspaceReadScope,
+        WorkspaceWriteScope,
+    )
 
     class SQLitePersistentHost(BaseKVStore):  # type: ignore[misc]
         def __init__(self, path: str) -> None:
             self.path = Path(path).expanduser().resolve()
+            self.workspace_root = (
+                Path(workspace_root).expanduser().resolve() if workspace_root is not None else None
+            )
+            self.workspace_writable = workspace_writable
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with closing(self._connect()) as connection:
                 connection.executescript(
@@ -255,6 +265,41 @@ def create_persistent_host(db_path: str) -> Any:
                 receipt_ref=f"local-rcpt-{uuid4().hex[:12]}",
             ).model_dump()
             return result
+
+        # Workspace access ports ----------------------------------------
+        async def resolve_read_scope(self, execution: Any) -> Any:
+            if self.workspace_root is None:
+                raise RuntimeError("openjiuwen-persistent workspace root is not configured")
+            return WorkspaceReadScope(
+                status="allowed",
+                agent_id=str(execution.agent_id),
+                session_id=str(execution.session_id),
+                workspace_root=self.workspace_root,
+                allowed_roots=(self.workspace_root,),
+                private_sessions_root=None,
+                current_session_root=None,
+                source_ref=str(execution.source_ref),
+                policy_revision=str(execution.policy_revision),
+                host_wide=False,
+                principal_ref=str(execution.principal_ref),
+            )
+
+        async def resolve_write_scope(self, execution: Any) -> Any:
+            if self.workspace_root is None or not self.workspace_writable:
+                raise RuntimeError("openjiuwen-persistent workspace is not writable")
+            return WorkspaceWriteScope(
+                status="allowed",
+                agent_id=str(execution.agent_id),
+                session_id=str(execution.session_id),
+                workspace_root=self.workspace_root,
+                allowed_write_roots=(self.workspace_root,),
+                private_sessions_root=None,
+                current_session_root=None,
+                source_ref=str(execution.source_ref),
+                policy_revision=str(execution.policy_revision),
+                host_wide=False,
+                principal_ref=str(execution.principal_ref),
+            )
 
         # Host helpers --------------------------------------------------
         async def clear_session(self, agent_id: str, session_id: str) -> None:

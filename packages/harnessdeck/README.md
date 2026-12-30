@@ -106,7 +106,7 @@ Add `--json` to `hd run` for newline-delimited JSON events. `hdeck` and `python 
 | [`deepseek`](docs/harnesses/deepseek.md) | DeepSeek's DSH runtime via pinned SDK preview | `.[deepseek]` + `DSH_HOME` | Native DSH sessions, MCP, approvals, user questions |
 | [`openjiuwen`](docs/harnesses/openjiuwen.md) | openJiuwen `ReActAgent` via Python SDK | `.[openjiuwen]` | Steering, Agent Skills, host tools, MCP, structured output, SQLite checkpoints |
 | [`openjiuwen-deep`](docs/harnesses/openjiuwen-deep.md) | openJiuwen `DeepAgent` via Python SDK | `.[openjiuwen]` | Autonomous DeepAgent runtime, workspace, host tools, MCP, structured output, checkpoints |
-| [`openjiuwen-persistent`](docs/harnesses/openjiuwen-persistent.md) | openJiuwen `PersistentAgent` + SQLite host store | `.[openjiuwen]` | Long-lived sessions across requests/restarts, checkpoint/resume, delete session, host tools, tool approval pause/resume |
+| [`openjiuwen-persistent`](docs/harnesses/openjiuwen-persistent.md) | openJiuwen `PersistentAgent` + SQLite host store | `.[openjiuwen]` | Long-lived sessions across requests/restarts, checkpoint/resume, delete session, host/MCP tools, approvals, ask-user, graceful abort, local skills, structured output, workspace read/write |
 | [`acp`](docs/harnesses/acp.md) | Any ACP v1 agent over stdio JSON-RPC | An ACP agent command | OpenCode and Goose live-validated; ACP v2 is rejected loudly |
 
 Install an extra with `pip install -e ".[name]"`. Codex and ACP use their own CLI/agent installation and native authentication. The `deepseek` adapter wraps DeepSeek's DSH runtime using the pinned `deepseek-harness-sdk==0.3.0rc2` and requires an explicit DSH home.

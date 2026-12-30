@@ -39,6 +39,9 @@ KNOWN_CONFIG_KEYS = frozenset(
         "models",
         "checkpoint_db_path",
         "persistent_db_path",
+        "persistent_window_management",
+        "persistent_workspace_read",
+        "persistent_workspace_write",
         "session_id",
         "event_buffer_capacity",
         "log_dir",
@@ -111,6 +114,15 @@ class OpenJiuwenConfigParser:
             "checkpoint_db_path": cls._checkpoint_db(pick("checkpoint_db_path", "OPENJIUWEN_CHECKPOINT_DB")),
             "persistent_db_path": cls._persistent_db(
                 pick("persistent_db_path", "OPENJIUWEN_PERSISTENT_DB")
+            ),
+            "persistent_window_management": cls._bool(
+                values.get("persistent_window_management", False), "persistent_window_management"
+            ),
+            "persistent_workspace_read": cls._bool(
+                values.get("persistent_workspace_read", False), "persistent_workspace_read"
+            ),
+            "persistent_workspace_write": cls._bool(
+                values.get("persistent_workspace_write", False), "persistent_workspace_write"
             ),
             "session_id": cls._optional_text(values.get("session_id"), "session_id"),
             "event_buffer_capacity": cls._int(

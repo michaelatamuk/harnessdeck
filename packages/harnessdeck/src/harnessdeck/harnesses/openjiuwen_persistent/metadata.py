@@ -17,13 +17,18 @@ OPENJIUWEN_PERSISTENT_HARNESS_INFO = HarnessInfo(
     ),
     capabilities=frozenset(
         {
+            Capability.GRACEFUL_ABORT,
             Capability.CHECKPOINT,
             Capability.PERSISTENT_SESSION,
             Capability.DELETE_SESSION,
             Capability.HOST_TOOLS,
+            Capability.MCP_TOOLS,
+            Capability.STRUCTURED_OUTPUT,
         }
     ),
-    optional_host_capabilities=frozenset({HostCapability.TOOL_APPROVAL}),
+    optional_host_capabilities=frozenset(
+        {HostCapability.TOOL_APPROVAL, HostCapability.USER_INPUT}
+    ),
 )
 
 __all__ = ["ADAPTER_VERSION", "OPENJIUWEN_PERSISTENT_HARNESS_INFO"]
