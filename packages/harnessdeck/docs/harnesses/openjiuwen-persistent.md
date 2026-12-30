@@ -23,11 +23,14 @@ exposes `openjiuwen.harness.persistent_agent`.
 |---|---|
 | `checkpoint` / `persistent_session` | Yes — session state/window records persist in SQLite; a new adapter instance can resume the same PA session from a checkpoint |
 | `delete_session` | Yes — removes the session's PA state/window keys and event log, then allocates a fresh native session id |
+| `host_tools` / configured openJiuwen tools | Yes — host tools and configured openJiuwen tools are exposed through PA `BuiltinToolSpec` providers and owner-scoped per execution; PA `tool.intent` / `tool.completed` map to HarnessDeck tool events |
+| `tool_approval` (`require_tool_approval`) | Yes — PA permission pauses are mapped to HarnessDeck approvals and resumed with `resume_persistent_request`; a missing or failing approval handler denies fail-closed |
+| `allowed_tools` | Yes — unlisted tools are denied by the PA permission policy |
 | `graceful_abort` | No — not advertised yet |
 | `steer` / `pause_resume` | No — not advertised |
-| `host_tools` / `mcp_tools` / skills / rails / structured output | No — passing tools, MCP servers, rails, skills, output schema, or tool-approval policy raises `ConfigurationError` |
+| `mcp_tools` / skills / rails / structured output | No — passing MCP servers, rails, skills, remote skills, or an output schema raises `ConfigurationError` |
 | `model_selection` / `model_discovery` | No — configured model only |
-| approvals / user input | No — not advertised; confirmation-pause resume is not exposed yet |
+| user input (`ask_user`) | No — not advertised |
 | subagents / task loop | No — PersistentAgent single-round mode only |
 
 ## Configuration
@@ -40,7 +43,9 @@ keys (`OPENJIUWEN_*` fallbacks), plus:
 | `persistent_db_path` | `~/.harnessdeck/openjiuwen/persistent.db` (`OPENJIUWEN_PERSISTENT_DB`) | SQLite file holding PA window/session state, committed events, and budget receipts |
 
 Additional keys not supported by this first release should be left unset; unsupported
-tool/MCP/skill/rail/structured-output settings raise `ConfigurationError` before startup.
+MCP/skill/rail/structured-output settings raise `ConfigurationError` before startup.
+`require_tool_approval` and `allowed_tools` are translated into PA's published permission
+policy snapshot and work for both host and configured tools.
 
 ## Host storage
 
@@ -53,6 +58,17 @@ The adapter ships a small SQLite host (`openjiuwen_persistent/host.py`) implemen
 Checkpoint data stores only the store fingerprint and model, never the database path or
 credentials. Resuming with a different `persistent_db_path` is rejected unless configured
 explicitly.
+
+## Tool approval and pause/resume
+
+When `require_tool_approval` is enabled, PA's permission rail pauses the execution before
+a tool runs and emits `execution.paused(awaiting_confirmation)` with the intercepted calls.
+Within the same HarnessDeck turn the adapter asks the host's approval handler for each call,
+then resumes the PA Request with `resume_persistent_request` in a fresh execution under the
+same request id and spec fingerprint. Approvals run the tool (emitting `tool.intent` /
+`tool.completed`); rejections resume with host denial feedback so the model can continue
+without executing the tool. PA does not expose `approve_for_session` through HarnessDeck's
+binary approval response yet, and a missing approval handler rejects fail-closed.
 
 ## How multi-request sessions work
 
@@ -70,18 +86,21 @@ path (which openJiuwen still marks as pending archive integration).
 
 - Deterministic integration tests run a real openJiuwen `PersistentAgent` against the
   fake OpenAI-compatible server: plain turn, multi-turn context carryover, checkpoint
-  resume in a new adapter instance, session delete, and rejection of unsupported tool
+  resume in a new adapter instance, session delete, tool turn with lifecycle events,
+  approval allow/deny pause/resume, `allowed_tools` denial, and rejection of unsupported
   configuration.
 - **Live validation passed (2026-12-30):** 2/2 opt-in live tests passed with
   `deepseek-v4-flash` over an OpenAI-compatible endpoint: multi-turn session memory
   (`COBALT-731`) and checkpoint resume across adapter instances (`SILVER-482`). The live
   tests are opt-in (`OPENJIUWEN_MODEL_NAME`, `OPENJIUWEN_API_KEY`,
-  `OPENJIUWEN_API_BASE`) and skipped in CI without credentials.
+  `OPENJIUWEN_API_BASE`) and skipped in CI without credentials. Live validation of the
+  PA tool/approval path is still pending.
 
 ## Remaining PersistentAgent work
 
-- confirmation pause/resume mapped to HarnessDeck approvals/user input
+- PA user-input (`ask_user`) question pause/resume mapped to HarnessDeck user input
+- `approve_for_session` via a host capability beyond binary approval
 - explicit `recovery_ref` continuation and archive search
-- host tools / MCP / skills / structured output through PA
+- MCP / skills / structured output through PA
 - workspace/knowledge/group ports and window management features
 - steering/abort controls and model switching

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from contextlib import suppress
 from pathlib import Path
@@ -14,7 +15,9 @@ from ...core.errors.harness.harness_turn_error import HarnessTurnError
 from ...core.errors.harness.turn_aborted import TurnAborted
 from ...core.errors.system.checkpoint_error import CheckpointError
 from ...core.errors.system.configuration_error import ConfigurationError
+from ...core.events.activity.tool_event import ToolEvent
 from ...core.events.envelope.raw_event import RawEvent
+from ...core.events.lifecycle.lifecycle_phase import LifecyclePhase
 from ...core.events.output.output_channel import OutputChannel
 from ...core.events.output.output_event import OutputEvent
 from ...core.events.output.output_kind import OutputKind
@@ -28,8 +31,12 @@ from ..openjiuwen.checkpoint.paths import checkpoint_db_fingerprint, normalize_c
 from ..openjiuwen.config import OpenJiuwenConfig
 from ..openjiuwen.harness import OpenJiuwenHarness
 from ..openjiuwen.streaming.error_classifier import classify_openjiuwen_error
-from ..openjiuwen.support.constants import DEFAULT_SYSTEM_PROMPT
-from ..openjiuwen.support.persistent_sdk import load_openjiuwen_persistent_sdk
+from ..openjiuwen.support.constants import DEFAULT_SYSTEM_PROMPT, MAX_INTERACTION_ROUNDS
+from ..openjiuwen.support.host_tools import to_native_tool
+from ..openjiuwen.support.persistent_sdk import (
+    load_openjiuwen_persistent_sdk,
+    unregister_openjiuwen_tool_provider,
+)
 from ..openjiuwen.support.runner_lease import OpenJiuwenRunnerLease
 from ..openjiuwen.support.serialization import safe_error_message
 from .host import create_persistent_host
@@ -38,8 +45,8 @@ from .metadata import OPENJIUWEN_PERSISTENT_HARNESS_INFO
 PERSISTENT_STATE_STORE_KIND = "harnessdeck.openjiuwen.persistent.sqlite"
 DEFAULT_PERSISTENT_DB = Path.home() / ".harnessdeck" / "openjiuwen" / "persistent.db"
 _UNSUPPORTED_CONFIG = (
-    "openjiuwen-persistent does not support tools, MCP servers, rails, skills, "
-    "structured output, or tool approval policy yet"
+    "openjiuwen-persistent does not support MCP servers, rails, skills, "
+    "or structured output yet"
 )
 
 
@@ -54,19 +61,16 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
         self._pa_spec: Any = None
         self._pa_agent_id: str | None = None
         self._pa_db_fingerprint: str | None = None
+        self._pa_tool_providers: list[str] = []
 
     def _validate_config(self, context: HarnessContext) -> None:
         config = self._config
         if (
-            config.tools
-            or config.mcp_servers
+            config.mcp_servers
             or config.rails
             or config.skills
             or config.remote_skills
             or config.output_schema is not None
-            or config.require_tool_approval
-            or config.allowed_tools is not None
-            or context.tools
             or context.mcp_servers
         ):
             raise ConfigurationError(_UNSUPPORTED_CONFIG)
@@ -128,6 +132,7 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
             self._session_id = session_id
             return session_id
         except Exception:
+            self._drop_tool_providers()
             with suppress(Exception):
                 await OpenJiuwenRunnerLease.release()
             self._lease_held = False
@@ -136,6 +141,11 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
             self._pa_spec = None
             self._session_id = None
             raise
+
+    def _drop_tool_providers(self) -> None:
+        for name in self._pa_tool_providers:
+            unregister_openjiuwen_tool_provider(name)
+        self._pa_tool_providers = []
 
     def _build_spec(self, context: HarnessContext, sdk: dict[str, Any]) -> Any:
         config = self._config
@@ -173,6 +183,58 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
         if config.reasoning is not None:
             request_kwargs["reasoning"] = dict(config.reasoning)
         model_request = sdk["DeepModelRequestConfig"](**request_kwargs)
+        host_tools = list(context.tools)
+        configured_tools = list(config.tools)
+        names: set[str] = set()
+        tool_names: list[str] = []
+        for tool in [*host_tools, *configured_tools]:
+            card_obj = getattr(tool, "card", None)
+            source = card_obj if card_obj is not None else tool
+            tool_name = getattr(source, "name", None)
+            if not isinstance(tool_name, str) or not tool_name.strip():
+                raise ConfigurationError("each openjiuwen tool card must have a non-empty name")
+            normalized = tool_name.strip().lower()
+            if normalized in names:
+                raise ConfigurationError(f"duplicate openjiuwen tool name: {tool_name!r}")
+            names.add(normalized)
+            tool_names.append(tool_name)
+
+        permissions: dict[str, Any] | None = None
+        if config.require_tool_approval or config.allowed_tools is not None:
+            allowed = (
+                {name.strip().lower() for name in config.allowed_tools}
+                if config.allowed_tools is not None
+                else None
+            )
+            tool_policy: dict[str, str] = {}
+            for tool_name in tool_names:
+                if allowed is not None and tool_name.strip().lower() not in allowed:
+                    tool_policy[tool_name] = "deny"
+                elif config.require_tool_approval:
+                    tool_policy[tool_name] = "ask"
+                else:
+                    tool_policy[tool_name] = "allow"
+            permissions = {"enabled": True, "tools": tool_policy}
+
+        BuiltinToolSpec = sdk["BuiltinToolSpec"]
+        register_tool_provider = sdk["register_tool_provider"]
+        tool_specs: list[Any] = []
+        for host_tool in host_tools:
+            provider_name = f"harnessdeck.host.{uuid.uuid4().hex}"
+            register_tool_provider(
+                provider_name,
+                lambda _params, _context, _tool=host_tool: to_native_tool(sdk, _tool),
+            )
+            self._pa_tool_providers.append(provider_name)
+            tool_specs.append(BuiltinToolSpec(type=provider_name))
+        for configured_tool in configured_tools:
+            provider_name = f"harnessdeck.configured.{uuid.uuid4().hex}"
+            register_tool_provider(
+                provider_name,
+                lambda _params, _context, _tool=configured_tool: _tool,
+            )
+            self._pa_tool_providers.append(provider_name)
+            tool_specs.append(BuiltinToolSpec(type=provider_name))
         return sdk["PersistentAgentSpec"](
             card=card,
             model=sdk["ModelSpec"](
@@ -186,7 +248,8 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
             enable_tool_resilience_rail=False,
             auto_create_workspace=False,
             max_iterations=config.max_iterations,
-            tools=[],
+            tools=tool_specs,
+            permissions=permissions,
         )
 
     def _checkpoint_data(self) -> dict[str, Any]:
@@ -200,6 +263,106 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
             )
         return data
 
+    def _execution_context(
+        self,
+        sdk: dict[str, Any],
+        spec: Any,
+        *,
+        agent_id: str,
+        session_id: str,
+        request_id: str,
+        execution_id: str,
+        turn_id: str,
+    ) -> Any:
+        return sdk["ExecutionContext"](
+            namespace_id="harnessdeck",
+            agent_id=agent_id,
+            session_id=session_id,
+            request_id=request_id,
+            execution_id=execution_id,
+            config_version="1",
+            config_fingerprint=spec.fingerprint(),
+            source_ref=f"turn:{turn_id}",
+            principal_ref="harnessdeck",
+            startup_scope=frozenset({"read"}),
+            source_scope=frozenset({"read"}),
+            policy_revision="v1",
+            capability_snapshot=spec.enabled_features,
+        )
+
+    def _turn_context(
+        self,
+        sdk: dict[str, Any],
+        spec: Any,
+        host: Any,
+        *,
+        agent_id: str,
+        session_id: str,
+        request_id: str,
+        execution_id: str,
+        turn_id: str,
+    ) -> Any:
+        execution = self._execution_context(
+            sdk,
+            spec,
+            agent_id=agent_id,
+            session_id=session_id,
+            request_id=request_id,
+            execution_id=execution_id,
+            turn_id=turn_id,
+        )
+        session = sdk["create_agent_session"](
+            session_id=session_id, card=spec.card, checkpointer=sdk["NoopCheckpointer"]()
+        )
+        return sdk["PersistentBuildContext"](
+            execution=execution,
+            session=session,
+            ports=sdk["PersistentPorts"](commit=host, budget=host, window_backend=host),
+        )
+
+    async def _approval_responses(self, intercepted: Any) -> list[dict[str, Any]]:
+        responses: list[dict[str, Any]] = []
+        for call in intercepted:
+            tool_call_id = str(getattr(call, "tool_call_id", "") or "")
+            tool_name = str(getattr(call, "tool_name", "") or "tool")
+            raw_arguments = getattr(call, "arguments", "{}")
+            arguments: dict[str, Any] = {}
+            if isinstance(raw_arguments, str):
+                try:
+                    parsed = json.loads(raw_arguments)
+                    arguments = parsed if isinstance(parsed, dict) else {"value": parsed}
+                except ValueError:
+                    arguments = {"value": raw_arguments}
+            reply = await self.request_approval(
+                tool_call_id=tool_call_id or "persistent-tool",
+                tool_name=tool_name,
+                arguments=arguments,
+                reason="openjiuwen PersistentAgent tool call requires host approval",
+                cancel_on_abort=True,
+            )
+            if reply.approved:
+                responses.append(
+                    {
+                        "kind": "permission",
+                        "tool_call_id": tool_call_id,
+                        "choice": "approve",
+                    }
+                )
+            else:
+                responses.append(
+                    {
+                        "kind": "permission",
+                        "tool_call_id": tool_call_id,
+                        "choice": "reject",
+                        "feedback": (
+                            f"denied by host: {reply.reason}"
+                            if reply.reason
+                            else "denied by host"
+                        ),
+                    }
+                )
+        return responses
+
     async def _run_turn(self, turn: ActiveTurn, emit: Emit) -> TurnResult:
         sdk = self._sdk
         spec = self._pa_spec
@@ -211,113 +374,172 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
 
         request_id = f"req-{uuid.uuid4().hex[:12]}"
         execution_id = f"exec-{uuid.uuid4().hex[:12]}"
-        execution = sdk["ExecutionContext"](
-            namespace_id="harnessdeck",
-            agent_id=agent_id,
-            session_id=session_id,
-            request_id=request_id,
-            execution_id=execution_id,
-            config_version="1",
-            config_fingerprint=spec.fingerprint(),
-            source_ref=f"turn:{turn.turn_id}",
-            principal_ref="harnessdeck",
-            startup_scope=frozenset({"read"}),
-            source_scope=frozenset({"read"}),
-            policy_revision="v1",
-            capability_snapshot=spec.enabled_features,
-        )
-        session = sdk["create_agent_session"](
-            session_id=session_id, card=spec.card, checkpointer=sdk["NoopCheckpointer"]()
-        )
-        context = sdk["PersistentBuildContext"](
-            execution=execution,
-            session=session,
-            ports=sdk["PersistentPorts"](
-                commit=host,
-                budget=host,
-                window_backend=host,
-            ),
-        )
-        stream = sdk["execute_persistent_request"](
-            spec,
-            context,
-            {"kind": "scheduled", "text": turn.content.text(), "reply_target": "harnessdeck"},
-        )
+        input_tokens = 0
+        output_tokens = 0
         final_text: str | None = None
         final_status: str | None = None
         final_reason: str | None = None
         paused_reason: str | None = None
         paused_detail: str | None = None
-        input_tokens = 0
-        output_tokens = 0
-        try:
-            iterator = stream.__aiter__()
-            while True:
-                next_task: asyncio.Task[Any] = asyncio.create_task(iterator.__anext__())
-                abort_task: asyncio.Task[bool] = asyncio.create_task(turn.abort_event.wait())
-                done, _ = await asyncio.wait(
-                    {next_task, abort_task}, return_when=asyncio.FIRST_COMPLETED
+        responses: list[dict[str, Any]] | None = None
+        for round_index in range(MAX_INTERACTION_ROUNDS):
+            if round_index > 0:
+                execution_id = f"exec-{uuid.uuid4().hex[:12]}"
+            context = self._turn_context(
+                sdk,
+                spec,
+                host,
+                agent_id=agent_id,
+                session_id=session_id,
+                request_id=request_id,
+                execution_id=execution_id,
+                turn_id=turn.turn_id,
+            )
+            if responses is None:
+                stream = sdk["execute_persistent_request"](
+                    spec,
+                    context,
+                    {"kind": "scheduled", "text": turn.content.text(), "reply_target": "harnessdeck"},
                 )
-                if abort_task in done:
-                    next_task.cancel()
-                    with suppress(BaseException):
-                        await next_task
-                    raise TurnAborted("aborted")
-                abort_task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await abort_task
-                try:
-                    event = next_task.result()
-                except StopAsyncIteration:
-                    break
-                event_type = getattr(event.event_type, "value", str(event.event_type))
-                payload = event.payload
-                if event_type == "reply.delta":
-                    text = getattr(payload, "text", "")
-                    if isinstance(text, str) and text:
+            else:
+                stream = sdk["resume_persistent_request"](
+                    spec, context, {"responses": responses}
+                )
+            final_text = None
+            final_status = None
+            final_reason = None
+            paused_reason = None
+            paused_detail = None
+            intercepted: Any = ()
+            try:
+                iterator = stream.__aiter__()
+                while True:
+                    next_task: asyncio.Task[Any] = asyncio.create_task(iterator.__anext__())
+                    abort_task: asyncio.Task[bool] = asyncio.create_task(turn.abort_event.wait())
+                    done, _ = await asyncio.wait(
+                        {next_task, abort_task}, return_when=asyncio.FIRST_COMPLETED
+                    )
+                    if abort_task in done:
+                        next_task.cancel()
+                        with suppress(BaseException):
+                            await next_task
+                        raise TurnAborted("aborted")
+                    abort_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await abort_task
+                    try:
+                        event = next_task.result()
+                    except StopAsyncIteration:
+                        break
+                    event_type = getattr(event.event_type, "value", str(event.event_type))
+                    payload = event.payload
+                    if event_type == "reply.delta":
+                        text = getattr(payload, "text", "")
+                        if isinstance(text, str) and text:
+                            await emit(
+                                OutputEvent(
+                                    output_id="answer",
+                                    kind=OutputKind.TEXT,
+                                    channel=OutputChannel.ANSWER,
+                                    operation=OutputOperation.DELTA,
+                                    content=text,
+                                )
+                            )
+                    elif event_type == "output.proposed":
+                        if getattr(payload, "share_mode", None) == "message":
+                            text = getattr(payload, "text", None)
+                            if isinstance(text, str):
+                                final_text = text
+                    elif event_type == "model.completed":
+                        usage = getattr(payload, "usage", None)
+                        input_tokens += int(getattr(usage, "input_tokens", 0) or 0)
+                        output_tokens += int(getattr(usage, "output_tokens", 0) or 0)
+                    elif event_type == "execution.final":
+                        final_status = getattr(payload, "status", None)
+                        final_reason = getattr(payload, "reason", None)
+                    elif event_type == "execution.paused":
+                        paused_reason = getattr(payload, "reason", None)
+                        paused_detail = getattr(payload, "detail", None)
+                        intercepted = getattr(payload, "intercepted", ())
+                    elif event_type == "tool.intent":
+                        args_summary = getattr(payload, "args_summary", "")
+                        arguments: dict[str, Any] = {}
+                        if isinstance(args_summary, str):
+                            try:
+                                parsed = json.loads(args_summary)
+                                if isinstance(parsed, dict):
+                                    arguments = parsed
+                            except ValueError:
+                                arguments = {}
                         await emit(
-                            OutputEvent(
-                                output_id="answer",
-                                kind=OutputKind.TEXT,
-                                channel=OutputChannel.ANSWER,
-                                operation=OutputOperation.DELTA,
-                                content=text,
+                            ToolEvent(
+                                tool_call_id=str(getattr(payload, "tool_call_id", "persistent-tool")),
+                                name=str(getattr(payload, "tool_name", "tool")),
+                                phase=LifecyclePhase.STARTED,
+                                arguments=arguments,
                             )
                         )
-                elif event_type == "output.proposed":
-                    if getattr(payload, "share_mode", None) == "message":
-                        text = getattr(payload, "text", None)
-                        if isinstance(text, str):
-                            final_text = text
-                elif event_type == "model.completed":
-                    usage = getattr(payload, "usage", None)
-                    input_tokens += int(getattr(usage, "input_tokens", 0) or 0)
-                    output_tokens += int(getattr(usage, "output_tokens", 0) or 0)
-                elif event_type == "execution.final":
-                    final_status = getattr(payload, "status", None)
-                    final_reason = getattr(payload, "reason", None)
-                elif event_type == "execution.paused":
-                    paused_reason = getattr(payload, "reason", None)
-                    paused_detail = getattr(payload, "detail", None)
-                elif event_type not in {"execution.started", "progress.updated"}:
-                    await emit(
-                        RawEvent(
-                            harness=self.info.name,
-                            name=event_type,
-                            data=payload.model_dump() if hasattr(payload, "model_dump") else {},
+                    elif event_type == "tool.completed":
+                        status = str(getattr(payload, "status", "failed"))
+                        summary = str(
+                            getattr(payload, "result_summary", "")
+                            or getattr(payload, "reason", "")
+                            or "tool did not complete"
                         )
+                        if status == "succeeded":
+                            await emit(
+                                ToolEvent(
+                                    tool_call_id=str(
+                                        getattr(payload, "tool_call_id", "persistent-tool")
+                                    ),
+                                    name=str(getattr(payload, "tool_name", "tool")),
+                                    phase=LifecyclePhase.COMPLETED,
+                                    result=summary,
+                                )
+                            )
+                        else:
+                            await emit(
+                                ToolEvent(
+                                    tool_call_id=str(
+                                        getattr(payload, "tool_call_id", "persistent-tool")
+                                    ),
+                                    name=str(getattr(payload, "tool_name", "tool")),
+                                    phase=LifecyclePhase.FAILED,
+                                    error=summary,
+                                )
+                            )
+                    elif event_type not in {"execution.started", "progress.updated"}:
+                        await emit(
+                            RawEvent(
+                                harness=self.info.name,
+                                name=event_type,
+                                data=(
+                                    payload.model_dump() if hasattr(payload, "model_dump") else {}
+                                ),
+                            )
+                        )
+            except (HarnessTurnError, TurnAborted, asyncio.CancelledError):
+                raise
+            except Exception as exc:
+                message = safe_error_message(exc)
+                code, category, retryable = classify_openjiuwen_error(message)
+                raise HarnessTurnError(
+                    message,
+                    code=code,
+                    category=category,
+                    retryable=retryable,
+                ) from None
+
+            if paused_reason == "awaiting_confirmation" and intercepted:
+                responses = await self._approval_responses(intercepted)
+                if round_index == MAX_INTERACTION_ROUNDS - 1:
+                    raise HarnessTurnError(
+                        "openjiuwen PersistentAgent requested too many approval rounds for one turn",
+                        code="openjiuwen_interaction_limit",
+                        category="interaction",
                     )
-        except (HarnessTurnError, TurnAborted, asyncio.CancelledError):
-            raise
-        except Exception as exc:
-            message = safe_error_message(exc)
-            code, category, retryable = classify_openjiuwen_error(message)
-            raise HarnessTurnError(
-                message,
-                code=code,
-                category=category,
-                retryable=retryable,
-            ) from None
+                continue
+            break
 
         usage = Usage(input_tokens=input_tokens, output_tokens=output_tokens)
         metadata = {
@@ -383,6 +605,7 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
         self._native_session_id = new_session_id
 
     async def _close(self) -> None:
+        self._drop_tool_providers()
         self._pa_host = None
         self._pa_spec = None
         self._pa_agent_id = None

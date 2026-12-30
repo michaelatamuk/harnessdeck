@@ -2,7 +2,7 @@
 
 Status: **`openjiuwen-deep` implemented and `openjiuwen-persistent` first-release
 implemented (deterministic integration tests; live validation passed 2026-12-30 with
-`deepseek-v4-flash` for the advertised text/tool/checkpoint flows).** The existing
+`deepseek-v4-flash` for text/session-memory/checkpoint flows).** The existing
 `openjiuwen` adapter wraps one `ReActAgent` per HarnessDeck cycle. This note describes
 the openJiuwen runtime variants without weakening the Core contract. See
 [openjiuwen-deep.md](harnesses/openjiuwen-deep.md) and
@@ -15,7 +15,7 @@ capability cards and remaining work.
 |---|---|---|---|
 | `openjiuwen` (existing) | `ReActAgent` | Single run, simple tools, batch tasks, mid-turn steering | Keep current capabilities unchanged |
 | `openjiuwen-deep` | `DeepAgent` | One autonomous multi-step run: workspace, native tools, subagents/rails when configured | Implemented first release: abort, checkpoint/resume, delete, host tools, MCP, structured output, approvals/user input; no steer/model switching yet |
-| `openjiuwen-persistent` | `PersistentAgent` | Long-lived sessions across requests/restarts | First release implemented: SQLite host state/event/budget store, checkpoint/resume, delete session; text-only single-round scope; tools/MCP/approvals/continuation pending |
+| `openjiuwen-persistent` | `PersistentAgent` | Long-lived sessions across requests/restarts | First release implemented: SQLite host state/event/budget store, checkpoint/resume, delete session, host/configured tools, tool approval pause/resume, `allowed_tools`; MCP/skills/structured output/continuation/user-input pending |
 
 Product harness order remains:
 
@@ -94,10 +94,11 @@ adapter capabilities/configuration, not silently promoted to portable Core featu
 > window backend). The `openjiuwen-persistent` adapter now supplies a small
 > SQLite-backed host implementing those ports and window/session state persistence,
 > with deterministic tests for plain turns, multi-turn context carryover,
-> checkpoint resume in a new adapter instance, and session deletion. It deliberately
-> supports only single-round, text-session mode: approvals confirmations, explicit
-> `recovery_ref` continuation, tools/MCP/skills/structured output, group/workspace
-> ports, and steering/abort are still follow-up work. See
+> checkpoint resume in a new adapter instance, session deletion, host/configured
+> tools, approval pause/resume allow/deny, and `allowed_tools` denial. It deliberately
+> supports single-round mode: explicit `recovery_ref` continuation, MCP/skills/
+> structured output, group/workspace ports, user-input questions, and steering/abort
+> are still follow-up work. See
 > [openjiuwen-persistent.md](harnesses/openjiuwen-persistent.md).
 
 `PersistentAgent` is a host-oriented execution shell, not a simple agent session class.
@@ -134,9 +135,10 @@ The adapter (or a reusable host package) must provide:
 
 ### Capability card (proposed)
 
-- `checkpoint` / `persistent_session`, `delete_session` (if host store supports it)
-- `host_tools`, `mcp_tools`, `structured_output` only where PA path supports them
-- optional `tool_approval`, `user_input` via PA confirmation pause/resume
+- implemented: `checkpoint` / `persistent_session`, `delete_session`, `host_tools`
+- implemented: optional `tool_approval` via PA confirmation pause/resume, and
+  `allowed_tools` via PA permission deny policy
+- not yet: `mcp_tools`, `structured_output`, `user_input`, `model_selection`
 - **not advertised:** `steer`, `pause_resume`, task-loop, subagents, `force_abort`
   until implemented and verified against the host contract
 
@@ -164,8 +166,9 @@ Any mismatch fails loudly with a checkpoint/continuation error.
 2. **Implement `openjiuwen-deep`** behind the optional `openjiuwen` extra; reuse existing
    config/runners; add fake-backed unit + conformance tests.
 3. **Implement PA host storage + adapter** in slices:
-   - open/send/stream/delete + checkpoint validation
-   - confirmation pause/resume
+   - open/send/stream/delete + checkpoint validation (done)
+   - host/configured tools and confirmation pause/resume + `allowed_tools` (done)
+   - MCP/skills/structured output/user-input mappings (pending)
    - window/session continuation and recovery
    - optional group/budget ports
 4. **Update Control labels/hints** and docs; do not auto-switch harnesses mid-task.

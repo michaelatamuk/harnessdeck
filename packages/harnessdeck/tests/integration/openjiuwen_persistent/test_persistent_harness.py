@@ -10,10 +10,14 @@ import pytest
 pytest.importorskip("openjiuwen")
 
 from harnessdeck.core import (
+    ApprovalRequest,
+    ApprovalResponse,
     ConfigurationError,
     HarnessContext,
     HarnessInput,
+    LifecyclePhase,
     ResumePolicy,
+    ToolEvent,
     TurnPhase,
 )
 from harnessdeck.harnesses.openjiuwen_persistent import OpenJiuwenPersistentAdapter
@@ -112,11 +116,146 @@ async def test_persistent_plain_turn_multi_turn_and_checkpoint_resume(
         await resumed.stop()
 
 
+def _make_add_tool() -> Any:
+    from openjiuwen.core.foundation.tool import LocalFunction, ToolCard
+
+    card = ToolCard(
+        name="add",
+        description="Add two numbers and return their sum.",
+        input_params={
+            "type": "object",
+            "properties": {"a": {"type": "number"}, "b": {"type": "number"}},
+            "required": ["a", "b"],
+        },
+    )
+    return LocalFunction(card=card, func=lambda a, b: a + b)
+
+
+async def test_persistent_tool_turn_emits_tool_lifecycle(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    harness = OpenJiuwenPersistentAdapter().create(
+        _config(fake_openai, tmp_path, tools=[_make_add_tool()])
+    )
+    await harness.start(_context())
+    try:
+        receipt = await harness.send(HarnessInput("Please use the tool to add 4 and 5."))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        assert_turn_invariants(events, receipt.turn_id)
+        tools = [envelope.payload for envelope in events if isinstance(envelope.payload, ToolEvent)]
+        phases = [tool.phase for tool in tools]
+        assert LifecyclePhase.STARTED in phases or LifecyclePhase.COMPLETED in phases
+        completed = next(tool for tool in tools if tool.phase is LifecyclePhase.COMPLETED)
+        assert completed.name == "add"
+        assert completed.result == "9" or completed.result == 9
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None
+        assert terminal.result.final_text is not None
+        assert "9" in terminal.result.final_text
+    finally:
+        await harness.stop()
+
+
+async def test_persistent_approval_pause_and_resume(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    seen: list[ApprovalRequest] = []
+
+    async def approve(request: ApprovalRequest) -> ApprovalResponse:
+        seen.append(request)
+        return ApprovalResponse(request_id=request.request_id, approved=True, reason="ok")
+
+    harness = OpenJiuwenPersistentAdapter().create(
+        _config(
+            fake_openai,
+            tmp_path,
+            tools=[_make_add_tool()],
+            require_tool_approval=True,
+        )
+    )
+    await harness.start(_context(approvals=approve))
+    try:
+        receipt = await harness.send(HarnessInput("Please use the tool to add 4 and 5."))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        assert_turn_invariants(events, receipt.turn_id)
+        assert len(seen) == 1
+        assert seen[0].tool_name == "add"
+        completed = [
+            envelope.payload
+            for envelope in events
+            if isinstance(envelope.payload, ToolEvent)
+            and envelope.payload.phase is LifecyclePhase.COMPLETED
+        ]
+        assert completed and completed[0].name == "add"
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None and terminal.result.final_text is not None
+        assert "9" in terminal.result.final_text
+    finally:
+        await harness.stop()
+
+
+async def test_persistent_approval_denial_continues_without_tool(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    async def deny(request: ApprovalRequest) -> ApprovalResponse:
+        return ApprovalResponse(request_id=request.request_id, approved=False, reason="no")
+
+    harness = OpenJiuwenPersistentAdapter().create(
+        _config(
+            fake_openai,
+            tmp_path,
+            tools=[_make_add_tool()],
+            require_tool_approval=True,
+        )
+    )
+    await harness.start(_context(approvals=deny))
+    try:
+        receipt = await harness.send(HarnessInput("Please use the tool to add 4 and 5."))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        assert_turn_invariants(events, receipt.turn_id)
+        tools = [envelope.payload for envelope in events if isinstance(envelope.payload, ToolEvent)]
+        assert not any(tool.phase is LifecyclePhase.COMPLETED for tool in tools)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None and terminal.result.final_text is not None
+        assert "denied" in terminal.result.final_text.lower()
+    finally:
+        await harness.stop()
+
+
+async def test_persistent_allowed_tools_denies_unlisted_tool(
+    fake_openai: FakeOpenAIServer, tmp_path: Path
+) -> None:
+    harness = OpenJiuwenPersistentAdapter().create(
+        _config(
+            fake_openai,
+            tmp_path,
+            tools=[_make_add_tool()],
+            allowed_tools=["other_tool"],
+        )
+    )
+    await harness.start(_context())
+    try:
+        receipt = await harness.send(HarnessInput("Please use the tool to add 4 and 5."))
+        events = await collect_turn(harness, receipt.turn_id, timeout=20)
+        assert_turn_invariants(events, receipt.turn_id)
+        tools = [envelope.payload for envelope in events if isinstance(envelope.payload, ToolEvent)]
+        assert not any(tool.phase is LifecyclePhase.COMPLETED for tool in tools)
+        terminal = terminal_of(events)
+        assert terminal.phase is TurnPhase.FINISHED
+        assert terminal.result is not None and terminal.result.final_text is not None
+        assert "denied" in terminal.result.final_text.lower()
+    finally:
+        await harness.stop()
+
+
 async def test_persistent_rejects_unsupported_tool_configuration(
     fake_openai: FakeOpenAIServer, tmp_path: Path
 ) -> None:
     harness = OpenJiuwenPersistentAdapter().create(
-        _config(fake_openai, tmp_path, require_tool_approval=True)
+        _config(fake_openai, tmp_path, output_schema={"type": "object"})
     )
     with pytest.raises(ConfigurationError, match="does not support"):
         await harness.start(_context())

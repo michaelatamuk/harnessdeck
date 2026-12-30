@@ -28,7 +28,12 @@ def load_openjiuwen_persistent_sdk() -> dict[str, Any]:
             execute_persistent_request,
             resume_persistent_request,
         )
-        from openjiuwen.harness.schema.deep_agent_spec import ModelClientConfig, ModelSpec
+        from openjiuwen.harness.schema.deep_agent_spec import (
+            BuiltinToolSpec,
+            ModelClientConfig,
+            ModelSpec,
+            register_tool_provider,
+        )
         from openjiuwen.harness.schema.deep_agent_spec import (
             ModelRequestConfig as DeepModelRequestConfig,
         )
@@ -52,10 +57,21 @@ def load_openjiuwen_persistent_sdk() -> dict[str, Any]:
             "ModelClientConfig": ModelClientConfig,
             "DeepModelRequestConfig": DeepModelRequestConfig,
             "ModelSpec": ModelSpec,
+            "BuiltinToolSpec": BuiltinToolSpec,
+            "register_tool_provider": register_tool_provider,
         }
     )
     _PERSISTENT_SDK = sdk
     return sdk
 
 
-__all__ = ["load_openjiuwen_persistent_sdk"]
+def unregister_openjiuwen_tool_provider(name: str) -> None:
+    """Remove a PersistentAgent tool provider registered by this adapter."""
+    try:
+        from openjiuwen.harness.schema.deep_agent_spec import _TOOL_PROVIDER_REGISTRY
+    except ImportError:
+        return
+    _TOOL_PROVIDER_REGISTRY.pop(name, None)
+
+
+__all__ = ["load_openjiuwen_persistent_sdk", "unregister_openjiuwen_tool_provider"]
