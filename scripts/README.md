@@ -13,3 +13,12 @@ python scripts/check_boundaries.py
 
 Core-specific scripts such as `live_validate.py` live in
 [`packages/harnessdeck/scripts/`](../packages/harnessdeck/scripts/README.md).
+
+## `check_release.py`
+
+Static release-metadata check (no publishing): verifies package names, pyproject/source
+version parity, README/license presence, and the Control → Core version constraint.
+
+```bash
+python scripts/check_release.py
+```

@@ -30,6 +30,8 @@ jobs:
           python -m pip install -e "./packages/harnessdeck-control[dev]"
       - name: Boundary check
         run: python scripts/check_boundaries.py
+      - name: Release metadata check
+        run: python scripts/check_release.py
       - name: Ruff
         working-directory: packages/harnessdeck-control
         run: ruff check src tests examples

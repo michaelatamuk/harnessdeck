@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
@@ -41,6 +43,20 @@ async def test_idempotent_submit_replays_task_and_rejects_different_payload(
         )
     with pytest.raises(ValidationError, match="idempotency_key"):
         await service.submit(request, idempotency_key="   ")
+
+
+def test_concurrent_idempotent_submissions_create_one_task(tmp_path: Path) -> None:
+    service = ControlService(tmp_path / "race.db")
+    request = TaskRequest(prompt="race", harness="mock", workspace=str(tmp_path))
+
+    def submit_once(_: int) -> str:
+        return asyncio.run(service.submit(request, idempotency_key="race-key")).id
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        task_ids = list(pool.map(submit_once, range(16)))
+    assert len(set(task_ids)) == 1
+    assert len(service.list_tasks()) == 1
+    assert len(service.list_events(task_id=task_ids[0])) == 1
 
 
 async def test_cancel_task_checks_expected_attempt(tmp_path: Path) -> None:
