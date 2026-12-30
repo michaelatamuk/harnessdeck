@@ -98,9 +98,10 @@ adapter capabilities/configuration, not silently promoted to portable Core featu
 > checkpoint resume in a new adapter instance, session deletion, host/configured
 > tools, approval pause/resume allow/deny/remember, `allowed_tools` denial,
 > `ask_user` pause/resume, graceful abort, MCP, local skills, structured output,
-> workspace read/write, and window-management configuration. Single-round mode
+> workspace read/write, window-management configuration, and model
+> selection/discovery with checkpoint restore. Single-round mode
 > remains: explicit `recovery_ref` continuation (upstream PA-12 seam still rejects),
-> steering/pause_resume, remote skills, and model selection are still follow-up work.
+> steering/pause_resume, and remote skills are still follow-up work.
 > See [openjiuwen-persistent.md](harnesses/openjiuwen-persistent.md).
 
 `PersistentAgent` is a host-oriented execution shell, not a simple agent session class.
@@ -138,11 +139,11 @@ The adapter (or a reusable host package) must provide:
 ### Capability card (proposed)
 
 - implemented: `checkpoint` / `persistent_session`, `delete_session`, `host_tools`,
-  `mcp_tools`, `structured_output`, `graceful_abort`, local skills, workspace
-  read/write, window-management flag
+  `mcp_tools`, `structured_output`, `graceful_abort`, `model_selection` /
+  `model_discovery`, local skills, workspace read/write, window-management flag
 - implemented optional host capabilities: `tool_approval` (including
   `approve_for_session` via `ApprovalResponse.remember`) and `user_input` (`ask_user`)
-- not yet: `model_selection`, `model_discovery`, remote skills
+- not yet: remote skills
 - **not advertised:** `steer`, `pause_resume`, task-loop, subagents, `force_abort`;
   explicit `recovery_ref` continuation blocked by upstream PA-12 seam
 

@@ -34,7 +34,7 @@ exposes `openjiuwen.harness.persistent_agent`.
 | window management | Yes via `persistent_window_management` - enables PA capacity rollover and session history. Upstream PA's model-facing `new_context` tool remains disabled by its code-level switch and is not exposed |
 | workspace read/write | Yes via `persistent_workspace_read` / `persistent_workspace_write` - uses PA workspace access ports and guarded `read_file` / `list_files` / `write_file` / `edit_file` tools |
 | `steer` / `pause_resume` | No - PA follow-ups create new Requests rather than steering an active Execution |
-| model selection / discovery | No - configured model only |
+| `model_selection` / `model_discovery` | Yes - configured `models` options are listed; selecting a model/effort rebuilds the PA spec for subsequent turns, and selected model/effort are restored from checkpoints |
 | subagents / task loop | No - PersistentAgent single-round mode only |
 | explicit `recovery_ref` continuation | No - upstream `continuation_support` still rejects it as pending archive integration (PA-12) |
 
@@ -136,6 +136,5 @@ path (which upstream openJiuwen still rejects as pending archive integration).
 - explicit `recovery_ref` continuation and archive search (blocked upstream on PA-12)
 - steering within an active Execution (PA has no equivalent control)
 - remote skills
-- model selection / discovery
 - subagents / task loop
 - external MCP / remote skill service validation (local fixtures are deterministic-tested)

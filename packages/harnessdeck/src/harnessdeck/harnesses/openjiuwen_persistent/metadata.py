@@ -24,6 +24,8 @@ OPENJIUWEN_PERSISTENT_HARNESS_INFO = HarnessInfo(
             Capability.HOST_TOOLS,
             Capability.MCP_TOOLS,
             Capability.STRUCTURED_OUTPUT,
+            Capability.MODEL_SELECTION,
+            Capability.MODEL_DISCOVERY,
         }
     ),
     optional_host_capabilities=frozenset(

@@ -15,6 +15,7 @@ from ...core.errors.harness.harness_turn_error import HarnessTurnError
 from ...core.errors.harness.turn_aborted import TurnAborted
 from ...core.errors.system.checkpoint_error import CheckpointError
 from ...core.errors.system.configuration_error import ConfigurationError
+from ...core.errors.system.state_error import StateError
 from ...core.events.activity.tool_event import ToolEvent
 from ...core.events.envelope.raw_event import RawEvent
 from ...core.events.lifecycle.lifecycle_phase import LifecyclePhase
@@ -23,6 +24,7 @@ from ...core.events.output.output_event import OutputEvent
 from ...core.events.output.output_kind import OutputKind
 from ...core.events.output.output_operation import OutputOperation
 from ...core.models.harness.harness_context import HarnessContext
+from ...core.models.model.model_selection import ModelSelection
 from ...core.models.turn.turn_result import TurnResult
 from ...core.models.turn.usage import Usage
 from ...runtime.supervision.active_turn import ActiveTurn
@@ -164,7 +166,8 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
         try:
             sdk = load_openjiuwen_persistent_sdk()
             self._sdk = sdk
-            self._model_name = self._config.model_name
+            self._model_name = self._resume_model(resume_checkpoint) or self._config.model_name
+            self._effort = self._resume_effort(resume_checkpoint) or self._configured_effort()
             self._structured_capture = (
                 OpenJiuwenStructuredOutputCapture(self._config.output_schema)
                 if self._config.output_schema is not None
@@ -267,8 +270,12 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
             request_kwargs["top_p"] = config.top_p
         if config.max_tokens is not None:
             request_kwargs["max_tokens"] = config.max_tokens
-        if config.reasoning is not None:
-            request_kwargs["reasoning"] = dict(config.reasoning)
+        reasoning = dict(config.reasoning) if config.reasoning is not None else {}
+        if self._effort is not None:
+            reasoning["mode"] = reasoning.get("mode", "enabled")
+            reasoning["effort"] = self._effort
+        if reasoning:
+            request_kwargs["reasoning"] = reasoning
         model_request = sdk["DeepModelRequestConfig"](**request_kwargs)
         host_tools = list(context.tools)
         configured_tools = list(config.tools)
@@ -411,6 +418,8 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
 
     def _checkpoint_data(self) -> dict[str, Any]:
         data: dict[str, Any] = {"model": self._model_name}
+        if self._effort is not None:
+            data["reasoning_effort"] = self._effort
         if self._pa_db_fingerprint is not None:
             data.update(
                 {
@@ -419,6 +428,44 @@ class OpenJiuwenPersistentHarness(OpenJiuwenHarness):
                 }
             )
         return data
+
+    async def _apply_model(self, selection: ModelSelection) -> None:
+        options = {option.id: option for option in self._config.models}
+        target = selection.model or self._model_name
+        if target not in options:
+            raise ConfigurationError(f"unknown openjiuwen model {target!r}")
+        option = options[target]
+        if selection.effort is not None and selection.effort not in option.efforts:
+            raise ConfigurationError(
+                f"unknown effort {selection.effort!r} for openjiuwen model {target!r}; "
+                f"configured efforts: {', '.join(option.efforts) or 'none'}"
+            )
+        sdk = self._sdk
+        context = self.context
+        if sdk is None or context is None or self._pa_spec is None or self._pa_host is None:
+            raise StateError("openjiuwen-persistent harness is not open")
+        if target == self._model_name and selection.effort is None:
+            return
+
+        previous_model = self._model_name
+        previous_effort = self._effort
+        previous_providers = list(self._pa_tool_providers)
+        self._pa_tool_providers = []
+        self._model_name = target
+        if selection.effort is not None:
+            self._effort = selection.effort
+        try:
+            new_spec = self._build_spec(context, sdk)
+        except Exception:
+            for name in self._pa_tool_providers:
+                unregister_openjiuwen_tool_provider(name)
+            self._pa_tool_providers = previous_providers
+            self._model_name = previous_model
+            self._effort = previous_effort
+            raise
+        for name in previous_providers:
+            unregister_openjiuwen_tool_provider(name)
+        self._pa_spec = new_spec
 
     def _execution_context(
         self,
