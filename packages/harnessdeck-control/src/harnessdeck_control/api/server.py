@@ -80,6 +80,8 @@ def _approval_dict(record: ApprovalRecord) -> dict[str, Any]:
         "created_at": record.created_at,
         "resolved_at": record.resolved_at,
         "resolution_reason": record.resolution_reason,
+        "attempt": record.attempt,
+        "action_fingerprint": record.action_fingerprint,
     }
 
 
@@ -470,6 +472,15 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
     def _handle_event_stream(self, query: dict[str, list[str]]) -> None:
         task_id = _query_one(query, "task_id")
         after_id = _query_int(query, "after_id", default=0, minimum=0, maximum=10**12)
+        if after_id == 0:
+            header = self.headers.get("Last-Event-ID")
+            if header:
+                try:
+                    parsed = int(header.strip())
+                except ValueError:
+                    parsed = -1
+                if parsed >= 0:
+                    after_id = parsed
         control = self.control
         subscriber = control.subscribe_events()
         try:
@@ -493,10 +504,14 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 self.wfile.flush()
                 return True
 
-            for event in control.service.list_events(
-                task_id=task_id, after_id=after_id, limit=1000
-            ):
-                write_event(_event_dict(event))
+            while True:
+                batch = control.service.list_events(
+                    task_id=task_id, after_id=last_id, limit=1000
+                )
+                for event in batch:
+                    write_event(_event_dict(event))
+                if len(batch) < 1000:
+                    break
             while control.running:
                 try:
                     payload = subscriber.get(timeout=1.0)
@@ -528,10 +543,22 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 "max_attempts",
                 "skills",
                 "mcp_servers",
+                "idempotency_key",
             }
             unknown = sorted(set(payload) - allowed)
             if unknown:
                 raise ValidationError(f"unknown task fields: {', '.join(unknown)}")
+            body_key = payload.get("idempotency_key")
+            if body_key is not None and not isinstance(body_key, str):
+                raise ValidationError("idempotency_key must be a string")
+            header_key = self.headers.get("Idempotency-Key")
+            if (
+                body_key is not None
+                and header_key is not None
+                and body_key.strip() != header_key.strip()
+            ):
+                raise ValidationError("idempotency key differs between header and body")
+            idempotency_key = body_key if body_key is not None else header_key
             request = TaskRequest(
                 prompt=_required_string(payload, "prompt"),
                 harness=_optional_string(payload, "harness", "mock"),
@@ -543,7 +570,9 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
                 skills=payload.get("skills", ()),
                 mcp_servers=payload.get("mcp_servers", ()),
             )
-            task = self.control.call(self.control.service.submit(request))
+            task = self.control.call(
+                self.control.service.submit(request, idempotency_key=idempotency_key)
+            )
             self._send_json(201, _task_dict(task))
             return
         parts = _path_parts(path)
@@ -560,7 +589,23 @@ class _ControlRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, _task_dict(task))
             return
         if len(parts) == 4 and parts[:2] == ["api", "tasks"] and parts[3] == "cancel":
-            task = self.control.call(self.control.service.cancel_task(parts[2]))
+            payload = self._read_json_object()
+            allowed = {"expected_attempt"}
+            unknown = sorted(set(payload) - allowed)
+            if unknown:
+                raise ValidationError(f"unknown cancel fields: {', '.join(unknown)}")
+            expected_attempt = payload.get("expected_attempt")
+            if expected_attempt is not None and (
+                isinstance(expected_attempt, bool)
+                or not isinstance(expected_attempt, int)
+                or expected_attempt < 1
+            ):
+                raise ValidationError("expected_attempt must be a positive integer")
+            task = self.control.call(
+                self.control.service.cancel_task(
+                    parts[2], expected_attempt=expected_attempt
+                )
+            )
             self._send_json(200, _task_dict(task))
             return
         if path == "/api/schedules":

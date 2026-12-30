@@ -32,14 +32,14 @@ All endpoints return JSON except the dashboard assets. When auth is enabled, eve
 | `GET` | `/api/health` | Service health and version |
 | `GET` | `/api/harnesses` | Registered harness names |
 | `GET` | `/api/tasks` | List tasks (optional `?limit=`) |
-| `POST` | `/api/tasks` | Create task: `{"prompt": "...", "harness": "mock", "workspace": ".", "instructions": "", "title": "", "priority": 0, "max_attempts": 1, "skills": [], "mcp_servers": []}` |
+| `POST` | `/api/tasks` | Create task: `{"prompt": "...", "harness": "mock", "workspace": ".", "instructions": "", "title": "", "priority": 0, "max_attempts": 1, "skills": [], "mcp_servers": []}`. Optional idempotency via `Idempotency-Key` header or `idempotency_key` body field. |
 | `GET` | `/api/tasks/{id}` | Task detail with `events` and `approvals` |
-| `POST` | `/api/tasks/{id}/resume` | Resume from checkpoint: `{"prompt": "optional continuation"}` |
-| `POST` | `/api/tasks/{id}/cancel` | Cancel a queued, running, or waiting-approval task |
+| `POST` | `/api/tasks/{id}/resume` | Resume from checkpoint: `{"prompt": "optional continuation"}` (fails with `continuation_unavailable` if the checkpoint no longer matches the task or is corrupt) |
+| `POST` | `/api/tasks/{id}/cancel` | Cancel a queued, running, or waiting-approval task. Optional body: `{"expected_attempt": 1}`; a mismatch returns 409. |
 | `GET` | `/api/approvals` | List approvals (optional `?status=pending&task_id=`) |
-| `POST` | `/api/approvals/{id}/resolve` | Resolve approval: `{"approved": true, "reason": "..."}` |
+| `POST` | `/api/approvals/{id}/resolve` | Resolve approval: `{"approved": true, "reason": "..."}`. Fails closed with `continuation_unavailable` if the task attempt, config, or action changed. |
 | `GET` | `/api/events` | Events (optional `?task_id=&after_id=&limit=`) |
-| `GET` | `/api/events/stream` | Server-Sent Events stream (optional `?task_id=&after_id=`) |
+| `GET` | `/api/events/stream` | Server-Sent Events stream (optional `?task_id=&after_id=`; `Last-Event-ID` is accepted as a cursor) |
 | `GET` / `POST` | `/api/schedules` | List or create schedules: `{"name", "prompt", "interval_seconds", "harness", "workspace", "instructions", "enabled"}` |
 | `GET` / `DELETE` | `/api/schedules/{id}` | Read or delete one schedule |
 | `POST` | `/api/schedules/{id}/run` | Enqueue one task immediately |
@@ -69,6 +69,15 @@ curl -N http://127.0.0.1:8765/api/events/stream
 - **MCP servers:** `mcp_servers` entries are portable `McpServerSpec` mappings (stdio or Streamable HTTP).
 - Both are validated at submit, stored with the task, returned by the API, and passed to Core for execution. Mock ignores MCP processes and prompt text.
 - **Local-only caution:** skill text and MCP `env`/`headers` are stored in the local SQLite database because they belong to the task. Do not put long-lived secrets there — inherit them from the Control server environment instead.
+
+## Durability and safety
+
+- **Idempotency keys.** `ControlService.submit(request, idempotency_key=...)` and `POST /api/tasks` accept an idempotency key (header or body). Repeating the same key with the same request returns the original task without queuing a second one; reusing the key with a different payload returns 409 Conflict.
+- **Attempt identity.** Every task event carries its `attempt`; `POST /api/tasks/{id}/cancel` can require an `expected_attempt`, so a stale UI cannot cancel a later retry.
+- **Attempt- and action-bound approvals.** Each approval stores its `attempt` and an `action_fingerprint` over the task configuration, prompt, tool name, arguments, and reason. If the task attempt, configuration, or action changed before resolution, the approval expires with `continuation_unavailable` and the pending turn is denied rather than resumed.
+- **Checkpoint validation.** Checkpoints store a fingerprint of the task’s harness, workspace, instructions, skills, and MCP servers. Resume rejects a corrupt checkpoint or one saved under a different configuration with `continuation_unavailable`; the stored harness must also match.
+- **Unknown tool outcomes.** Tool events include `tool_call_id`. If a task fails, is interrupted, or is recovered after restart while a tool call has started but not completed, Control records `tool.outcome_unknown` and marks the task `tool_outcome_unknown` instead of retrying a possible side effect. Verify the external outcome before resuming.
+- **Resumable event streams.** Events are persisted in SQLite with monotonic IDs. SSE clients can reconnect with `?after_id=` or the standard `Last-Event-ID` header; replay pages through the full backlog before switching to live delivery.
 
 ## The dashboard
 

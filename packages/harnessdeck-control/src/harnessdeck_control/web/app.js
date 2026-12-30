@@ -586,10 +586,12 @@ els.tokenInput.addEventListener("keydown", async (event) => {
 els.cancelBtn.addEventListener("click", async () => {
   if (!state.selectedId) return;
   els.cancelBtn.disabled = true;
+  const detail = state.detail;
+  const payload = detail ? { expected_attempt: detail.attempt } : {};
   try {
     await api(`/api/tasks/${encodeURIComponent(state.selectedId)}/cancel`, {
       method: "POST",
-      body: "{}",
+      body: JSON.stringify(payload),
     });
     await refreshAll();
   } catch (err) {

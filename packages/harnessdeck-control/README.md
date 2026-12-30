@@ -49,6 +49,7 @@ HarnessDeck Control is the optional task layer above [HarnessDeck Core](../harne
 - **Skills + MCP per task** — attach portable skills and stdio/HTTP MCP servers to individual tasks.
 - **Live events + usage** — SSE stream and persisted audit history; tokens, harness-reported cost, and duration per task.
 - **Auth + credentials** — optional shared bearer token; harness accounts stay native; optional OpenCode DeepSeek import stays in the process environment only.
+- **Durable by design** — idempotency keys, attempt-bound approvals, validated checkpoints, resumable SSE cursors, and `tool_outcome_unknown` instead of blind retries. [Details](docs/reference.md#durability-and-safety).
 
 ## Quick start
 

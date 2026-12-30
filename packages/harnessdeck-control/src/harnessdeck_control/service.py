@@ -31,6 +31,7 @@ from .domain import (
     ApprovalRecord,
     ApprovalStatus,
     ConflictError,
+    ControlError,
     EventRecord,
     NotFoundError,
     Schedule,
@@ -41,6 +42,9 @@ from .domain import (
     ValidationError,
     Webhook,
     WebhookRequest,
+    action_fingerprint,
+    request_fingerprint,
+    task_config_fingerprint,
 )
 from .executor import ExecutionOutcome, TaskExecutor
 from .store import SQLiteStore
@@ -115,6 +119,7 @@ class ControlService:
         self._cancel_requested: set[str] = set()
         self._stopping = False
         self._pending_approvals: dict[str, asyncio.Future[ApprovalResponse]] = {}
+        self._open_tool_calls: dict[str, dict[str, str]] = {}
         self._event_listeners: list[Callable[[EventRecord], None]] = []
         self.recovered = self.store.recover_interrupted(_utc_now())
 
@@ -180,6 +185,7 @@ class ControlService:
         self._pending_approvals.clear()
         self._active_runs.clear()
         self._cancel_requested.clear()
+        self._open_tool_calls.clear()
         self.store.recover_interrupted(_utc_now())
 
     # ------------------------------------------------------------------
@@ -261,14 +267,40 @@ class ControlService:
             raise ValidationError(f"workspace does not exist: {workspace!r}")
         return str(resolved)
 
+    def _validate_checkpoint(
+        self,
+        task: Task,
+        checkpoint_json: str | None,
+        checkpoint_fingerprint: str | None,
+    ) -> tuple[Checkpoint | None, str | None]:
+        if checkpoint_json is None:
+            return None, "task has no saved checkpoint to resume"
+        if checkpoint_fingerprint is not None and checkpoint_fingerprint != task_config_fingerprint(task):
+            return None, "checkpoint does not match the current task configuration"
+        try:
+            checkpoint = Checkpoint(**json.loads(checkpoint_json))
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return None, "saved checkpoint is invalid"
+        if checkpoint.harness != task.harness:
+            return None, "checkpoint does not match the current harness"
+        return checkpoint, None
+
     def _enqueue_task(
         self,
         request: TaskRequest,
         *,
         source: str = "manual",
         extra: Mapping[str, Any] | None = None,
+        idempotency_key: str | None = None,
     ) -> Task:
         workspace = self._validate_target(request.harness, request.workspace)
+        key: str | None = None
+        if idempotency_key is not None:
+            if not isinstance(idempotency_key, str):
+                raise ValidationError("idempotency_key must be a string")
+            key = idempotency_key.strip()
+            if not key or len(key) > 256:
+                raise ValidationError("idempotency_key must be 1-256 characters")
         now = _utc_now()
         task = Task(
             id=uuid.uuid4().hex[:12],
@@ -286,18 +318,33 @@ class ControlService:
             skills=request.skills,
             mcp_servers=request.mcp_servers,
         )
-        self.store.create_task(task)
+        if key is not None:
+            fingerprint = request_fingerprint(request, workspace)
+            task_id, created, stored_fingerprint = self.store.create_task_idempotent(
+                task,
+                idempotency_key=key,
+                request_fingerprint=fingerprint,
+            )
+            if not created:
+                if stored_fingerprint != fingerprint:
+                    raise ConflictError("idempotency key already used with a different request")
+                existing = self.store.get_task(task_id)
+                if existing is None:
+                    raise ControlError("idempotent task record is missing")
+                return existing
+        else:
+            self.store.create_task(task)
         data: dict[str, Any] = {"harness": task.harness, "source": source}
         if extra:
             data.update(extra)
-        self._emit(task.id, "task.queued", f"Queued on {task.harness}", data)
+        self._emit(task.id, "task.queued", f"Queued on {task.harness}", data, attempt=task.attempt)
         self._notify()
         return task
 
-    async def submit(self, request: TaskRequest) -> Task:
-        """Create and enqueue a new task."""
+    async def submit(self, request: TaskRequest, *, idempotency_key: str | None = None) -> Task:
+        """Create and enqueue a new task; an idempotency key replays the same task."""
 
-        return self._enqueue_task(request, source="manual")
+        return self._enqueue_task(request, source="manual", idempotency_key=idempotency_key)
 
     # ------------------------------------------------------------------
     # Schedules
@@ -446,8 +493,14 @@ class ControlService:
         """Re-queue a task from its saved checkpoint, optionally with a new prompt."""
 
         task = self.get_task(task_id)
-        if self.store.get_checkpoint_json(task_id) is None:
-            raise ConflictError("task has no saved checkpoint to resume")
+        checkpoint_json, checkpoint_fingerprint = self.store.get_checkpoint_record(task_id)
+        _, checkpoint_error = self._validate_checkpoint(
+            task, checkpoint_json, checkpoint_fingerprint
+        )
+        if checkpoint_error is not None:
+            if checkpoint_json is None:
+                raise ConflictError(checkpoint_error)
+            raise ConflictError(f"{checkpoint_error} (continuation_unavailable)")
         if task.status in {TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.WAITING_APPROVAL}:
             raise ConflictError(f"task is still active: {task.status.value}")
         if prompt is not None:
@@ -473,14 +526,29 @@ class ControlService:
             "task.queued",
             "Resumed from checkpoint",
             {"harness": updated.harness, "resume": True, "prompt": next_prompt},
+            attempt=updated.attempt,
         )
         self._notify()
         return updated
 
-    async def cancel_task(self, task_id: str) -> Task:
-        """Cancel a queued, running, or approval-waiting task."""
+    async def cancel_task(self, task_id: str, *, expected_attempt: int | None = None) -> Task:
+        """Cancel a queued, running, or approval-waiting task.
 
+        When ``expected_attempt`` is supplied, cancellation applies only if the
+        task is still on that attempt.
+        """
+
+        if expected_attempt is not None and (
+            isinstance(expected_attempt, bool)
+            or not isinstance(expected_attempt, int)
+            or expected_attempt < 1
+        ):
+            raise ValidationError("expected_attempt must be a positive integer")
         task = self.get_task(task_id)
+        if expected_attempt is not None and task.attempt != expected_attempt:
+            raise ConflictError(
+                f"attempt mismatch: task is on attempt {task.attempt}, not {expected_attempt}"
+            )
         if task.status is TaskStatus.QUEUED:
             now = _utc_now()
             updated = replace(
@@ -490,7 +558,13 @@ class ControlService:
                 error_message="Cancelled by owner",
                 updated_at=now,
             )
-            self._emit(task_id, "task.cancelled", "Task cancelled", {"code": "cancelled"})
+            self._emit(
+                task_id,
+                "task.cancelled",
+                "Task cancelled",
+                {"code": "cancelled"},
+                attempt=task.attempt,
+            )
             self.store.update_task(updated)
             return updated
         if task.status in {TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.CANCELLED}:
@@ -511,7 +585,13 @@ class ControlService:
             error_message="Cancelled by owner",
             updated_at=now,
         )
-        self._emit(task_id, "task.cancelled", "Task cancelled", {"code": "cancelled"})
+        self._emit(
+            task_id,
+            "task.cancelled",
+            "Task cancelled",
+            {"code": "cancelled"},
+            attempt=task.attempt,
+        )
         self.store.update_task(updated)
         return updated
 
@@ -529,8 +609,57 @@ class ControlService:
             raise NotFoundError(f"approval not found: {approval_id}")
         if record.status is not ApprovalStatus.PENDING:
             raise ConflictError(f"approval is already {record.status.value}")
-        status = ApprovalStatus.APPROVED if approved else ApprovalStatus.DENIED
         now = _utc_now()
+        task = self.store.get_task(record.task_id)
+        valid = (
+            task is not None
+            and task.status is TaskStatus.WAITING_APPROVAL
+            and task.attempt == record.attempt
+        )
+        if valid and task is not None and record.action_fingerprint:
+            valid = (
+                action_fingerprint(
+                    task,
+                    record.tool_name,
+                    dict(record.arguments),
+                    record.reason,
+                )
+                == record.action_fingerprint
+            )
+        if not valid:
+            expired = self.store.resolve_approval(
+                approval_id,
+                status=ApprovalStatus.EXPIRED,
+                resolved_at=now,
+                resolution_reason="continuation_unavailable",
+            )
+            if expired is None:
+                current = self.store.get_approval(approval_id)
+                state = current.status.value if current is not None else "resolved"
+                raise ConflictError(f"approval is already {state}")
+            self._emit(
+                record.task_id,
+                "approval.resolved",
+                f"Approval expired: {record.tool_name}",
+                {
+                    "approval_id": approval_id,
+                    "approved": False,
+                    "outcome": "expired",
+                    "reason": "continuation_unavailable",
+                },
+                attempt=record.attempt,
+            )
+            future = self._pending_approvals.get(approval_id)
+            if future is not None and not future.done():
+                future.set_result(
+                    ApprovalResponse(
+                        request_id=record.request_id,
+                        approved=False,
+                        reason="continuation_unavailable",
+                    )
+                )
+            raise ConflictError("approval is no longer valid: continuation_unavailable")
+        status = ApprovalStatus.APPROVED if approved else ApprovalStatus.DENIED
         resolved = self.store.resolve_approval(
             approval_id,
             status=status,
@@ -541,8 +670,7 @@ class ControlService:
             current = self.store.get_approval(approval_id)
             state = current.status.value if current is not None else "resolved"
             raise ConflictError(f"approval is already {state}")
-        task = self.store.get_task(record.task_id)
-        if task is not None and task.status is TaskStatus.WAITING_APPROVAL:
+        if task is not None:
             self.store.update_task(replace(task, status=TaskStatus.RUNNING, updated_at=now))
         verdict = "allowed" if approved else "denied"
         self._emit(
@@ -550,6 +678,7 @@ class ControlService:
             "approval.resolved",
             f"Approval {verdict}: {record.tool_name}",
             {"approval_id": approval_id, "approved": approved, "reason": reason},
+            attempt=record.attempt,
         )
         future = self._pending_approvals.get(approval_id)
         if future is not None and not future.done():
@@ -639,44 +768,98 @@ class ControlService:
                     raise
                 # The active task was cancelled by the owner; keep serving the queue.
             finally:
+                self._open_tool_calls.pop(task.id, None)
                 if self._active_runs.get(task.id) is run_task:
                     del self._active_runs[task.id]
 
     async def _run_task(self, task: Task) -> None:
-        self._emit(task.id, "task.started", f"Running on {task.harness}", {"harness": task.harness})
-        checkpoint_json = self.store.get_checkpoint_json(task.id)
-        checkpoint = (
-            Checkpoint(**json.loads(checkpoint_json)) if checkpoint_json is not None else None
+        self._open_tool_calls.pop(task.id, None)
+        self._emit(
+            task.id,
+            "task.started",
+            f"Running on {task.harness}",
+            {"harness": task.harness},
+            attempt=task.attempt,
         )
+        checkpoint_json, checkpoint_fingerprint = self.store.get_checkpoint_record(task.id)
+        checkpoint: Checkpoint | None = None
+        if checkpoint_json is not None:
+            checkpoint, checkpoint_error = self._validate_checkpoint(
+                task, checkpoint_json, checkpoint_fingerprint
+            )
+            if checkpoint_error is not None:
+                self._fail_task(
+                    task, "continuation_unavailable", f"{checkpoint_error}; cannot resume"
+                )
+                return
         resumed = checkpoint is not None
+        config_fingerprint = task_config_fingerprint(task)
         try:
             outcome = await self._execute(task, checkpoint)
         except asyncio.CancelledError:
             latest = self.store.get_task(task.id) or task
+            open_calls = self._take_open_tool_calls(task.id)
+            now = _utc_now()
             if task.id in self._cancel_requested:
-                self._emit(task.id, "task.cancelled", "Task cancelled", {"code": "cancelled"})
+                message = "Cancelled by owner"
+                if open_calls:
+                    names = self._emit_tool_outcome_unknown(task, open_calls)
+                    message += f"; tool outcome unknown ({', '.join(names)}); verify before retrying"
+                self._emit(
+                    task.id,
+                    "task.cancelled",
+                    "Task cancelled",
+                    {"code": "cancelled"},
+                    attempt=task.attempt,
+                )
                 self.store.update_task(
                     replace(
                         latest,
                         status=TaskStatus.CANCELLED,
                         error_code="cancelled",
-                        error_message="Cancelled by owner",
-                        updated_at=_utc_now(),
+                        error_message=message,
+                        updated_at=now,
                     )
                 )
             else:
-                self._emit(task.id, "task.failed", "Task interrupted", {"code": "control_interrupted"})
+                if open_calls:
+                    names = self._emit_tool_outcome_unknown(task, open_calls)
+                    error_code = "tool_outcome_unknown"
+                    error_message = (
+                        "Task was interrupted with tool calls in flight "
+                        f"({', '.join(names)}); verify their outcome before retrying"
+                    )
+                else:
+                    error_code = "control_interrupted"
+                    error_message = "Task was interrupted when Control stopped"
+                self._emit(
+                    task.id,
+                    "task.failed",
+                    "Task interrupted",
+                    {"code": error_code},
+                    attempt=task.attempt,
+                )
                 self.store.update_task(
                     replace(
                         latest,
                         status=TaskStatus.FAILED,
-                        error_code="control_interrupted",
-                        error_message="Task was interrupted when Control stopped",
-                        updated_at=_utc_now(),
+                        error_code=error_code,
+                        error_message=error_message,
+                        updated_at=now,
                     )
                 )
             raise
         except Exception as exc:
+            open_calls = self._take_open_tool_calls(task.id)
+            if open_calls:
+                names = self._emit_tool_outcome_unknown(task, open_calls)
+                self._fail_task(
+                    task,
+                    "tool_outcome_unknown",
+                    "Task failed with tool calls in flight "
+                    f"({', '.join(names)}); verify their outcome before retrying",
+                )
+                return
             code = getattr(exc, "code", None)
             error_code = str(code) if isinstance(code, str) and code else type(exc).__name__
             message = _bounded_error(exc)
@@ -688,21 +871,31 @@ class ControlService:
                 base=latest,
             )
             return
+        self._open_tool_calls.pop(task.id, None)
         now = _utc_now()
         if outcome.checkpoint is not None:
             self.store.save_checkpoint(
                 task.id,
                 json.dumps(asdict(outcome.checkpoint), sort_keys=True, default=str),
                 outcome.native_session_id,
+                checkpoint_fingerprint=config_fingerprint,
             )
             self._emit(
                 task.id,
                 "checkpoint.saved",
                 "Checkpoint saved",
                 {"native_session_id": outcome.native_session_id, "resumed": resumed},
+                attempt=task.attempt,
             )
         elif outcome.native_session_id is not None:
-            self.store.save_checkpoint(task.id, checkpoint_json, outcome.native_session_id)
+            self.store.save_checkpoint(
+                task.id,
+                checkpoint_json,
+                outcome.native_session_id,
+                checkpoint_fingerprint=(
+                    checkpoint_fingerprint if checkpoint_json is not None else None
+                ),
+            )
         latest = self.store.get_task(task.id) or task
         if outcome.result.status == TurnStatus.COMPLETED.value:
             updated = replace(
@@ -730,6 +923,7 @@ class ControlService:
                     "duration_ms": updated.duration_ms,
                     "resumed": resumed,
                 },
+                attempt=task.attempt,
             )
             self.store.update_task(updated)
         else:
@@ -752,6 +946,50 @@ class ControlService:
                 base=accumulated,
             )
 
+    def _fail_task(self, task: Task, error_code: str, error_message: str) -> None:
+        latest = self.store.get_task(task.id) or task
+        now = _utc_now()
+        self._emit(
+            task.id,
+            "task.failed",
+            f"Task failed: {error_message}",
+            {
+                "code": error_code,
+                "attempt": latest.attempt,
+                "max_attempts": latest.max_attempts,
+            },
+            attempt=latest.attempt,
+        )
+        self.store.update_task(
+            replace(
+                latest,
+                status=TaskStatus.FAILED,
+                error_code=error_code,
+                error_message=error_message,
+                updated_at=now,
+            )
+        )
+
+    def _take_open_tool_calls(self, task_id: str) -> list[tuple[str, str]]:
+        calls = self._open_tool_calls.pop(task_id, {})
+        return sorted(calls.items(), key=lambda item: (item[1], item[0]))
+
+    def _emit_tool_outcome_unknown(
+        self, task: Task, calls: list[tuple[str, str]]
+    ) -> list[str]:
+        names = sorted({name for _, name in calls})
+        self._emit(
+            task.id,
+            "tool.outcome_unknown",
+            f"Tool outcome unknown: {', '.join(names)}",
+            {
+                "tools": names,
+                "tool_call_ids": [call_id for call_id, _ in calls],
+            },
+            attempt=task.attempt,
+        )
+        return names
+
     async def _execute(self, task: Task, checkpoint: Checkpoint | None) -> ExecutionOutcome:
         info = self._runtime.info(task.harness)
         supports_host_tools = info.supports(Capability.HOST_TOOLS)
@@ -768,7 +1006,7 @@ class ControlService:
         )
 
         def on_tool_event(event: ToolEvent) -> None:
-            self._record_tool_event(task.id, event)
+            self._record_tool_event(task.id, event, attempt=task.attempt)
 
         async def approvals(request: ApprovalRequest) -> ApprovalResponse:
             return await self._handle_approval(task.id, request)
@@ -790,6 +1028,13 @@ class ControlService:
         now = _utc_now()
         approval_id = uuid.uuid4().hex[:12]
         arguments = dict(request.arguments)
+        task = self.store.get_task(task_id)
+        attempt = task.attempt if task is not None else 1
+        fingerprint = (
+            action_fingerprint(task, request.tool_name, arguments, request.reason)
+            if task is not None
+            else ""
+        )
         record = ApprovalRecord(
             id=approval_id,
             task_id=task_id,
@@ -799,9 +1044,10 @@ class ControlService:
             reason=request.reason,
             status=ApprovalStatus.PENDING,
             created_at=now,
+            attempt=attempt,
+            action_fingerprint=fingerprint,
         )
         self.store.create_approval(record)
-        task = self.store.get_task(task_id)
         if task is not None:
             self.store.update_task(replace(task, status=TaskStatus.WAITING_APPROVAL, updated_at=now))
         self._emit(
@@ -814,6 +1060,7 @@ class ControlService:
                 "arguments": arguments,
                 "reason": request.reason,
             },
+            attempt=attempt,
         )
         loop = asyncio.get_running_loop()
         future: asyncio.Future[ApprovalResponse] = loop.create_future()
@@ -833,6 +1080,7 @@ class ControlService:
                     "approval.resolved",
                     f"Approval expired: {request.tool_name}",
                     {"approval_id": approval_id, "approved": False, "reason": "task cancelled"},
+                    attempt=attempt,
                 )
             raise
         finally:
@@ -860,6 +1108,7 @@ class ControlService:
                     "code": error_code,
                     "error": error_message,
                 },
+                attempt=next_attempt,
             )
             self.store.update_task(
                 replace(
@@ -883,6 +1132,7 @@ class ControlService:
                 "attempt": latest.attempt,
                 "max_attempts": latest.max_attempts,
             },
+            attempt=latest.attempt,
         )
         self.store.update_task(
             replace(
@@ -894,27 +1144,39 @@ class ControlService:
             )
         )
 
-    def _record_tool_event(self, task_id: str, event: ToolEvent) -> None:
+    def _record_tool_event(self, task_id: str, event: ToolEvent, *, attempt: int) -> None:
+        call_id = event.tool_call_id
         if event.phase is LifecyclePhase.STARTED:
+            if call_id:
+                self._open_tool_calls.setdefault(task_id, {})[call_id] = event.name
             self._emit(
                 task_id,
                 "tool.started",
                 f"Tool started: {event.name}",
-                {"name": event.name, "arguments": dict(event.arguments or {})},
+                {
+                    "name": event.name,
+                    "tool_call_id": call_id,
+                    "arguments": dict(event.arguments or {}),
+                },
+                attempt=attempt,
             )
         elif event.phase is LifecyclePhase.COMPLETED:
+            self._open_tool_calls.get(task_id, {}).pop(call_id, None)
             self._emit(
                 task_id,
                 "tool.completed",
                 f"Tool completed: {event.name}",
-                {"name": event.name, "result": event.result},
+                {"name": event.name, "tool_call_id": call_id, "result": event.result},
+                attempt=attempt,
             )
         else:
+            self._open_tool_calls.get(task_id, {}).pop(call_id, None)
             self._emit(
                 task_id,
                 "tool.failed",
                 f"Tool failed: {event.name}",
-                {"name": event.name, "error": event.error},
+                {"name": event.name, "tool_call_id": call_id, "error": event.error},
+                attempt=attempt,
             )
 
     def _emit(
@@ -923,8 +1185,13 @@ class ControlService:
         event_type: str,
         message: str,
         data: Mapping[str, Any],
+        *,
+        attempt: int | None = None,
     ) -> EventRecord:
-        event = self.store.add_event(task_id, event_type, message, data, _utc_now())
+        payload = dict(data)
+        if attempt is not None:
+            payload.setdefault("attempt", attempt)
+        event = self.store.add_event(task_id, event_type, message, payload, _utc_now())
         for listener in list(self._event_listeners):
             # Listener failures must never break the worker or scheduler.
             with suppress(Exception):

@@ -110,6 +110,7 @@ class Task:
     cost_micros: int = 0
     currency: str | None = None
     duration_ms: int = 0
+    checkpoint_fingerprint: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +127,8 @@ class ApprovalRecord:
     created_at: str = ""
     resolved_at: str | None = None
     resolution_reason: str | None = None
+    attempt: int = 1
+    action_fingerprint: str = ""
 
 
 @dataclass(frozen=True, slots=True)

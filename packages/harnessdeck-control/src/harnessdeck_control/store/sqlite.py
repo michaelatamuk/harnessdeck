@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     error_message TEXT,
     native_session_id TEXT,
     checkpoint_json TEXT,
+    checkpoint_fingerprint TEXT,
     priority INTEGER NOT NULL DEFAULT 0,
     attempt INTEGER NOT NULL DEFAULT 1,
     max_attempts INTEGER NOT NULL DEFAULT 1,
@@ -60,7 +61,15 @@ CREATE TABLE IF NOT EXISTS approvals (
     status TEXT NOT NULL,
     created_at TEXT NOT NULL,
     resolved_at TEXT,
-    resolution_reason TEXT
+    resolution_reason TEXT,
+    attempt INTEGER NOT NULL DEFAULT 1,
+    action_fingerprint TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    key TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    request_fingerprint TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -103,6 +112,7 @@ CREATE INDEX IF NOT EXISTS idx_approvals_task ON approvals(task_id);
 CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status);
 CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(enabled, next_run_at);
+CREATE INDEX IF NOT EXISTS idx_idempotency_task ON idempotency_keys(task_id);
 """
 
 
@@ -139,6 +149,7 @@ def _task_from_row(row: sqlite3.Row) -> Task:
         cost_micros=int(row["cost_micros"]),
         currency=row["currency"],
         duration_ms=int(row["duration_ms"]),
+        checkpoint_fingerprint=row["checkpoint_fingerprint"],
     )
 
 
@@ -154,6 +165,8 @@ def _approval_from_row(row: sqlite3.Row) -> ApprovalRecord:
         created_at=str(row["created_at"]),
         resolved_at=row["resolved_at"],
         resolution_reason=row["resolution_reason"],
+        attempt=int(row["attempt"]),
+        action_fingerprint=str(row["action_fingerprint"]),
     )
 
 
@@ -212,10 +225,62 @@ def _migrate_task_columns(connection: sqlite3.Connection) -> None:
         "mcp_servers_json": "TEXT NOT NULL DEFAULT '[]'",
         "cost_micros": "INTEGER NOT NULL DEFAULT 0",
         "currency": "TEXT",
+        "checkpoint_fingerprint": "TEXT",
     }
     for name, ddl in additions.items():
         if name not in existing:
             connection.execute(f"ALTER TABLE tasks ADD COLUMN {name} {ddl}")
+
+
+def _migrate_approval_columns(connection: sqlite3.Connection) -> None:
+    existing = {str(row["name"]) for row in connection.execute("PRAGMA table_info(approvals)")}
+    additions = {
+        "attempt": "INTEGER NOT NULL DEFAULT 1",
+        "action_fingerprint": "TEXT NOT NULL DEFAULT ''",
+    }
+    for name, ddl in additions.items():
+        if name not in existing:
+            connection.execute(f"ALTER TABLE approvals ADD COLUMN {name} {ddl}")
+
+
+def _insert_task(connection: sqlite3.Connection, task: Task) -> None:
+    connection.execute(
+        """
+        INSERT INTO tasks (
+            id, title, prompt, harness, workspace, instructions, status,
+            created_at, updated_at, result_text, error_code, error_message,
+            native_session_id, checkpoint_json, priority, attempt, max_attempts,
+            skills_json, mcp_servers_json, total_tokens, cost_micros, currency,
+            duration_ms
+        ) VALUES (
+            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        )
+        """,
+        (
+            task.id,
+            task.title,
+            task.prompt,
+            task.harness,
+            task.workspace,
+            task.instructions,
+            task.status.value,
+            task.created_at,
+            task.updated_at,
+            task.result_text,
+            task.error_code,
+            task.error_message,
+            task.native_session_id,
+            task.priority,
+            task.attempt,
+            task.max_attempts,
+            skills_to_json(task.skills),
+            mcp_servers_to_json(task.mcp_servers),
+            task.total_tokens,
+            task.cost_micros,
+            task.currency,
+            task.duration_ms,
+        ),
+    )
 
 
 class SQLiteStore:
@@ -227,6 +292,7 @@ class SQLiteStore:
         with closing(self._connect()) as connection:
             connection.executescript(_SCHEMA)
             _migrate_task_columns(connection)
+            _migrate_approval_columns(connection)
             connection.commit()
 
     def _connect(self) -> sqlite3.Connection:
@@ -242,45 +308,38 @@ class SQLiteStore:
 
     def create_task(self, task: Task) -> Task:
         with closing(self._connect()) as connection:
-            connection.execute(
-                """
-                INSERT INTO tasks (
-                    id, title, prompt, harness, workspace, instructions, status,
-                    created_at, updated_at, result_text, error_code, error_message,
-                    native_session_id, checkpoint_json, priority, attempt, max_attempts,
-                    skills_json, mcp_servers_json, total_tokens, cost_micros, currency,
-                    duration_ms
-                ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?
-                )
-                """,
-                (
-                    task.id,
-                    task.title,
-                    task.prompt,
-                    task.harness,
-                    task.workspace,
-                    task.instructions,
-                    task.status.value,
-                    task.created_at,
-                    task.updated_at,
-                    task.result_text,
-                    task.error_code,
-                    task.error_message,
-                    task.native_session_id,
-                    task.priority,
-                    task.attempt,
-                    task.max_attempts,
-                    skills_to_json(task.skills),
-                    mcp_servers_to_json(task.mcp_servers),
-                    task.total_tokens,
-                    task.cost_micros,
-                    task.currency,
-                    task.duration_ms,
-                ),
-            )
+            _insert_task(connection, task)
             connection.commit()
         return task
+
+    def create_task_idempotent(
+        self,
+        task: Task,
+        *,
+        idempotency_key: str,
+        request_fingerprint: str,
+    ) -> tuple[str, bool, str]:
+        """Insert a task and key atomically; return (task_id, created, fingerprint)."""
+
+        with closing(self._connect()) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT task_id, request_fingerprint FROM idempotency_keys WHERE key = ?",
+                (idempotency_key,),
+            ).fetchone()
+            if row is not None:
+                connection.rollback()
+                return str(row["task_id"]), False, str(row["request_fingerprint"])
+            _insert_task(connection, task)
+            connection.execute(
+                """
+                INSERT INTO idempotency_keys (key, task_id, request_fingerprint, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (idempotency_key, task.id, request_fingerprint, task.created_at),
+            )
+            connection.commit()
+        return task.id, True, request_fingerprint
 
     def get_task(self, task_id: str) -> Task | None:
         with closing(self._connect()) as connection:
@@ -383,26 +442,45 @@ class SQLiteStore:
             connection.commit()
 
     def save_checkpoint(
-        self, task_id: str, checkpoint_json: str | None, native_session_id: str | None
+        self,
+        task_id: str,
+        checkpoint_json: str | None,
+        native_session_id: str | None,
+        checkpoint_fingerprint: str | None = None,
     ) -> None:
         with closing(self._connect()) as connection:
             connection.execute(
-                "UPDATE tasks SET checkpoint_json = ?, native_session_id = ? WHERE id = ?",
-                (checkpoint_json, native_session_id, task_id),
+                """
+                UPDATE tasks
+                SET checkpoint_json = ?, native_session_id = ?, checkpoint_fingerprint = ?
+                WHERE id = ?
+                """,
+                (checkpoint_json, native_session_id, checkpoint_fingerprint, task_id),
             )
             connection.commit()
 
-    def get_checkpoint_json(self, task_id: str) -> str | None:
+    def get_checkpoint_record(self, task_id: str) -> tuple[str | None, str | None]:
         with closing(self._connect()) as connection:
             row = connection.execute(
-                "SELECT checkpoint_json FROM tasks WHERE id = ?", (task_id,)
+                "SELECT checkpoint_json, checkpoint_fingerprint FROM tasks WHERE id = ?",
+                (task_id,),
             ).fetchone()
         if row is None or row["checkpoint_json"] is None:
-            return None
-        return str(row["checkpoint_json"])
+            return None, None
+        fingerprint = row["checkpoint_fingerprint"]
+        return str(row["checkpoint_json"]), str(fingerprint) if fingerprint is not None else None
+
+    def get_checkpoint_json(self, task_id: str) -> str | None:
+        checkpoint_json, _ = self.get_checkpoint_record(task_id)
+        return checkpoint_json
 
     def recover_interrupted(self, now: str) -> tuple[int, int]:
-        """Fail interrupted tasks and expire pending approvals after a restart."""
+        """Fail interrupted tasks and expire pending approvals after a restart.
+
+        If a task was interrupted while a tool call was in flight, record
+        ``tool_outcome_unknown`` and emit an audit event instead of allowing a
+        silent retry of a possible side effect.
+        """
 
         with closing(self._connect()) as connection:
             expired = connection.execute(
@@ -418,21 +496,85 @@ class SQLiteStore:
                     ApprovalStatus.PENDING.value,
                 ),
             ).rowcount
-            failed = connection.execute(
-                """
-                UPDATE tasks
-                SET status = ?, error_code = ?, error_message = ?, updated_at = ?
-                WHERE status IN (?, ?)
-                """,
-                (
-                    TaskStatus.FAILED.value,
-                    "control_interrupted",
-                    "Task was interrupted when Control stopped; resume from checkpoint if saved",
-                    now,
-                    TaskStatus.RUNNING.value,
-                    TaskStatus.WAITING_APPROVAL.value,
-                ),
-            ).rowcount
+            active_rows = connection.execute(
+                "SELECT * FROM tasks WHERE status IN (?, ?)",
+                (TaskStatus.RUNNING.value, TaskStatus.WAITING_APPROVAL.value),
+            ).fetchall()
+            failed = 0
+            for row in active_rows:
+                task = _task_from_row(row)
+                open_calls: dict[str, str] = {}
+                tool_rows = connection.execute(
+                    """
+                    SELECT type, data_json FROM events
+                    WHERE task_id = ? AND type IN ('tool.started', 'tool.completed', 'tool.failed')
+                    ORDER BY id ASC
+                    """,
+                    (task.id,),
+                ).fetchall()
+                for tool_row in tool_rows:
+                    data = _decode_json_object(str(tool_row["data_json"]))
+                    event_attempt = data.get("attempt")
+                    if isinstance(event_attempt, int) and event_attempt != task.attempt:
+                        continue
+                    call_id = data.get("tool_call_id")
+                    if not isinstance(call_id, str) or not call_id:
+                        continue
+                    if str(tool_row["type"]) == "tool.started":
+                        open_calls[call_id] = str(data.get("name") or "tool")
+                    else:
+                        open_calls.pop(call_id, None)
+                if open_calls:
+                    names = sorted(set(open_calls.values()))
+                    error_code = "tool_outcome_unknown"
+                    error_message = (
+                        "Task was interrupted with tool calls in flight ("
+                        f"{', '.join(names)}); verify their outcome before retrying"
+                    )
+                    connection.execute(
+                        """
+                        INSERT INTO events (task_id, type, message, data_json, created_at)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (
+                            task.id,
+                            "tool.outcome_unknown",
+                            f"Tool outcome unknown: {', '.join(names)}",
+                            json.dumps(
+                                {
+                                    "attempt": task.attempt,
+                                    "tools": names,
+                                    "tool_call_ids": sorted(open_calls),
+                                },
+                                sort_keys=True,
+                                default=str,
+                            ),
+                            now,
+                        ),
+                    )
+                else:
+                    error_code = "control_interrupted"
+                    error_message = (
+                        "Task was interrupted when Control stopped; "
+                        "resume from checkpoint if saved"
+                    )
+                cursor = connection.execute(
+                    """
+                    UPDATE tasks
+                    SET status = ?, error_code = ?, error_message = ?, updated_at = ?
+                    WHERE id = ? AND status IN (?, ?)
+                    """,
+                    (
+                        TaskStatus.FAILED.value,
+                        error_code,
+                        error_message,
+                        now,
+                        task.id,
+                        TaskStatus.RUNNING.value,
+                        TaskStatus.WAITING_APPROVAL.value,
+                    ),
+                )
+                failed += cursor.rowcount
             connection.commit()
         return int(failed), int(expired)
 
@@ -446,8 +588,9 @@ class SQLiteStore:
                 """
                 INSERT INTO approvals (
                     id, task_id, request_id, tool_name, arguments_json, reason,
-                    status, created_at, resolved_at, resolution_reason
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    status, created_at, resolved_at, resolution_reason, attempt,
+                    action_fingerprint
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     approval.id,
@@ -460,6 +603,8 @@ class SQLiteStore:
                     approval.created_at,
                     approval.resolved_at,
                     approval.resolution_reason,
+                    approval.attempt,
+                    approval.action_fingerprint,
                 ),
             )
             connection.commit()
