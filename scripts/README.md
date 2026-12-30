@@ -22,3 +22,15 @@ version parity, README/license presence, and the Control → Core version constr
 ```bash
 python scripts/check_release.py
 ```
+
+## `check_wheels.py`
+
+Clean-wheel release smoke test (no publishing, no credentials): builds the Core and
+Control wheels into a temporary directory, creates a fresh virtual environment, installs
+Core alone to verify imports and the `hd` CLI (including the mock harness), then installs
+Control from the local wheelhouse and verifies imports, packaged web assets, and
+`hd-control --version`.
+
+```bash
+python scripts/check_wheels.py
+```

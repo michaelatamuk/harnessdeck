@@ -33,6 +33,12 @@ VS Code agent harnesses):
 - **Model provider**: the LLM API used by a harness or adapter. This is a
   separate concept and is never called a harness or a driver.
 
+## Related ADRs
+
+- [ADR 0001: Core contract shape](adr/0001-core-contract.md)
+- [ADR 0002: Harness adapter naming](adr/0002-harness-adapter-naming.md)
+- [ADR 0003: Layer boundary — harness control plane below orchestration layers](adr/0003-layer-boundary.md)
+
 ## Design principles
 
 1. **Independent core.** The core is pure Python 3.11+ standard library and does

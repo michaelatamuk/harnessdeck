@@ -41,3 +41,6 @@ jobs:
       - name: Test
         working-directory: packages/harnessdeck-control
         run: python -m pytest -p no:logging -q
+      - name: Clean-wheel smoke
+        working-directory: .
+        run: python scripts/check_wheels.py
