@@ -1,0 +1,26 @@
+"""Static identity and capability card of the openJiuwen PersistentAgent adapter."""
+
+from __future__ import annotations
+
+from ...core.enums.operations.capability import Capability
+from ...core.models.harness.harness_info import HarnessInfo
+
+ADAPTER_VERSION = "0.1.0"
+
+OPENJIUWEN_PERSISTENT_HARNESS_INFO = HarnessInfo(
+    name="openjiuwen-persistent",
+    version=ADAPTER_VERSION,
+    description=(
+        "openJiuwen PersistentAgent with a SQLite host state store "
+        "(optional openJiuwen dependency)."
+    ),
+    capabilities=frozenset(
+        {
+            Capability.CHECKPOINT,
+            Capability.PERSISTENT_SESSION,
+            Capability.DELETE_SESSION,
+        }
+    ),
+)
+
+__all__ = ["ADAPTER_VERSION", "OPENJIUWEN_PERSISTENT_HARNESS_INFO"]

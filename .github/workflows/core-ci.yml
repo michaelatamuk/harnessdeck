@@ -84,4 +84,4 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,openjiuwen]"
       - name: Test openJiuwen adapters
-        run: python -m pytest -p no:logging -q tests/unit/openjiuwen tests/integration/openjiuwen tests/integration/openjiuwen_deep
+        run: python -m pytest -p no:logging -q tests/unit/openjiuwen tests/integration/openjiuwen tests/integration/openjiuwen_deep tests/integration/openjiuwen_persistent

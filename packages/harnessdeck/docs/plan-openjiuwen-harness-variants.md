@@ -1,11 +1,12 @@
 # Design plan: openJiuwen DeepAgent and PersistentAgent harness variants
 
-Status: **`openjiuwen-deep` implemented (deterministic integration tests; live
-validation pending). `openjiuwen-persistent` is design-only.** The existing
+Status: **`openjiuwen-deep` implemented and `openjiuwen-persistent` first-release
+implemented (deterministic integration tests; live validation pending).** The existing
 `openjiuwen` adapter wraps one `ReActAgent` per HarnessDeck cycle. This note describes
-how to expose two additional openJiuwen runtime profiles without weakening the Core
-contract. See [openjiuwen-deep.md](harnesses/openjiuwen-deep.md) for the implemented
-variant's capability card.
+the openJiuwen runtime variants without weakening the Core contract. See
+[openjiuwen-deep.md](harnesses/openjiuwen-deep.md) and
+[openjiuwen-persistent.md](harnesses/openjiuwen-persistent.md) for the implemented
+capability cards and remaining work.
 
 ## Proposed harness matrix
 
@@ -13,7 +14,7 @@ variant's capability card.
 |---|---|---|---|
 | `openjiuwen` (existing) | `ReActAgent` | Single run, simple tools, batch tasks, mid-turn steering | Keep current capabilities unchanged |
 | `openjiuwen-deep` | `DeepAgent` | One autonomous multi-step run: workspace, native tools, subagents/rails when configured | Implemented first release: abort, checkpoint/resume, delete, host tools, MCP, structured output, approvals/user input; no steer/model switching yet |
-| `openjiuwen-persistent` | `PersistentAgent` | Long-lived sessions across requests/restarts/channels; window rollover; confirmation pause/resume; isolation | Host-backed session adapter; single-turn execution scope; explicit unsupported operations |
+| `openjiuwen-persistent` | `PersistentAgent` | Long-lived sessions across requests/restarts | First release implemented: SQLite host state/event/budget store, checkpoint/resume, delete session; text-only single-round scope; tools/MCP/approvals/continuation pending |
 
 Product harness order remains:
 
@@ -23,7 +24,7 @@ Mock stays last. Control labels/hints:
 
 - `openjiuwen` — single run
 - `openjiuwen-deep` — DeepAgent run (implemented)
-- `openjiuwen-persistent` — persistent session (planned)
+- `openjiuwen-persistent` — persistent session (implemented first release)
 
 ## `openjiuwen-deep` (DeepAgent)
 
@@ -86,19 +87,17 @@ adapter capabilities/configuration, not silently promoted to portable Core featu
 
 ## `openjiuwen-persistent` (PersistentAgent)
 
-> **Readiness finding (2026-12-30): not ready for a thin HarnessDeck adapter.**
-> In the inspected openJiuwen agent-core tree, PersistentAgent is exercised only
-> through its own unit-test host doubles. The public entry requires
-> `PersistentAgentSpec`, `PersistentBuildContext`, `PersistentPorts` (mandatory
-> `CommitPort` and `BudgetPort`, plus a `BaseKVStore` window backend), and also relies
-> on host seams that the package's own tests monkeypatch (`session_state_store`,
-> `window_assembler`, `native_reply_adapter`) and on host config/session/execution
-> setup. No production host implementation is shipped in `agent-core` itself. A
-> HarnessDeck adapter should wait for a stable public host entry/host package, or be
-> built together with a dedicated host runtime (SQLite window store, commit log,
-> budget accounting, reply adapter, session-state store) and a full recovery test
-> suite. Implementing it now would be a brittle test-double integration rather than
-> a trustworthy durable harness.
+> **Implementation status (2026-12-30): first-release minimal adapter shipped.**
+> PersistentAgent requires `PersistentAgentSpec`, `PersistentBuildContext`,
+> `PersistentPorts` (mandatory `CommitPort` and `BudgetPort`, plus a `BaseKVStore`
+> window backend). The `openjiuwen-persistent` adapter now supplies a small
+> SQLite-backed host implementing those ports and window/session state persistence,
+> with deterministic tests for plain turns, multi-turn context carryover,
+> checkpoint resume in a new adapter instance, and session deletion. It deliberately
+> supports only single-round, text-session mode: approvals confirmations, explicit
+> `recovery_ref` continuation, tools/MCP/skills/structured output, group/workspace
+> ports, and steering/abort are still follow-up work. See
+> [openjiuwen-persistent.md](harnesses/openjiuwen-persistent.md).
 
 `PersistentAgent` is a host-oriented execution shell, not a simple agent session class.
 The adapter must implement the host side of its ports rather than keeping a live agent

@@ -37,6 +37,7 @@ class OpenJiuwenConfig:
     require_tool_approval: bool = False
     models: tuple[ModelOption, ...] = ()
     checkpoint_db_path: str | None = None
+    persistent_db_path: str | None = None
     session_id: str | None = None
     event_buffer_capacity: int = 1024
     log_dir: str | None = None

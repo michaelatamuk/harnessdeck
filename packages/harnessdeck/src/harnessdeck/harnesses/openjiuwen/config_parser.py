@@ -38,6 +38,7 @@ KNOWN_CONFIG_KEYS = frozenset(
         "require_tool_approval",
         "models",
         "checkpoint_db_path",
+        "persistent_db_path",
         "session_id",
         "event_buffer_capacity",
         "log_dir",
@@ -108,6 +109,9 @@ class OpenJiuwenConfigParser:
             ),
             "models": models,
             "checkpoint_db_path": cls._checkpoint_db(pick("checkpoint_db_path", "OPENJIUWEN_CHECKPOINT_DB")),
+            "persistent_db_path": cls._persistent_db(
+                pick("persistent_db_path", "OPENJIUWEN_PERSISTENT_DB")
+            ),
             "session_id": cls._optional_text(values.get("session_id"), "session_id"),
             "event_buffer_capacity": cls._int(
                 values.get("event_buffer_capacity", 1024), "event_buffer_capacity", 1, 10_000_000
@@ -438,6 +442,14 @@ class OpenJiuwenConfigParser:
             return None
         if not isinstance(value, str):
             raise ConfigurationError("checkpoint_db_path must be a non-empty string when provided")
+        return normalize_checkpoint_db_path(value)
+
+    @staticmethod
+    def _persistent_db(value: Any) -> str | None:
+        if value is None:
+            return None
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigurationError("persistent_db_path must be a non-empty string when provided")
         return normalize_checkpoint_db_path(value)
 
     @staticmethod

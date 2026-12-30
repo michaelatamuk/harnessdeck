@@ -15,7 +15,7 @@
   <a href="https://github.com/michaelatamuk/harnessdeck/actions/workflows/control-ci.yml"><img src="https://github.com/michaelatamuk/harnessdeck/actions/workflows/control-ci.yml/badge.svg?branch=main" alt="Control CI status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License: MIT"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white" alt="Python 3.11+"></a>
-  <a href="#supported-harnesses"><img src="https://img.shields.io/badge/harnesses-6-4F46E5?style=flat-square" alt="Harnesses: 6"></a>
+  <a href="#supported-harnesses"><img src="https://img.shields.io/badge/harnesses-7-4F46E5?style=flat-square" alt="Harnesses: 7"></a>
   <a href="#why-harnessdeck"><img src="https://img.shields.io/badge/conformance-28_checks-0891B2?style=flat-square" alt="Conformance checks: 28"></a>
 </p>
 
@@ -134,6 +134,7 @@ Add `--token "..."` (or `HARNESSDECK_CONTROL_TOKEN`) for shared-token API auth, 
 | [`deepseek`](packages/harnessdeck/docs/harnesses/deepseek.md) | DeepSeek's DSH runtime via pinned SDK preview | `.[deepseek]` + `DSH_HOME` | Native DSH sessions, MCP, approvals, user questions |
 | [`openjiuwen`](packages/harnessdeck/docs/harnesses/openjiuwen.md) | openJiuwen `ReActAgent` via Python SDK | `.[openjiuwen]` | Steering, Agent Skills, host tools, MCP, structured output, SQLite checkpoints |
 | [`openjiuwen-deep`](packages/harnessdeck/docs/harnesses/openjiuwen-deep.md) | openJiuwen `DeepAgent` via Python SDK | `.[openjiuwen]` | Autonomous DeepAgent runtime, workspace, host tools, MCP, structured output, checkpoints |
+| [`openjiuwen-persistent`](packages/harnessdeck/docs/harnesses/openjiuwen-persistent.md) | openJiuwen `PersistentAgent` + SQLite host store | `.[openjiuwen]` | Long-lived sessions across requests/restarts, checkpoint/resume, delete session |
 | [`acp`](packages/harnessdeck/docs/harnesses/acp.md) | Any ACP v1 agent over stdio JSON-RPC | An ACP agent command | OpenCode and Goose live-validated; ACP v2 is rejected loudly |
 
 Install an extra with `pip install -e "packages/harnessdeck[name]"`. Codex and ACP use their own CLI/agent installation and native authentication. The `deepseek` adapter wraps DeepSeek's DSH runtime using the pinned `deepseek-harness-sdk==0.3.0rc2` and requires an explicit DSH home.
@@ -280,11 +281,11 @@ See [Core examples README](packages/harnessdeck/examples/README.md) for every sc
 | [Minimal ACP agent](packages/harnessdeck/examples/acp/README.md) | A runnable ACP v1 server template and its extension points |
 | [v0.1 plan](packages/harnessdeck/docs/plan.md) | Roadmap, validation record, and decisions |
 
-**Harness guides:** [`claude`](packages/harnessdeck/docs/harnesses/claude.md) · [`codex`](packages/harnessdeck/docs/harnesses/codex.md) · [`deepseek`](packages/harnessdeck/docs/harnesses/deepseek.md) · [`openjiuwen`](packages/harnessdeck/docs/harnesses/openjiuwen.md) · [`openjiuwen-deep`](packages/harnessdeck/docs/harnesses/openjiuwen-deep.md) · [`acp`](packages/harnessdeck/docs/harnesses/acp.md)
+**Harness guides:** [`claude`](packages/harnessdeck/docs/harnesses/claude.md) · [`codex`](packages/harnessdeck/docs/harnesses/codex.md) · [`deepseek`](packages/harnessdeck/docs/harnesses/deepseek.md) · [`openjiuwen`](packages/harnessdeck/docs/harnesses/openjiuwen.md) · [`openjiuwen-deep`](packages/harnessdeck/docs/harnesses/openjiuwen-deep.md) · [`openjiuwen-persistent`](packages/harnessdeck/docs/harnesses/openjiuwen-persistent.md) · [`acp`](packages/harnessdeck/docs/harnesses/acp.md)
 
 ## Project status
 
-- **HarnessDeck Core** is **v0.1.0 pre-release** (alpha). Every adapter is covered by the deterministic offline suite and contract checks. The five core adapters have passed opt-in live tests: **Claude**, **Codex**, **DeepSeek**, **openJiuwen**, and **ACP with OpenCode 2.1.4 and Goose ACP 1.64.0**; the `openjiuwen-deep` variant is covered by deterministic integration tests against a fake OpenAI-compatible server (live validation pending). Live runs use each harness's native authentication.
+- **HarnessDeck Core** is **v0.1.0 pre-release** (alpha). Every adapter is covered by the deterministic offline suite and contract checks. The five core adapters have passed opt-in live tests: **Claude**, **Codex**, **DeepSeek**, **openJiuwen**, and **ACP with OpenCode 2.1.4 and Goose ACP 1.64.0**; the `openjiuwen-deep` and `openjiuwen-persistent` variants are covered by deterministic integration tests against a fake OpenAI-compatible server (live validation pending). Live runs use each harness's native authentication.
 - **HarnessDeck Control** is a **local v0.1.0 alpha MVP**: worker pool, priority/retry queue, approvals, SSE events, checkpoints, schedules/webhooks, per-task skills/MCP, optional shared token, OpenCode credential import, and a local dashboard. It has no TLS or multi-user accounts/RBAC yet — keep it bound to localhost.
 
 Neither package is published to PyPI yet; install from a checkout. APIs may change before 1.0.

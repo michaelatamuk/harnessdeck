@@ -58,6 +58,7 @@ _HARNESS_PRIORITY = (
     "deepseek",
     "openjiuwen",
     "openjiuwen-deep",
+    "openjiuwen-persistent",
     "acp",
     "mock",
 )

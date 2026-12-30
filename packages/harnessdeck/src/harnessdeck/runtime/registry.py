@@ -115,11 +115,13 @@ def default_registry(*, load_entry_points: bool = True) -> HarnessRegistry:
     from ..harnesses.mock import MockAdapter
     from ..harnesses.openjiuwen import OpenJiuwenAdapter
     from ..harnesses.openjiuwen_deep import OpenJiuwenDeepAdapter
+    from ..harnesses.openjiuwen_persistent import OpenJiuwenPersistentAdapter
 
     registry = HarnessRegistry()
     registry.register(MockAdapter())
     registry.register(OpenJiuwenAdapter())
     registry.register(OpenJiuwenDeepAdapter())
+    registry.register(OpenJiuwenPersistentAdapter())
     registry.register(ClaudeAdapter())
     registry.register(CodexAdapter())
     registry.register(DeepSeekAdapter())

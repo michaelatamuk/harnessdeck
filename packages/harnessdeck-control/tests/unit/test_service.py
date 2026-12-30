@@ -36,6 +36,7 @@ def test_service_orders_harnesses_by_importance(tmp_path: Path) -> None:
         "deepseek",
         "openjiuwen",
         "openjiuwen-deep",
+        "openjiuwen-persistent",
         "acp",
         "mock",
     )

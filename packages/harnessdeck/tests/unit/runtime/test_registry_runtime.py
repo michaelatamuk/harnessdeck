@@ -140,6 +140,7 @@ async def test_runtime_run_and_checkpoint_resume() -> None:
         "mock",
         "openjiuwen",
         "openjiuwen-deep",
+        "openjiuwen-persistent",
     )
     assert runtime.info("mock").supports(Capability.CHECKPOINT)
 
