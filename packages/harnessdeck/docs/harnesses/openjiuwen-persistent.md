@@ -122,12 +122,14 @@ path (which upstream openJiuwen still rejects as pending archive integration).
   and `approve_for_session`, `allowed_tools` denial, `ask_user` pause/resume, graceful
   abort, window-management spec, workspace read/write, MCP stdio tool turn, local skills,
   structured output capture/missing failure, and unsupported configuration rejection.
-- **Live validation passed (2026-12-30):** 2/2 opt-in live tests passed with
-  `deepseek-v4-flash` over an OpenAI-compatible endpoint: multi-turn session memory
-  (`COBALT-731`) and checkpoint resume across adapter instances (`SILVER-482`). The live
-  tests are opt-in (`OPENJIUWEN_MODEL_NAME`, `OPENJIUWEN_API_KEY`,
-  `OPENJIUWEN_API_BASE`) and skipped in CI without credentials. Live validation of the
-  newer tool/approval/ask-user/workspace/MCP/skills/structured paths is still pending.
+- **Live validation passed (2026-12-30):** **8/8** opt-in live tests passed with
+  `deepseek-v4-flash` over an OpenAI-compatible endpoint: multi-turn session memory,
+  checkpoint resume across adapter instances, tool approval allow/deny,
+  `approve_for_session` persistence, `ask_user` pause/resume, workspace read/write,
+  structured output capture, and graceful abort. The live tests are opt-in
+  (`OPENJIUWEN_MODEL_NAME`, `OPENJIUWEN_API_KEY`, `OPENJIUWEN_API_BASE`) and skipped in
+  CI without credentials. MCP stdio and local skills are covered by deterministic
+  integration tests; external MCP/skill services were not live-validated.
 
 ## Remaining PersistentAgent work
 
@@ -136,5 +138,4 @@ path (which upstream openJiuwen still rejects as pending archive integration).
 - remote skills
 - model selection / discovery
 - subagents / task loop
-- live validation of the newer tool, approval, ask-user, workspace, MCP, skills, and
-  structured-output paths
+- external MCP / remote skill service validation (local fixtures are deterministic-tested)

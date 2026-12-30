@@ -229,7 +229,7 @@ See [examples/README.md](examples/README.md) for every script, prerequisites, an
   <a href="#project-status"><img src="https://img.shields.io/badge/status-alpha-F59E0B?style=flat-square" alt="Status: alpha"></a>
 </p>
 
-HarnessDeck Core is **v0.1.0 pre-release** (alpha) and not yet published to PyPI. Every adapter is covered by the deterministic offline suite and contract checks. The five core adapters have passed opt-in live tests: **Claude**, **Codex**, **DeepSeek**, **openJiuwen**, and **ACP with OpenCode 2.1.4 and Goose ACP 1.64.0**; the `openjiuwen-deep` and `openjiuwen-persistent` variants are covered by deterministic integration tests against a fake OpenAI-compatible server and have passed opt-in live validation on their text/session-memory and checkpoint flows (DeepAgent also on a tool turn; PA tool/approval live validation pending). Live runs use each harness's native authentication. APIs may change before 1.0.
+HarnessDeck Core is **v0.1.0 pre-release** (alpha) and not yet published to PyPI. Every adapter is covered by the deterministic offline suite and contract checks. The five core adapters have passed opt-in live tests: **Claude**, **Codex**, **DeepSeek**, **openJiuwen**, and **ACP with OpenCode 2.1.4 and Goose ACP 1.64.0**; the `openjiuwen-deep` and `openjiuwen-persistent` variants are covered by deterministic integration tests against a fake OpenAI-compatible server and have passed opt-in live validation (DeepAgent 3/3; PersistentAgent 8/8 including tools, approvals, ask_user, workspace, structured output, and abort). Live runs use each harness's native authentication. APIs may change before 1.0.
 
 ## License
 
