@@ -72,7 +72,11 @@ path (which openJiuwen still marks as pending archive integration).
   fake OpenAI-compatible server: plain turn, multi-turn context carryover, checkpoint
   resume in a new adapter instance, session delete, and rejection of unsupported tool
   configuration.
-- Live validation against a real provider has not been recorded yet.
+- **Live validation passed (2026-12-30):** 2/2 opt-in live tests passed with
+  `deepseek-v4-flash` over an OpenAI-compatible endpoint: multi-turn session memory
+  (`COBALT-731`) and checkpoint resume across adapter instances (`SILVER-482`). The live
+  tests are opt-in (`OPENJIUWEN_MODEL_NAME`, `OPENJIUWEN_API_KEY`,
+  `OPENJIUWEN_API_BASE`) and skipped in CI without credentials.
 
 ## Remaining PersistentAgent work
 

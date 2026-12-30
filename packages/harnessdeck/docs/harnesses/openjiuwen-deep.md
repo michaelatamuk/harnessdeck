@@ -59,12 +59,14 @@ Differences:
 - Integration tests run a real openJiuwen `DeepAgent` against the fake OpenAI-compatible
   server in this repository: plain turn, native tool turn, approval-gated tool turn,
   graceful abort, checkpoint resume, and session delete.
-- Live validation against a real provider has not been recorded yet; run it before
-  treating this variant as live-verified.
+- **Live validation passed (2026-12-30):** 3/3 opt-in live tests passed with
+  `deepseek-v4-flash` over an OpenAI-compatible endpoint: plain turn, native `add` tool
+  turn, and checkpoint resume across adapter instances. The live tests are opt-in
+  (`OPENJIUWEN_MODEL_NAME`, `OPENJIUWEN_API_KEY`, `OPENJIUWEN_API_BASE`) and skipped in
+  CI without credentials.
 
 ## Relation to `openjiuwen-persistent`
 
 `openjiuwen-persistent` is the host-backed long-lived session variant built on
-`PersistentAgent`; it is designed in
-[the harness variants plan](../plan-openjiuwen-harness-variants.md) and not implemented
-yet.
+`PersistentAgent` with a SQLite host store; see
+[openjiuwen-persistent.md](openjiuwen-persistent.md).

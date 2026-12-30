@@ -1,7 +1,8 @@
 # Design plan: openJiuwen DeepAgent and PersistentAgent harness variants
 
 Status: **`openjiuwen-deep` implemented and `openjiuwen-persistent` first-release
-implemented (deterministic integration tests; live validation pending).** The existing
+implemented (deterministic integration tests; live validation passed 2026-12-30 with
+`deepseek-v4-flash` for the advertised text/tool/checkpoint flows).** The existing
 `openjiuwen` adapter wraps one `ReActAgent` per HarnessDeck cycle. This note describes
 the openJiuwen runtime variants without weakening the Core contract. See
 [openjiuwen-deep.md](harnesses/openjiuwen-deep.md) and
